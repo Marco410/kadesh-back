@@ -544,8 +544,11 @@ export async function runSubscriptionCycle(
 
 export type ChargeResult = "paid" | "processing" | "failed" | "paused" | "skipped";
 
-/** What the bank answered, said so the person knows what to do. */
-function failureReason(code: string | null | undefined, fallback?: string | null): string {
+/**
+ * What the bank answered, said so the person knows what to do. Always in Spanish: Stripe's own
+ * message is English, so it is only logged, never shown.
+ */
+export function failureReason(code: string | null | undefined): string {
   switch (code) {
     case "authentication_required":
       return "Tu banco pide que confirmes el pago. Ábrelo y págalo desde tu cuenta.";
@@ -559,8 +562,10 @@ function failureReason(code: string | null | undefined, fallback?: string | null
     case "incorrect_cvc":
     case "invalid_cvc":
       return "El banco rechazó el código de seguridad.";
+    case "processing_error":
+      return "Hubo un problema al procesar el pago. Intenta de nuevo en unos minutos.";
     default:
-      return (fallback ?? "").trim().slice(0, 200) || "El banco rechazó el cobro.";
+      return "El banco rechazó el cobro. Prueba con otra tarjeta o llama a tu banco.";
   }
 }
 
@@ -607,6 +612,9 @@ export async function chargeSubscriptionOrder(context: KeystoneContext, subscrip
   const buyer = await loadStoreBuyer(context, sub.userId);
   if (!buyer?.stripeCustomerId) return "skipped";
   const attempt = sub.failedAttempts + 1;
+  // The key follows the order's payment rows, not `failedAttempts`: changing the card resets the
+  // attempts, and reusing a key with another card makes Stripe refuse the request.
+  const previousPayments = unwrap(await prisma.storePayment.count({ where: { orderId: order.id } })) as number;
   const intent = await Stripe.paymentIntents.create(
     {
       amount: order.totalCents,
@@ -625,7 +633,7 @@ export async function chargeSubscriptionOrder(context: KeystoneContext, subscrip
         attempt: String(attempt),
       },
     },
-    { idempotencyKey: `store-sub-${order.id}-try-${attempt}` },
+    { idempotencyKey: `store-sub-${order.id}-pay-${previousPayments + 1}` },
   );
   unwrap(await prisma.storeOrder.update({ where: { id: order.id }, data: { stripePaymentIntentId: intent.id } }));
   unwrap(
@@ -642,14 +650,13 @@ export async function chargeSubscriptionOrder(context: KeystoneContext, subscrip
 
   let confirmed: AnyObject | null = null;
   let code: string | null = null;
-  let message: string | null = null;
   try {
     confirmed = await Stripe.paymentIntents.confirm(intent.id, { payment_method: sub.stripePaymentMethodId, off_session: true });
   } catch (error) {
     const raw = error as AnyObject;
     confirmed = raw?.raw?.payment_intent ?? raw?.payment_intent ?? null;
     code = raw?.decline_code ?? raw?.code ?? raw?.raw?.decline_code ?? raw?.raw?.code ?? null;
-    message = raw?.message ?? null;
+    console.warn("[store] recurring charge declined:", intent.id, code, raw?.message);
   }
 
   if (confirmed?.status === "succeeded") {
@@ -666,7 +673,7 @@ export async function chargeSubscriptionOrder(context: KeystoneContext, subscrip
   return recordSubscriptionChargeFailure(context, {
     orderId: order.id,
     stripePaymentIntentId: intent.id,
-    reason: failureReason(code ?? lastError?.decline_code ?? lastError?.code, message ?? lastError?.message),
+    reason: failureReason(code ?? lastError?.decline_code ?? lastError?.code),
   });
 }
 

@@ -1,7 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
-  STORE_ADDRESS_MAX,
   STORE_GUEST_MIN_PASSWORD,
   STORE_ORDER_CHANNEL,
   STORE_ORDER_EVENT,
@@ -21,6 +20,7 @@ import { verifyTurnstile } from "../../../../utils/security/turnstile";
 import { STORE_ADDRESS_TYPEDEFS, validateStoreAddress, type StoreAddressData, type StoreAddressInput } from "../../../../utils/store/address";
 import type { StoreBuyer } from "../../../../utils/store/orders";
 import { storePrisma } from "../../../../utils/store/catalog";
+import { saveAddressFor } from "../../../../utils/store/savedAddress";
 import { storeEnabled } from "../../../../utils/store/config";
 import { reserveCoupon } from "../../../../utils/store/coupons";
 import { sendStoreOrderEmail } from "../../../../utils/store/emails";
@@ -199,33 +199,6 @@ async function checkGuest(context: KeystoneContext, guest: GuestInput | null | u
   if (existing instanceof Error) throw existing;
   if (existing) return fail("EMAIL_EXISTS", "Ya hay una cuenta con ese correo. Inicia sesión para terminar tu compra.");
   return { ok: true as const, name, lastName: (guest.lastName ?? "").trim(), email, phone: phone.digits, password: guest.password };
-}
-
-async function saveAddressFor(context: KeystoneContext, userId: string, address: StoreAddressData): Promise<void> {
-  try {
-    const prisma = storePrisma(context);
-    const existing = await prisma.storeAddress.findMany({
-      where: { userId },
-      select: { id: true, street: true, exteriorNumber: true, postalCode: true, recipientName: true },
-      take: STORE_ADDRESS_MAX,
-    });
-    if (existing instanceof Error) throw existing;
-    const rows = existing as Array<{ street: string; exteriorNumber: string; postalCode: string; recipientName: string }>;
-    const same = rows.some(
-      (row) =>
-        row.street === address.street &&
-        row.exteriorNumber === address.exteriorNumber &&
-        row.postalCode === address.postalCode &&
-        row.recipientName === address.recipientName,
-    );
-    if (same || rows.length >= STORE_ADDRESS_MAX) return;
-    const created = await prisma.storeAddress.create({
-      data: { ...address, isDefault: rows.length === 0, user: { connect: { id: userId } } },
-    });
-    if (created instanceof Error) throw created;
-  } catch (error) {
-    console.error("[placeStoreOrder] could not save the address:", error);
-  }
 }
 
 type PlacedOrder = {

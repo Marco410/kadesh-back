@@ -264,7 +264,7 @@ async function toSummaries(context: KeystoneContext, rows: ListRow[]) {
         : null,
       needsAttention:
         row.status === STORE_SUBSCRIPTION_STATUS.PAYMENT_FAILED ||
-        (Boolean(pending) && row.failedAttempts > 0) ||
+        (Boolean(pending) && (row.failedAttempts > 0 || row.currentOrder?.paymentStatus === STORE_PAYMENT_STATUS.FAILED)) ||
         (row.status !== STORE_SUBSCRIPTION_STATUS.CANCELLED &&
           row.items.some((item) => item.priceStatus === STORE_SUBSCRIPTION_PRICE_STATUS.NEEDS_CONFIRMATION)),
       pendingOrderNumber: pending,

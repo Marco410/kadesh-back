@@ -16,6 +16,7 @@ import { getSessionUserId, isPlatformAdmin } from "../../../../utils/access/tena
 import { logActivity } from "../../../../utils/activity/logActivity";
 import Stripe from "../../../../utils/intregrations/stripe";
 import { validateStoreAddress, type StoreAddressInput } from "../../../../utils/store/address";
+import { saveAddressFor } from "../../../../utils/store/savedAddress";
 import { storePrisma } from "../../../../utils/store/catalog";
 import { storeSubscriptionsEnabled } from "../../../../utils/store/config";
 import { normalizeCartItems, quoteCart, type CartItemInput, type CartQuote } from "../../../../utils/store/pricing";
@@ -340,6 +341,8 @@ const resolver = {
           select: { id: true },
         }),
       ) as { id: string };
+      // Like the checkout: a new address goes to the address book (a saved one is found and skipped).
+      await saveAddressFor(context, userId, address.data);
 
       void logActivity(context, {
         type: ACTIVITY_EVENT.PET_STORE_SUBSCRIPTION_CREATED,
@@ -611,8 +614,10 @@ const resolver = {
             cardLast4: card.last4,
             cardExpMonth: card.expMonth,
             cardExpYear: card.expYear,
+            // A new card gets its own attempts. The reason stays while the cycle's order is unpaid,
+            // so the alert does not go away before the charge below answers.
             failedAttempts: 0,
-            lastFailureReason: "",
+            ...(sub.currentOrderId ? {} : { lastFailureReason: "" }),
             ...(reactivate
               ? {
                   status: STORE_SUBSCRIPTION_STATUS.ACTIVE,
@@ -625,7 +630,19 @@ const resolver = {
       );
 
       if (sub.currentOrderId) {
-        const charge = await chargeSubscriptionOrder(context, sub.id);
+        let charge: Awaited<ReturnType<typeof chargeSubscriptionOrder>>;
+        try {
+          charge = await chargeSubscriptionOrder(context, sub.id);
+        } catch (error) {
+          console.error("[updateMyStoreSubscriptionPaymentMethod] charge", error);
+          return answer(
+            context,
+            sub.id,
+            checked.userId,
+            "Guardamos tu tarjeta, pero no pudimos cobrar tu pedido. Usa «Pagar ahora» o intenta en unos minutos.",
+            { chargeStatus: "failed" },
+          );
+        }
         const order = unwrap(
           await storePrisma(context).storeOrder.findUnique({ where: { id: sub.currentOrderId }, select: { number: true } }),
         ) as { number: string } | null;

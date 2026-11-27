@@ -118,7 +118,7 @@ Precio y beneficio:
 - Lo agotado o retirado se omite ese ciclo (aviso `store.subscription_item_unavailable`).
 
 Cobro y fallos:
-- Un PaymentIntent por intento (`metadata.kind = store_order`, `subscriptionId`, `attempt`; llave de idempotencia `store-sub-<pedido>-try-<n>`). El intento y su `StorePayment` se escriben antes de confirmar, así el webhook los encuentra aunque llegue antes que la respuesta.
+- Un PaymentIntent por intento (`metadata.kind = store_order`, `subscriptionId`, `attempt`; llave de idempotencia `store-sub-<pedido>-pay-<n>`, donde `n` cuenta los `StorePayment` del pedido y no `failedAttempts`: al cambiar la tarjeta los intentos vuelven a 0, y Stripe rechaza una llave repetida con otra tarjeta). El motivo del rechazo siempre se guarda en español (`failureReason`); el mensaje de Stripe solo va al log. El intento y su `StorePayment` se escriben antes de confirmar, así el webhook los encuentra aunque llegue antes que la respuesta.
 - Pagado: `markStoreOrderPaid` de siempre (aviso, correo, envíos) y además cierra el ciclo del plan (`currentOrder` vacío, `failedAttempts = 0`).
 - Falló (respuesta o `payment_intent.payment_failed`, lo que llegue primero; el `StorePayment` del intento se aparta para que cuente una vez): el pedido queda `paymentStatus: failed`, abierto y con su stock apartado; aviso `store.subscription_payment_failed` y correo con enlace para cambiar tarjeta o pagar a mano (`resumeStoreOrderPayment`, también cuando el banco pide 3D Secure). Se reintenta a las 47 h.
 - Al tercer fallo (`STORE_SUBSCRIPTION_MAX_ATTEMPTS`) el pedido se cancela (stock de vuelta, sin cargo) y el plan queda `payment_failed`, con aviso `store.subscription_paused`, correo y aviso a los admins.

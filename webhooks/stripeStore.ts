@@ -6,7 +6,7 @@ import {
 } from "../models/Pet/Store/constants";
 import { storePrisma } from "../utils/store/catalog";
 import { addStoreOrderEvent, markStoreOrderPaid, refundStoreOrder } from "../utils/store/orders";
-import { recordSubscriptionChargeFailure } from "../utils/store/subscriptions";
+import { failureReason, recordSubscriptionChargeFailure } from "../utils/store/subscriptions";
 
 /**
  * Stripe events of the Kadesh Pet store (the rest of `webhooks/stripe.ts` is SaaS billing).
@@ -50,7 +50,12 @@ export async function handleStorePaymentIntentFailed(context: KeystoneContext, e
   const reason = String(intent.last_payment_error?.message ?? "El banco rechazó el cobro.").slice(0, 300);
   // A recurring order's charge: retries, notices and the pause live there.
   if (intent.metadata.subscriptionId) {
-    await recordSubscriptionChargeFailure(context, { orderId, stripePaymentIntentId: intent.id, reason });
+    const lastError = intent.last_payment_error as AnyObject | undefined;
+    await recordSubscriptionChargeFailure(context, {
+      orderId,
+      stripePaymentIntentId: intent.id,
+      reason: failureReason(lastError?.decline_code ?? lastError?.code),
+    });
     return;
   }
   const updated = await storePrisma(context).storePayment.updateMany({
