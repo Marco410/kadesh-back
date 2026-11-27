@@ -3,6 +3,7 @@ import {
   STORE_DEFAULT_RETURN_POLICY,
   STORE_SETTINGS_CACHE_MS,
   STORE_SETTINGS_DEFAULTS,
+  STORE_SUBSCRIPTION_SETTINGS_DEFAULTS,
 } from "../../models/Pet/Store/constants";
 
 /**
@@ -24,6 +25,14 @@ export type StoreSettingsValue = {
   cardExpiryMinutes: number;
   returnPolicy: string;
   supportWhatsapp: string;
+  /** Recurring orders: whole percent off the subtotal (0 = none). */
+  subscriptionDiscountPercent: number;
+  /** Recurring orders ship free. */
+  subscriptionFreeShipping: boolean;
+  /** Days before a cycle when the upcoming-order reminder goes out. */
+  subscriptionReminderDays: number;
+  /** A price raise up to this percent is charged (and told); above it the line waits for the person. */
+  subscriptionMaxAutoIncreasePercent: number;
 };
 
 let cache: { value: StoreSettingsValue; at: number } | null = null;
@@ -64,6 +73,20 @@ export async function getStoreSettings(context: KeystoneContext): Promise<StoreS
     cardExpiryMinutes: int(row?.cardExpiryMinutes, STORE_SETTINGS_DEFAULTS.cardExpiryMinutes) || STORE_SETTINGS_DEFAULTS.cardExpiryMinutes,
     returnPolicy: text(row?.returnPolicy) || STORE_DEFAULT_RETURN_POLICY,
     supportWhatsapp: text(row?.supportWhatsapp),
+    subscriptionDiscountPercent: Math.min(
+      50,
+      int(row?.subscriptionDiscountPercent, STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionDiscountPercent),
+    ),
+    subscriptionFreeShipping: row
+      ? row.subscriptionFreeShipping !== false
+      : STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionFreeShipping,
+    subscriptionReminderDays:
+      int(row?.subscriptionReminderDays, STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionReminderDays) ||
+      STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionReminderDays,
+    subscriptionMaxAutoIncreasePercent: int(
+      row?.subscriptionMaxAutoIncreasePercent,
+      STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionMaxAutoIncreasePercent,
+    ),
   };
   cache = { value, at: Date.now() };
   return value;

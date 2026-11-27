@@ -8571,6 +8571,7 @@ type StoreOrder {
   subtotalCents: Int
   couponCode: String
   couponDiscountCents: Int
+  subscriptionDiscountCents: Int
   shippingCents: Int
   totalCents: Int
   costCents: Int
@@ -8601,6 +8602,7 @@ type StoreOrder {
   shipmentsCount(where: StoreShipmentWhereInput! = {}): Int
   events(where: StoreOrderEventWhereInput! = {}, orderBy: [StoreOrderEventOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: StoreOrderEventWhereUniqueInput): [StoreOrderEvent!]
   eventsCount(where: StoreOrderEventWhereInput! = {}): Int
+  subscription: StoreSubscription
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -8632,6 +8634,7 @@ input StoreOrderWhereInput {
   subtotalCents: IntFilter
   couponCode: StringNullableFilter
   couponDiscountCents: IntFilter
+  subscriptionDiscountCents: IntFilter
   shippingCents: IntFilter
   totalCents: IntFilter
   costCents: IntNullableFilter
@@ -8658,6 +8661,7 @@ input StoreOrderWhereInput {
   payments: StorePaymentManyRelationFilter
   shipments: StoreShipmentManyRelationFilter
   events: StoreOrderEventManyRelationFilter
+  subscription: StoreSubscriptionWhereInput
   createdAt: DateTimeNullableFilter
   updatedAt: DateTimeNullableFilter
 }
@@ -8702,6 +8706,7 @@ input StoreOrderOrderByInput {
   subtotalCents: OrderDirection
   couponCode: OrderDirection
   couponDiscountCents: OrderDirection
+  subscriptionDiscountCents: OrderDirection
   shippingCents: OrderDirection
   totalCents: OrderDirection
   costCents: OrderDirection
@@ -9406,6 +9411,10 @@ type StoreSettings {
   bankNote: String
   transferExpiryHours: Int
   cardExpiryMinutes: Int
+  subscriptionDiscountPercent: Int
+  subscriptionFreeShipping: Boolean
+  subscriptionReminderDays: Int
+  subscriptionMaxAutoIncreasePercent: Int
   returnPolicy: String
   supportWhatsapp: String
   updatedAt: DateTime
@@ -9430,6 +9439,10 @@ input StoreSettingsWhereInput {
   bankNote: StringFilter
   transferExpiryHours: IntFilter
   cardExpiryMinutes: IntFilter
+  subscriptionDiscountPercent: IntFilter
+  subscriptionFreeShipping: BooleanFilter
+  subscriptionReminderDays: IntFilter
+  subscriptionMaxAutoIncreasePercent: IntFilter
   returnPolicy: StringFilter
   supportWhatsapp: StringFilter
   updatedAt: DateTimeNullableFilter
@@ -9447,6 +9460,10 @@ input StoreSettingsOrderByInput {
   bankNote: OrderDirection
   transferExpiryHours: OrderDirection
   cardExpiryMinutes: OrderDirection
+  subscriptionDiscountPercent: OrderDirection
+  subscriptionFreeShipping: OrderDirection
+  subscriptionReminderDays: OrderDirection
+  subscriptionMaxAutoIncreasePercent: OrderDirection
   returnPolicy: OrderDirection
   supportWhatsapp: OrderDirection
   updatedAt: OrderDirection
@@ -9463,6 +9480,10 @@ input StoreSettingsUpdateInput {
   bankNote: String
   transferExpiryHours: Int
   cardExpiryMinutes: Int
+  subscriptionDiscountPercent: Int
+  subscriptionFreeShipping: Boolean
+  subscriptionReminderDays: Int
+  subscriptionMaxAutoIncreasePercent: Int
   returnPolicy: String
   supportWhatsapp: String
   updatedAt: DateTime
@@ -9484,6 +9505,10 @@ input StoreSettingsCreateInput {
   bankNote: String
   transferExpiryHours: Int
   cardExpiryMinutes: Int
+  subscriptionDiscountPercent: Int
+  subscriptionFreeShipping: Boolean
+  subscriptionReminderDays: Int
+  subscriptionMaxAutoIncreasePercent: Int
   returnPolicy: String
   supportWhatsapp: String
   updatedAt: DateTime
@@ -9562,6 +9587,171 @@ input StoreShipmentOrderByInput {
   lastError: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
+}
+
+type StoreSubscription {
+  id: ID!
+  user: User
+  pet: Pet
+  name: String
+  status: String
+  frequencyUnit: String
+  frequencyInterval: Int
+  anchorDay: Int
+  nextRunDate: CalendarDay
+  reminderSentFor: CalendarDay
+  stripePaymentMethodId: String
+  cardBrand: String
+  cardLast4: String
+  cardExpMonth: Int
+  cardExpYear: Int
+  currentOrder: StoreOrder
+  failedAttempts: Int
+  nextRetryAt: DateTime
+  lastFailureReason: String
+  pausedReason: String
+  cancelledAt: DateTime
+  shipRecipientName: String
+  shipPhone: String
+  shipStreet: String
+  shipExteriorNumber: String
+  shipInteriorNumber: String
+  shipNeighborhood: String
+  shipCity: String
+  shipStateCode: String
+  shipPostalCode: String
+  shipReferences: String
+  items(where: StoreSubscriptionItemWhereInput! = {}, orderBy: [StoreSubscriptionItemOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: StoreSubscriptionItemWhereUniqueInput): [StoreSubscriptionItem!]
+  itemsCount(where: StoreSubscriptionItemWhereInput! = {}): Int
+  orders(where: StoreOrderWhereInput! = {}, orderBy: [StoreOrderOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: StoreOrderWhereUniqueInput): [StoreOrder!]
+  ordersCount(where: StoreOrderWhereInput! = {}): Int
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input StoreSubscriptionWhereUniqueInput {
+  id: ID
+}
+
+input StoreSubscriptionWhereInput {
+  AND: [StoreSubscriptionWhereInput!]
+  OR: [StoreSubscriptionWhereInput!]
+  NOT: [StoreSubscriptionWhereInput!]
+  id: IDFilter
+  user: UserWhereInput
+  pet: PetWhereInput
+  name: StringFilter
+  status: StringFilter
+  frequencyUnit: StringFilter
+  frequencyInterval: IntFilter
+  anchorDay: IntNullableFilter
+  nextRunDate: CalendarDayNullableFilter
+  reminderSentFor: CalendarDayNullableFilter
+  stripePaymentMethodId: StringFilter
+  cardBrand: StringFilter
+  cardLast4: StringFilter
+  cardExpMonth: IntNullableFilter
+  cardExpYear: IntNullableFilter
+  currentOrder: StoreOrderWhereInput
+  failedAttempts: IntFilter
+  nextRetryAt: DateTimeNullableFilter
+  lastFailureReason: StringFilter
+  pausedReason: StringFilter
+  cancelledAt: DateTimeNullableFilter
+  shipRecipientName: StringFilter
+  shipPhone: StringFilter
+  shipStreet: StringFilter
+  shipExteriorNumber: StringFilter
+  shipInteriorNumber: StringFilter
+  shipNeighborhood: StringFilter
+  shipCity: StringFilter
+  shipStateCode: StringFilter
+  shipPostalCode: StringFilter
+  shipReferences: StringFilter
+  items: StoreSubscriptionItemManyRelationFilter
+  orders: StoreOrderManyRelationFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input StoreSubscriptionItemManyRelationFilter {
+  every: StoreSubscriptionItemWhereInput
+  some: StoreSubscriptionItemWhereInput
+  none: StoreSubscriptionItemWhereInput
+}
+
+input StoreOrderManyRelationFilter {
+  every: StoreOrderWhereInput
+  some: StoreOrderWhereInput
+  none: StoreOrderWhereInput
+}
+
+input StoreSubscriptionOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  status: OrderDirection
+  frequencyUnit: OrderDirection
+  frequencyInterval: OrderDirection
+  anchorDay: OrderDirection
+  nextRunDate: OrderDirection
+  reminderSentFor: OrderDirection
+  stripePaymentMethodId: OrderDirection
+  cardBrand: OrderDirection
+  cardLast4: OrderDirection
+  cardExpMonth: OrderDirection
+  cardExpYear: OrderDirection
+  failedAttempts: OrderDirection
+  nextRetryAt: OrderDirection
+  lastFailureReason: OrderDirection
+  pausedReason: OrderDirection
+  cancelledAt: OrderDirection
+  shipRecipientName: OrderDirection
+  shipPhone: OrderDirection
+  shipStreet: OrderDirection
+  shipExteriorNumber: OrderDirection
+  shipInteriorNumber: OrderDirection
+  shipNeighborhood: OrderDirection
+  shipCity: OrderDirection
+  shipStateCode: OrderDirection
+  shipPostalCode: OrderDirection
+  shipReferences: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+type StoreSubscriptionItem {
+  id: ID!
+  subscription: StoreSubscription
+  variant: StoreProductVariant
+  quantity: Int
+  acceptedUnitPriceCents: Int
+  priceStatus: String
+  createdAt: DateTime
+}
+
+input StoreSubscriptionItemWhereUniqueInput {
+  id: ID
+}
+
+input StoreSubscriptionItemWhereInput {
+  AND: [StoreSubscriptionItemWhereInput!]
+  OR: [StoreSubscriptionItemWhereInput!]
+  NOT: [StoreSubscriptionItemWhereInput!]
+  id: IDFilter
+  subscription: StoreSubscriptionWhereInput
+  variant: StoreProductVariantWhereInput
+  quantity: IntFilter
+  acceptedUnitPriceCents: IntFilter
+  priceStatus: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input StoreSubscriptionItemOrderByInput {
+  id: OrderDirection
+  quantity: OrderDirection
+  acceptedUnitPriceCents: OrderDirection
+  priceStatus: OrderDirection
+  createdAt: OrderDirection
 }
 
 type StoreWishlistItem {
@@ -13530,6 +13720,16 @@ type Mutation {
   deleteMyStoreAddress(id: ID!): StoreOrderActionResult!
   expireStoreOrders(secret: String!): ExpireStoreOrdersResult!
   recordStoreProductView(productId: ID!): StoreProductViewResult!
+  startStoreSubscriptionSetup: StoreSubscriptionSetupResult!
+  createMyStoreSubscription(input: StoreCreateSubscriptionInput!): StoreSubscriptionResult!
+  updateMyStoreSubscription(id: ID!, input: StoreUpdateSubscriptionInput!): StoreSubscriptionResult!
+  pauseMyStoreSubscription(id: ID!): StoreSubscriptionResult!
+  resumeMyStoreSubscription(id: ID!): StoreSubscriptionResult!
+  skipMyStoreSubscriptionCycle(id: ID!): StoreSubscriptionResult!
+  cancelMyStoreSubscription(id: ID!): StoreSubscriptionResult!
+  acceptMyStoreSubscriptionPrices(id: ID!, itemIds: [ID!]): StoreSubscriptionResult!
+  updateMyStoreSubscriptionPaymentMethod(id: ID!, setupIntentId: String!): StoreSubscriptionResult!
+  runStoreSubscriptions(secret: String!): RunStoreSubscriptionsResult!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -13871,6 +14071,12 @@ type Query {
   storeShipment(where: StoreShipmentWhereUniqueInput!): StoreShipment
   storeShipments(where: StoreShipmentWhereInput! = {}, orderBy: [StoreShipmentOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: StoreShipmentWhereUniqueInput): [StoreShipment!]
   storeShipmentsCount(where: StoreShipmentWhereInput! = {}): Int
+  storeSubscription(where: StoreSubscriptionWhereUniqueInput!): StoreSubscription
+  storeSubscriptions(where: StoreSubscriptionWhereInput! = {}, orderBy: [StoreSubscriptionOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: StoreSubscriptionWhereUniqueInput): [StoreSubscription!]
+  storeSubscriptionsCount(where: StoreSubscriptionWhereInput! = {}): Int
+  storeSubscriptionItem(where: StoreSubscriptionItemWhereUniqueInput!): StoreSubscriptionItem
+  storeSubscriptionItems(where: StoreSubscriptionItemWhereInput! = {}, orderBy: [StoreSubscriptionItemOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: StoreSubscriptionItemWhereUniqueInput): [StoreSubscriptionItem!]
+  storeSubscriptionItemsCount(where: StoreSubscriptionItemWhereInput! = {}): Int
   storeWishlistItem(where: StoreWishlistItemWhereUniqueInput!): StoreWishlistItem
   storeWishlistItems(where: StoreWishlistItemWhereInput! = {}, orderBy: [StoreWishlistItemOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: StoreWishlistItemWhereUniqueInput): [StoreWishlistItem!]
   storeWishlistItemsCount(where: StoreWishlistItemWhereInput! = {}): Int
@@ -14036,10 +14242,13 @@ type Query {
   storeCatalogReviews(productId: ID!, take: Int, skip: Int): StoreCatalogReviewsResult!
   myStoreWishlist(take: Int, skip: Int): StoreCatalogResult!
   myStoreWishlistIds: [ID!]!
-  storeCartQuote(items: [StoreCartItemInput!]!, couponCode: String): StoreCartQuote!
-  myStoreOrders(take: Int, skip: Int): StoreOrdersResult!
+  storeCartQuote(items: [StoreCartItemInput!]!, couponCode: String, subscription: Boolean): StoreCartQuote!
+  myStoreOrders(take: Int, skip: Int, subscriptionId: ID): StoreOrdersResult!
   myStoreOrder(number: String!): StoreOrderDetail
   myStoreAddresses: [StoreShippingAddress!]!
+  myStoreSubscriptions(petId: ID, includeCancelled: Boolean, take: Int, skip: Int): StoreSubscriptionsResult!
+  myStoreSubscription(id: ID!): StoreSubscriptionDetail
+  storeSubscriptionTerms: StoreSubscriptionTerms!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -14890,7 +15099,9 @@ type StoreCartQuote {
   """After a free-shipping coupon."""
   shippingCents: Int!
 
-  """Subtotal − couponDiscountCents + shippingCents."""
+  """
+  Subtotal − couponDiscountCents − subscriptionDiscountCents + shippingCents.
+  """
   totalCents: Int!
 
   """The code that was sent (normalized), applied or not."""
@@ -14900,6 +15111,11 @@ type StoreCartQuote {
 
   """Why the coupon applied or why it did not, ready to show."""
   couponMessage: String
+
+  """
+  Quoted as a recurring order: discount of StoreSettings.subscriptionDiscountPercent. 0 otherwise.
+  """
+  subscriptionDiscountCents: Int!
   currency: String!
 
   """0 = shipping is never free."""
@@ -15084,6 +15300,92 @@ type StoreProductViewResult {
   Total views to show, or null while the product has fewer than the public minimum.
   """
   viewsCount: Int
+}
+
+input StoreCreateSubscriptionInput {
+  """Optional: the pet it is for. Must be one of the person's pets."""
+  petId: ID
+
+  """Optional name («Croquetas del mes»)."""
+  name: String
+  items: [StoreCartItemInput!]!
+
+  """week | month"""
+  frequencyUnit: String!
+
+  """Every N weeks or months (1 to 12)."""
+  frequencyInterval: Int!
+
+  """
+  YYYY-MM-DD (Mexico City day) of the first order: today up to 90 days ahead. Today = created and charged right away.
+  """
+  startDate: String!
+  address: StoreShippingAddressInput!
+
+  """
+  SetupIntent from startStoreSubscriptionSetup, already confirmed with Stripe Elements.
+  """
+  setupIntentId: String!
+}
+
+input StoreUpdateSubscriptionInput {
+  name: String
+
+  """Link it to one of the person's pets."""
+  petId: ID
+
+  """Unlink the pet."""
+  clearPet: Boolean
+
+  """Replaces every line; each takes today's price as the accepted one."""
+  items: [StoreCartItemInput!]
+
+  """week | month"""
+  frequencyUnit: String
+  frequencyInterval: Int
+
+  """YYYY-MM-DD: move the next order (tomorrow up to 365 days ahead)."""
+  nextRunDate: String
+  address: StoreShippingAddressInput
+}
+
+type StoreSubscriptionSetupResult {
+  success: Boolean!
+  message: String!
+
+  """
+  Confirm it with Stripe Elements (stripe.confirmSetup), then send its id.
+  """
+  clientSecret: String
+}
+
+type StoreSubscriptionResult {
+  success: Boolean!
+  message: String!
+
+  """
+  null | STORE_CLOSED | LOGIN_REQUIRED | NOT_FOUND | INVALID | LIMIT | CARD_INVALID | CART_CHANGED | ERROR
+  """
+  code: String
+  subscription: StoreSubscriptionDetail
+
+  """
+  When an order was created right away (it starts today, or a card change retried the pending one).
+  """
+  orderNumber: String
+
+  """paid | processing | failed | paused"""
+  chargeStatus: String
+}
+
+type RunStoreSubscriptionsResult {
+  success: Boolean!
+  message: String!
+  reminders: Int!
+  created: Int!
+  paid: Int!
+  failed: Int!
+  retried: Int!
 }
 
 input StartDonationInput {
@@ -17860,6 +18162,9 @@ type StoreOrderSummary {
 
   """ISO 8601. While unpaid: when it cancels itself."""
   expiresAt: String
+
+  """Created by a recurring order."""
+  subscriptionId: ID
 }
 
 type StoreOrdersResult {
@@ -17911,6 +18216,12 @@ type StoreOrderDetail {
   shippingCents: Int!
   couponCode: String
   couponDiscountCents: Int!
+
+  """Discount for being a recurring order."""
+  subscriptionDiscountCents: Int!
+
+  """The recurring order that created it."""
+  subscription: StoreOrderSubscriptionRef
   customerNote: String
   cancelReason: String
   address: StoreShippingAddress!
@@ -17934,6 +18245,148 @@ type StoreOrderDetail {
   canPay: Boolean!
   returnPolicy: String
   supportWhatsapp: String
+}
+
+type StoreOrderSubscriptionRef {
+  id: ID!
+
+  """Its name, «Para <mascota>» or «Pedido recurrente»."""
+  displayName: String!
+  petName: String
+}
+
+type StoreSubscriptionPet {
+  id: ID!
+  name: String!
+}
+
+type StoreSubscriptionCard {
+  """visa | mastercard | amex…"""
+  brand: String!
+  last4: String!
+  expMonth: Int
+  expYear: Int
+}
+
+type StoreSubscriptionSummary {
+  id: ID!
+
+  """What the person named it (optional)."""
+  name: String
+
+  """Name to show: its name, «Para <mascota>» or its first product."""
+  displayName: String!
+
+  """active | paused | payment_failed | cancelled"""
+  status: String!
+
+  """week | month"""
+  frequencyUnit: String!
+
+  """Every N weeks or months (1 to 12)."""
+  frequencyInterval: Int!
+
+  """Ready to show: «Cada mes», «Cada 2 semanas»."""
+  frequencyLabel: String!
+
+  """YYYY-MM-DD (Mexico City day) of the next order."""
+  nextRunDate: String
+  pet: StoreSubscriptionPet
+
+  """Units across its lines."""
+  itemsCount: Int!
+  coverUrl: String
+
+  """
+  What the next order costs at today's prices, with the recurring discount and shipping (MXN cents).
+  """
+  estimatedTotalCents: Int!
+  card: StoreSubscriptionCard
+
+  """
+  A failed payment, a pause for failed payments or a price waiting for confirmation.
+  """
+  needsAttention: Boolean!
+
+  """Order of the cycle in progress that is still unpaid."""
+  pendingOrderNumber: String
+}
+
+type StoreSubscriptionsResult {
+  total: Int!
+  items: [StoreSubscriptionSummary!]!
+}
+
+type StoreSubscriptionLine {
+  id: ID!
+  variantId: ID
+  productId: ID
+  slug: String
+  name: String!
+  variantTitle: String
+  coverUrl: String
+  quantity: Int!
+
+  """Today's price (MXN cents). 0 when it cannot be bought."""
+  unitPriceCents: Int!
+
+  """The price the person agreed to."""
+  acceptedUnitPriceCents: Int!
+
+  """
+  ok | needs_confirmation (went up beyond the allowed raise: left out until accepted)
+  """
+  priceStatus: String!
+
+  """null | unavailable | out_of_stock | quantity_reduced"""
+  issue: String
+  maxQuantity: Int!
+}
+
+type StoreSubscriptionDetail {
+  summary: StoreSubscriptionSummary!
+  address: StoreShippingAddress!
+  items: [StoreSubscriptionLine!]!
+
+  """
+  What the next order would cost today: only the lines that will be bought. null = nothing to buy.
+  """
+  nextQuote: StoreCartQuote
+
+  """Failed charges of the cycle in progress."""
+  failedAttempts: Int!
+  maxAttempts: Int!
+
+  """ISO 8601: when the failed charge is tried again."""
+  nextRetryAt: String
+  lastFailureReason: String
+  pausedReason: String
+
+  """
+  The pending order can be paid now with resumeStoreOrderPayment(pendingOrderNumber).
+  """
+  pendingOrderCanPay: Boolean!
+  createdAt: String
+}
+
+type StoreSubscriptionTerms {
+  """Recurring orders are open."""
+  enabled: Boolean!
+
+  """Whole percent off the subtotal."""
+  discountPercent: Int!
+  freeShipping: Boolean!
+
+  """Days before each order when the reminder goes out."""
+  reminderDays: Int!
+
+  """
+  A price raise up to this percent is charged and told; above it the product waits for confirmation.
+  """
+  maxAutoIncreasePercent: Int!
+
+  """Charges per cycle before pausing (the first one and the retries)."""
+  maxAttempts: Int!
 }
 
 type DonationWallEntry {

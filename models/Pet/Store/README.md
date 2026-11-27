@@ -10,7 +10,7 @@ Tienda de `pet.kadesh.com.mx`. Un solo catálogo con tres orígenes de producto:
 
 Se administra en kadesh-business → Operaciones → Kadesh Pet → Tienda.
 
-Lo que hay: catálogo, lista de deseos y reseñas (fase 1); carrito, pedidos, pago con tarjeta o transferencia, compra como invitado y envíos a mano (fase 2); cupones, huellitas por comprar y por reseñar lo comprado, e invitación a reseñar al entregarse (fase 4). Falta Dropi automático (fase 3, en espera de que Dropi dé acceso a su API).
+Lo que hay: catálogo, lista de deseos y reseñas (fase 1); carrito, pedidos, pago con tarjeta o transferencia, compra como invitado y envíos a mano (fase 2); cupones, huellitas por comprar y por reseñar lo comprado, e invitación a reseñar al entregarse (fase 4); pedidos recurrentes con cobro automático (ver «Pedidos recurrentes»). Falta Dropi automático (fase 3, en espera de que Dropi dé acceso a su API).
 
 Las lists viejas de esta carpeta (`Product`, `Cart`, `Order`, `Payment`, `PaymentMethod`, `WishList`) no se usan y se retiran en la fase 6. No construir nada sobre ellas.
 
@@ -42,6 +42,7 @@ Las lists viejas de esta carpeta (`Product`, `Cart`, `Order`, `Payment`, `Paymen
 | Cupones | lists `StoreCoupon` y `StoreCouponRedemption`; `evaluateCoupon`, `reserveCoupon`, `releaseStoreOrderCoupon` en `utils/store/coupons.ts`. El admin los crea con la API generada |
 | Huellitas de la tienda | `pawsOnStoreShipmentDelivered`, `pawsOnStorePurchaseUndone`, `pawsOnStoreProductReview` en `utils/pet/pawsTriggers.ts`; reglas en `models/Pet/Paws/constants.ts` |
 | Vencimiento de pedidos sin pagar | `expireStoreOrders` + `.github/workflows/expire-store-orders.yml` (cada hora) |
+| Pedidos recurrentes | lists `StoreSubscription` y `StoreSubscriptionItem`; ciclo, cobro, reintentos y avisos en `utils/store/subscriptions.ts`; `myStoreSubscriptions`, `myStoreSubscription`, `storeSubscriptionTerms` (`queries/store/storeSubscriptions.ts`); `startStoreSubscriptionSetup`, `createMyStoreSubscription`, `updateMyStoreSubscription`, `pause…`, `resume…`, `skipMyStoreSubscriptionCycle`, `cancelMyStoreSubscription`, `acceptMyStoreSubscriptionPrices`, `updateMyStoreSubscriptionPaymentMethod` y el cron `runStoreSubscriptions` (`mutations/store/storeSubscriptions.ts`, `.github/workflows/run-store-subscriptions.yml`, diario 14:00 UTC) |
 
 Apagada hasta poner `STORE_ENABLED=true`. Apagada, el catálogo público responde vacío y las mutaciones de la persona se niegan; un admin de plataforma ve todo (vista previa antes de abrir).
 
@@ -96,6 +97,35 @@ Invariantes de pedidos:
 - **Un producto que está en pedidos o tiene reseñas se archiva, no se borra.**
 - **Un intento de pago, un pedido.** El checkout manda `checkoutKey` (aleatoria, una por intento, la misma en cada reintento). `StoreOrder.checkoutKey` es única: si llegan tres clics a la vez, uno crea el pedido y los otros devuelven el stock y responden ese mismo pedido con el mismo PaymentIntent (misma llave de idempotencia de Stripe). Solo lo recupera quien lo hizo (la sesión, o el correo del invitado en los primeros 15 min). Tras una respuesta con `success: false` el front hace una llave nueva.
 - **Los envíos solo avanzan por pasos válidos** (`storeShipmentNextStatuses` en `constants.ts`): un paquete que no salió no puede quedar «Devuelto», y los de Kadesh nunca pasan por los pasos de Dropi. El panel pide `nextStatuses` y solo ofrece esos.
+
+## Pedidos recurrentes
+
+Cualquier persona con sesión puede pedir que se le compren los mismos productos cada N semanas o meses (1 a 12). La mascota es opcional: un plan creado desde la ficha de una mascota queda ligado a ella; desde la tienda o desde «Pedidos recurrentes», no. Apagado hasta poner `STORE_SUBSCRIPTIONS_ENABLED=true` (además de `STORE_ENABLED`).
+
+Alta:
+1. `startStoreSubscriptionSetup` crea un SetupIntent (`usage: off_session`) con el customer de Stripe de la persona (se crea si faltaba).
+2. El front lo confirma con Stripe Elements (`confirmSetup`), que resuelve 3D Secure en ese momento.
+3. `createMyStoreSubscription` revisa que el SetupIntent esté `succeeded` y sea del mismo customer, guarda la tarjeta (id, marca, últimos 4, vencimiento), una copia de la dirección (`ship*`) y las líneas con su precio de hoy como `acceptedUnitPriceCents`. Si la primera fecha es hoy, crea y cobra el primer pedido en el acto.
+
+Cada ciclo (`runStoreSubscriptions`, diario a las 08:00 de CDMX):
+1. **Aviso previo** a los planes cuyo siguiente pedido cae en los próximos `subscriptionReminderDays` (3): monto estimado y precios que cambiaron. Uno por fecha (`reminderSentFor`).
+2. **Pedidos del día**: el plan se aparta moviendo `nextRunDate` al siguiente ciclo (una sentencia condicional; dos corridas nunca crean dos pedidos), se cotiza con `quoteCart(..., { subscription: true })`, se aparta stock y se crea un `StoreOrder` normal con `checkoutKey = sub-<id>-<día>` (único) y `subscription` ligado. Luego se cobra off-session a la tarjeta guardada.
+3. **Reintentos** de los cobros que fallaron.
+
+Precio y beneficio:
+- `subscriptionDiscountPercent` (0–50) sobre el subtotal, guardado en `StoreOrder.subscriptionDiscountCents` y repartido en `discountCents` de cada línea. `subscriptionFreeShipping` deja el envío en 0. Nunca lleva cupón.
+- Cada línea se compara con el precio aceptado: si bajó o quedó igual, se cobra el nuevo; si subió hasta `subscriptionMaxAutoIncreasePercent` (10 %), se cobra y se avisa; si subió más, la línea pasa a `needs_confirmation` y queda fuera hasta que la persona lo acepte (`acceptMyStoreSubscriptionPrices`). Si no queda nada que comprar, no se crea pedido y la fecha avanza.
+- Lo agotado o retirado se omite ese ciclo (aviso `store.subscription_item_unavailable`).
+
+Cobro y fallos:
+- Un PaymentIntent por intento (`metadata.kind = store_order`, `subscriptionId`, `attempt`; llave de idempotencia `store-sub-<pedido>-try-<n>`). El intento y su `StorePayment` se escriben antes de confirmar, así el webhook los encuentra aunque llegue antes que la respuesta.
+- Pagado: `markStoreOrderPaid` de siempre (aviso, correo, envíos) y además cierra el ciclo del plan (`currentOrder` vacío, `failedAttempts = 0`).
+- Falló (respuesta o `payment_intent.payment_failed`, lo que llegue primero; el `StorePayment` del intento se aparta para que cuente una vez): el pedido queda `paymentStatus: failed`, abierto y con su stock apartado; aviso `store.subscription_payment_failed` y correo con enlace para cambiar tarjeta o pagar a mano (`resumeStoreOrderPayment`, también cuando el banco pide 3D Secure). Se reintenta a las 47 h.
+- Al tercer fallo (`STORE_SUBSCRIPTION_MAX_ATTEMPTS`) el pedido se cancela (stock de vuelta, sin cargo) y el plan queda `payment_failed`, con aviso `store.subscription_paused`, correo y aviso a los admins.
+- Cambiar la tarjeta (`updateMyStoreSubscriptionPaymentMethod`) reintenta en el acto el pedido pendiente y reactiva un plan `payment_failed`.
+- Cancelar el pedido de un ciclo (la persona, un admin o `expireStoreOrders`, que lo deja abierto 7 días) cierra ese ciclo: no se reintenta y el plan sigue con su siguiente fecha.
+
+Estados del plan: `active`, `paused` (la persona), `payment_failed` (pagos fallidos) y `cancelled`. Pausar no detiene los reintentos de un pedido ya creado; cancelar sí (y cancela ese pedido).
 
 ## Estado de cuenta
 
@@ -157,6 +187,7 @@ Keystone genera `storeProducts`, `storeProduct`, `storeProductReviews`, `createS
 
 - Lo público empieza con `storeCatalog`.
 - La compra es `placeStoreOrder`, no `createStoreOrder`.
+- Los pedidos recurrentes de la persona son `createMyStoreSubscription`, `updateMyStoreSubscription`, `cancelMyStoreSubscription`…: `createStoreSubscription` y `updateStoreSubscription` son los de la list (Keystone los genera aunque la list los omita).
 - Las direcciones de la persona son `StoreShippingAddress`, `saveMyStoreAddress` y `deleteMyStoreAddress`: `StoreAddress` y `deleteStoreAddress` son los de la list.
 - Un campo `xCount` choca con el conteo que Keystone agrega a la relación `x` (por eso `StoreOrder.unitsCount` y no `itemsCount`).
 - `StoreSettings` necesita `graphql.plural` propio (`ManyStoreSettings`).
@@ -177,6 +208,9 @@ Medido con 12 y con 48 productos: el número no cambia.
 | `adminStoreOrders` | 5 (en dos rondas) |
 | `adminStoreSummary` | 10 (dos rondas, más las portadas de los más vistos), una vez cada 5 min por periodo; devuelve como mucho 90 puntos de serie y 10 filas por lista |
 | `recordStoreProductView` | 1 si no cuenta (repetida, admin o bot); 2 si cuenta |
+| `myStoreSubscriptions` | 4 (planes con sus líneas y precios en una consulta de Prisma, conteo y portadas); hasta 20 planes por página |
+| `myStoreSubscription` | unas 8 (el plan, su cotización completa y la del siguiente pedido) |
+| `runStoreSubscriptions` | por plan del día: unas 15 sentencias y 3 llamadas a Stripe; hasta 100 avisos, 100 ciclos y 100 reintentos por corrida |
 
 Las URLs de las fotos van firmadas por 1 h: los fronts deben cachear estas páginas menos de eso.
 
@@ -237,6 +271,22 @@ Qué no hacer:
 - No escribir `usedCount` ni `StoreCouponRedemption` fuera de `utils/store/coupons.ts`.
 - No dar huellitas al pagar ni por pieza.
 - No premiar una reseña sin compra verificada.
+
+### 2026-11-27 — pedidos recurrentes
+
+Qué: lists `StoreSubscription` y `StoreSubscriptionItem`, tarjeta guardada con SetupIntent, un cron diario que crea un `StoreOrder` normal y lo cobra off-session, y reintentos con aviso.
+
+Por qué:
+- **Cron propio y no Stripe Subscriptions**: los productos, precios y stock viven aquí y cambian (Dropi sincroniza precios). Con Stripe habría que duplicar cada producto y precio allá, y un pedido recurrente no podría pasar por la cotización, el apartado de stock y los envíos de un pedido normal.
+- **Un `StoreOrder` normal por ciclo**: Operaciones, envíos, reembolsos, correos y huellitas ya funcionan sin tocarlos.
+- **Tope de subida con confirmación**: cobrar el precio del día sin avisar genera reclamos y contracargos; congelarlo deja a Kadesh pagando la diferencia.
+- **La dirección es una copia**: borrar una dirección guardada no rompe un plan activo.
+- **`nextRunDate` avanza al crear el pedido, no al pagarlo**: así un pago que tarda o falla nunca produce un segundo pedido del mismo ciclo.
+
+Qué no hacer:
+- No cobrar un pedido recurrente fuera de `chargeSubscriptionOrder`, ni contar un fallo fuera de `recordSubscriptionChargeFailure`.
+- No reintentar sin tope ni reintentar una mutación sola desde el front.
+- No crear el pedido de un ciclo sin `checkoutKey = sub-<id>-<día>`.
 
 ## Vistas
 

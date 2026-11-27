@@ -2,7 +2,7 @@ import { list } from "@keystone-6/core";
 import { checkbox, integer, text, timestamp } from "@keystone-6/core/fields";
 import { adminOnlyAccess } from "../../../../utils/access/presets";
 import { resetStoreSettingsCache } from "../../../../utils/store/settings";
-import { STORE_SETTINGS_DEFAULTS } from "../constants";
+import { STORE_SETTINGS_DEFAULTS, STORE_SUBSCRIPTION_SETTINGS_DEFAULTS } from "../constants";
 
 /**
  * Settings of the store that the team changes without a deploy: shipping, payment methods and the
@@ -45,6 +45,28 @@ export default list({
     cardExpiryMinutes: integer({
       defaultValue: STORE_SETTINGS_DEFAULTS.cardExpiryMinutes,
       validation: { isRequired: true, min: 10, max: 1440 },
+    }),
+    subscriptionDiscountPercent: integer({
+      defaultValue: STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionDiscountPercent,
+      validation: { isRequired: true, min: 0, max: 50 },
+      ui: { description: "Pedidos recurrentes: % de descuento sobre el subtotal (0 = sin descuento)." },
+    }),
+    subscriptionFreeShipping: checkbox({
+      defaultValue: STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionFreeShipping,
+      ui: { description: "Pedidos recurrentes: el envío es gratis." },
+    }),
+    subscriptionReminderDays: integer({
+      defaultValue: STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionReminderDays,
+      validation: { isRequired: true, min: 1, max: 14 },
+      ui: { description: "Pedidos recurrentes: cuántos días antes se avisa del siguiente pedido." },
+    }),
+    subscriptionMaxAutoIncreasePercent: integer({
+      defaultValue: STORE_SUBSCRIPTION_SETTINGS_DEFAULTS.subscriptionMaxAutoIncreasePercent,
+      validation: { isRequired: true, min: 0, max: 100 },
+      ui: {
+        description:
+          "Pedidos recurrentes: si un precio sube hasta este %, se cobra y se avisa; si sube más, ese producto espera a que la persona acepte el precio nuevo.",
+      },
     }),
     returnPolicy: text({ ui: { displayMode: "textarea" } }),
     supportWhatsapp: text({ ui: { description: "10 dígitos, para dudas de un pedido." } }),
