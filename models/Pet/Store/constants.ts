@@ -305,6 +305,8 @@ export const STORE_ORDER_EVENT = {
   EXPIRED: "expired",
   REFUNDED: "refunded",
   NOTE: "note",
+  /** A recurring order created this order. */
+  SUBSCRIPTION_CREATED: "subscription_created",
 } as const;
 
 export const STORE_ORDER_CHANNEL = { WEB: "web", APP: "app" } as const;
@@ -391,3 +393,89 @@ export const STORE_SUMMARY_CACHE_MS = 5 * 60 * 1000;
 export const STORE_SUMMARY_TOP = 10;
 /** A product with counted stock at or under this is "about to run out". */
 export const STORE_SUMMARY_LOW_STOCK = 5;
+
+// ─── Recurring orders («Pedidos recurrentes») ───────────────────────────────────────────────
+
+/** Life of a recurring order (`StoreSubscription.status`). */
+export const STORE_SUBSCRIPTION_STATUS = {
+  /** The daily cron creates and charges its orders. */
+  ACTIVE: "active",
+  /** Paused by its owner: nothing runs until they resume it. */
+  PAUSED: "paused",
+  /** The card failed every retry: paused until the owner changes the card or resumes it. */
+  PAYMENT_FAILED: "payment_failed",
+  CANCELLED: "cancelled",
+} as const;
+
+export type StoreSubscriptionStatus = (typeof STORE_SUBSCRIPTION_STATUS)[keyof typeof STORE_SUBSCRIPTION_STATUS];
+
+export const STORE_SUBSCRIPTION_STATUS_OPTIONS = [
+  { label: "Activo", value: STORE_SUBSCRIPTION_STATUS.ACTIVE },
+  { label: "Pausado", value: STORE_SUBSCRIPTION_STATUS.PAUSED },
+  { label: "Pago fallido", value: STORE_SUBSCRIPTION_STATUS.PAYMENT_FAILED },
+  { label: "Cancelado", value: STORE_SUBSCRIPTION_STATUS.CANCELLED },
+];
+
+export const STORE_SUBSCRIPTION_FREQUENCY_UNIT = {
+  WEEK: "week",
+  MONTH: "month",
+} as const;
+
+export type StoreSubscriptionFrequencyUnit =
+  (typeof STORE_SUBSCRIPTION_FREQUENCY_UNIT)[keyof typeof STORE_SUBSCRIPTION_FREQUENCY_UNIT];
+
+export const STORE_SUBSCRIPTION_FREQUENCY_UNIT_OPTIONS = [
+  { label: "Semanas", value: STORE_SUBSCRIPTION_FREQUENCY_UNIT.WEEK },
+  { label: "Meses", value: STORE_SUBSCRIPTION_FREQUENCY_UNIT.MONTH },
+];
+
+/** «Cada N semanas/meses»: N goes from 1 to this. */
+export const STORE_SUBSCRIPTION_MAX_INTERVAL = 12;
+
+/** A line of a recurring order (`StoreSubscriptionItem.priceStatus`). */
+export const STORE_SUBSCRIPTION_PRICE_STATUS = {
+  OK: "ok",
+  /** The price went up more than `subscriptionMaxAutoIncreasePercent`: left out until accepted. */
+  NEEDS_CONFIRMATION: "needs_confirmation",
+} as const;
+
+export const STORE_SUBSCRIPTION_PRICE_STATUS_OPTIONS = [
+  { label: "Al corriente", value: STORE_SUBSCRIPTION_PRICE_STATUS.OK },
+  { label: "Subió: falta que la persona lo acepte", value: STORE_SUBSCRIPTION_PRICE_STATUS.NEEDS_CONFIRMATION },
+];
+
+/** Recurring orders per person (not cancelled). */
+export const STORE_SUBSCRIPTION_MAX_PER_USER = 20;
+/** Lines per recurring order. */
+export const STORE_SUBSCRIPTION_MAX_LINES = 20;
+/** The first order can be scheduled at most this far ahead. */
+export const STORE_SUBSCRIPTION_MAX_START_DAYS = 90;
+export const STORE_SUBSCRIPTION_NAME_MAX = 60;
+
+/**
+ * Charges per cycle: the first one and two retries. After the last failure the order is cancelled
+ * (its stock goes back) and the recurring order goes to `payment_failed`.
+ */
+export const STORE_SUBSCRIPTION_MAX_ATTEMPTS = 3;
+/**
+ * Time between retries. A bit under two days so the daily cron (same hour each day) picks it up
+ * two runs later and not three.
+ */
+export const STORE_SUBSCRIPTION_RETRY_MS = 47 * 60 * 60 * 1000;
+/** A recurring order's order stays open this long (covers every retry), then `expireStoreOrders` cancels it. */
+export const STORE_SUBSCRIPTION_ORDER_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Recurring orders handled per pass of `runStoreSubscriptions` (reminders, due cycles, retries). */
+export const STORE_SUBSCRIPTION_MAX_PER_RUN = 100;
+
+export const STORE_SUBSCRIPTIONS_DEFAULT_TAKE = 10;
+export const STORE_SUBSCRIPTIONS_MAX_TAKE = 20;
+/** Past orders shown in the detail of a recurring order. */
+export const STORE_SUBSCRIPTION_RECENT_ORDERS = 5;
+
+export const STORE_SUBSCRIPTION_SETTINGS_DEFAULTS = {
+  subscriptionDiscountPercent: 0,
+  subscriptionFreeShipping: true,
+  subscriptionReminderDays: 3,
+  subscriptionMaxAutoIncreasePercent: 10,
+} as const;

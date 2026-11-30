@@ -16,13 +16,15 @@ import {
   storeShipmentNextStatuses,
   type StoreShipmentStatus,
 } from "../../models/Pet/Store/constants";
+import { normalizeSearchText } from "../helpers/normalizeSearchText";
 import Stripe from "../intregrations/stripe";
 import { notify } from "../notifications/notify";
 import { pawsOnStorePurchaseUndone, pawsOnStoreShipmentDelivered } from "../pet/pawsTriggers";
 import { recomputeStoreProductTotals, storePrisma } from "./catalog";
 import { releaseStoreOrderCoupon } from "./coupons";
 import { formatStoreMoney, sendStoreOrderEmail, storeOrderUrl } from "./emails";
-import type { CartLine } from "./pricing";
+import type { StoreAddressData } from "./address";
+import type { CartLine, CartQuote } from "./pricing";
 
 /**
  * Life of a store order after the cart: reserving stock, getting paid, cancelling, refunding and
@@ -87,6 +89,115 @@ export async function addStoreOrderEvent(context: KeystoneContext, input: StoreO
   } catch (error) {
     console.error("[store] could not write order event:", input.type, input.orderId, error);
   }
+}
+
+// ─── Creating ───────────────────────────────────────────────────────────────────────────────
+
+/** Who buys: what an order copies from the account. */
+export type StoreBuyer = {
+  id: string;
+  email: string;
+  name: string;
+  phone: string;
+  stripeCustomerId: string | null;
+};
+
+export type CreateStoreOrderInput = {
+  buyer: StoreBuyer;
+  quote: CartQuote;
+  address: StoreAddressData;
+  paymentMethod: string;
+  customerNote: string;
+  channel: string;
+  guestCheckout: boolean;
+  expiresAt: Date;
+  checkoutKey: string | null;
+  /** The recurring order that creates it (`runStoreSubscriptions`). */
+  subscriptionId?: string | null;
+};
+
+/**
+ * Writes the order and its lines from a quote whose stock was already reserved
+ * (`reserveStoreStock`). Used by the checkout (`placeStoreOrder`) and by recurring orders.
+ * `"duplicate"` when another request already placed an order with the same `checkoutKey`.
+ */
+export async function createStoreOrderRow(
+  context: KeystoneContext,
+  params: CreateStoreOrderInput,
+): Promise<{ id: string; number: string } | "duplicate"> {
+  const prisma = storePrisma(context);
+  const { buyer, quote, address } = params;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const number = newStoreOrderNumber();
+    const created = await prisma.storeOrder.create({
+      data: {
+        number,
+        checkoutKey: params.checkoutKey,
+        user: { connect: { id: buyer.id } },
+        ...(params.subscriptionId ? { subscription: { connect: { id: params.subscriptionId } } } : {}),
+        customerName: buyer.name || address.recipientName,
+        email: buyer.email,
+        phone: buyer.phone || address.phone,
+        channel: params.channel,
+        guestCheckout: params.guestCheckout,
+        unitsCount: quote.itemsCount,
+        subtotalCents: quote.subtotalCents,
+        couponCode: quote.couponApplied ? quote.couponCode : null,
+        couponDiscountCents: quote.couponDiscountCents,
+        subscriptionDiscountCents: quote.subscriptionDiscountCents,
+        shippingCents: quote.shippingCents,
+        totalCents: quote.totalCents,
+        costCents: quote.costCents,
+        paymentMethod: params.paymentMethod,
+        expiresAt: params.expiresAt,
+        shipRecipientName: address.recipientName,
+        shipPhone: address.phone,
+        shipStreet: address.street,
+        shipExteriorNumber: address.exteriorNumber,
+        shipInteriorNumber: address.interiorNumber,
+        shipNeighborhood: address.neighborhood,
+        shipCity: address.city,
+        shipStateCode: address.stateCode,
+        shipPostalCode: address.postalCode,
+        shipReferences: address.references,
+        customerNote: params.customerNote,
+        searchText: normalizeSearchText(
+          [number, buyer.name, address.recipientName, buyer.email, buyer.phone, address.phone].filter(Boolean).join(" "),
+        ),
+        items: {
+          create: quote.lines.map((line) => ({
+            ...(line.productId ? { product: { connect: { id: line.productId } } } : {}),
+            variant: { connect: { id: line.variantId } },
+            name: line.name,
+            variantTitle: line.variantTitle ?? "",
+            sku: line.sku ?? "",
+            source: line.source,
+            externalId: line.externalId,
+            dropiVariationId: line.dropiVariationId,
+            dropiSupplierId: line.dropiSupplierId,
+            unitPriceCents: line.unitPriceCents,
+            unitCostCents: line.unitCostCents,
+            discountCents: line.discountCents,
+            quantity: line.quantity,
+            totalCents: line.lineTotalCents,
+            reservedQuantity: line.tracked ? line.quantity : 0,
+          })),
+        },
+      },
+      select: { id: true, number: true },
+    });
+    if (created instanceof Error) {
+      if (isUniqueViolation(created) && params.checkoutKey) {
+        // Another request with the same checkout key placed the order first.
+        const other = await prisma.storeOrder.findUnique({ where: { checkoutKey: params.checkoutKey }, select: { id: true } });
+        if (other && !(other instanceof Error)) return "duplicate";
+      }
+      if (isUniqueViolation(created) && attempt < 4) continue;
+      throw created;
+    }
+    return created as { id: string; number: string };
+  }
+  throw new Error("Could not generate an order number");
 }
 
 // ─── Stock ──────────────────────────────────────────────────────────────────────────────────
@@ -342,6 +453,12 @@ export async function markStoreOrderPaid(
   }
 
   await settlePayment(context, orderId, input);
+  // A recurring order whose cycle this was: the cycle is done, no more retries.
+  const cycleDone = await prisma.storeSubscription.updateMany({
+    where: { currentOrderId: orderId },
+    data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null, lastFailureReason: "" },
+  });
+  if (cycleDone instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleDone);
   await createShipments(context, orderId);
   await bumpSalesCount(context, orderId, 1);
   await addStoreOrderEvent(context, {
@@ -407,6 +524,12 @@ export async function cancelUnpaidStoreOrder(context: KeystoneContext, orderId: 
 
   await restoreStoreOrderStock(context, orderId);
   await releaseStoreOrderCoupon(context, orderId);
+  // The order of a recurring order's cycle: that cycle is over (no more retries of it).
+  const cycleClosed = await prisma.storeSubscription.updateMany({
+    where: { currentOrderId: orderId },
+    data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null },
+  });
+  if (cycleClosed instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleClosed);
 
   const order = unwrap(
     await prisma.storeOrder.findUnique({

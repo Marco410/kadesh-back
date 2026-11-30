@@ -58,6 +58,7 @@ type OrderRow = {
   subtotalCents: number;
   couponCode: string | null;
   couponDiscountCents: number | null;
+  subscriptionDiscountCents: number | null;
   shippingCents: number;
   totalCents: number;
   expiresAt: Date | null;
@@ -108,6 +109,7 @@ export async function sendStoreOrderEmail(
         subtotalCents: true,
         couponCode: true,
         couponDiscountCents: true,
+        subscriptionDiscountCents: true,
         shippingCents: true,
         totalCents: true,
         expiresAt: true,
@@ -137,6 +139,9 @@ export async function sendStoreOrderEmail(
       ]),
       ...(Number(order.couponDiscountCents) > 0
         ? [[`Cupón ${escapeHtml(order.couponCode ?? "")}`, `−${escapeHtml(formatStoreMoney(order.couponDiscountCents))}`] as [string, string]]
+        : []),
+      ...(Number(order.subscriptionDiscountCents) > 0
+        ? [["Descuento por pedido recurrente", `−${escapeHtml(formatStoreMoney(order.subscriptionDiscountCents))}`] as [string, string]]
         : []),
       ["Envío", order.shippingCents > 0 ? escapeHtml(formatStoreMoney(order.shippingCents)) : "Gratis"],
       ["Total", `<strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>`],
@@ -245,5 +250,139 @@ export async function sendStoreOrderEmail(
     });
   } catch (error) {
     console.error("[store] could not send order email:", kind, orderId, error);
+  }
+}
+
+// ─── Recurring orders ───────────────────────────────────────────────────────────────────────
+
+export type StoreSubscriptionEmailKind = "upcoming" | "payment_failed" | "paused" | "price_changed";
+
+/** Where the owner manages a recurring order: Mi cuenta → Pedidos recurrentes. */
+export function storeSubscriptionUrl(subscriptionId: string): string {
+  return petSiteUrl(`/perfil?tab=recurrentes&recurrente=${encodeURIComponent(subscriptionId)}`);
+}
+
+export type StoreSubscriptionEmailInput = {
+  to: string;
+  firstName: string;
+  subscriptionId: string;
+  /** «Croquetas del mes» or «el pedido recurrente de Firulais». */
+  label: string;
+  /** Lines with their current price. */
+  lines?: Array<{ name: string; quantity: number; totalCents: number }>;
+  totalCents?: number;
+  /** YYYY-MM-DD. */
+  runDate?: string | null;
+  /** Price raises: `name`, before and after. */
+  raises?: Array<{ name: string; fromCents: number; toCents: number; needsConfirmation: boolean }>;
+  orderNumber?: string | null;
+  reason?: string | null;
+  /** Retries still left after this failure. */
+  retriesLeft?: number;
+};
+
+function formatDay(ymd: string | null | undefined): string {
+  if (!ymd) return "";
+  return new Date(`${ymd}T12:00:00.000Z`).toLocaleDateString("es-MX", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "America/Mexico_City",
+  });
+}
+
+/** Emails of a recurring order to its owner. Never throws (call with `void`). */
+export async function sendStoreSubscriptionEmail(kind: StoreSubscriptionEmailKind, input: StoreSubscriptionEmailInput): Promise<void> {
+  try {
+    const to = input.to.trim();
+    if (!to) return;
+    const manageUrl = storeSubscriptionUrl(input.subscriptionId);
+    const label = escapeHtml(input.label);
+    const linesTable =
+      input.lines && input.lines.length
+        ? emailInfoTable([
+            ...input.lines.map((line): [string, string] => [
+              `${escapeHtml(line.name)} × ${line.quantity}`,
+              escapeHtml(formatStoreMoney(line.totalCents)),
+            ]),
+            ...(typeof input.totalCents === "number"
+              ? [["Total estimado", `<strong>${escapeHtml(formatStoreMoney(input.totalCents))}</strong>`] as [string, string]]
+              : []),
+          ])
+        : "";
+    const raises = input.raises ?? [];
+    const raisesTable = raises.length
+      ? emailInfoTable(
+          raises.map((raise): [string, string] => [
+            escapeHtml(raise.name),
+            `${escapeHtml(formatStoreMoney(raise.fromCents))} → <strong>${escapeHtml(formatStoreMoney(raise.toCents))}</strong>${
+              raise.needsConfirmation ? " (necesita tu confirmación)" : ""
+            }`,
+          ]),
+        )
+      : "";
+
+    let subject = "";
+    let title = "";
+    let preheader = "";
+    let body = "";
+    if (kind === "upcoming") {
+      const day = formatDay(input.runDate);
+      subject = `Tu pedido recurrente se crea el ${day}`;
+      title = "Se acerca tu pedido recurrente";
+      preheader = typeof input.totalCents === "number" ? `Total estimado: ${formatStoreMoney(input.totalCents)}.` : "Puedes editarlo o saltarlo.";
+      body = `
+        ${emailParagraph(`El <strong>${escapeHtml(day)}</strong> creamos y cobramos ${label} a tu tarjeta guardada. Si quieres cambiar algo, todavía estás a tiempo: puedes editarlo, saltar esta entrega o pausarlo.`)}
+        ${linesTable}
+        ${raises.length ? emailParagraph("Estos precios cambiaron desde la última vez:") + raisesTable : ""}
+        ${raises.some((raise) => raise.needsConfirmation) ? emailCallout("pet", "Los productos marcados no se incluyen hasta que aceptes su precio nuevo.") : ""}
+        ${emailButton("pet", "Revisar mi pedido recurrente", manageUrl)}`;
+    } else if (kind === "payment_failed") {
+      subject = `No pudimos cobrar tu pedido recurrente${input.orderNumber ? ` ${input.orderNumber}` : ""}`;
+      title = "No pudimos procesar tu pago";
+      preheader = "Tu pedido está pendiente de pago.";
+      const retries = input.retriesLeft ?? 0;
+      body = `
+        ${emailParagraph(`Intentamos cobrar ${label}${input.orderNumber ? ` (pedido <strong>${escapeHtml(input.orderNumber)}</strong>)` : ""} y el banco no lo aceptó. Tu pedido está apartado y pendiente de pago.`)}
+        ${input.reason ? emailCallout("pet", escapeHtml(input.reason)) : ""}
+        ${emailParagraph(
+          retries > 0
+            ? `Lo intentaremos de nuevo en dos días (${retries === 1 ? "queda 1 intento" : `quedan ${retries} intentos`}). Si quieres, cambia tu tarjeta o paga ahora para que salga antes.`
+            : "Cambia tu tarjeta o paga ahora para que no se cancele.",
+        )}
+        ${emailButton("pet", "Cambiar tarjeta o pagar", manageUrl)}`;
+    } else if (kind === "paused") {
+      subject = "Pausamos tu pedido recurrente";
+      title = "Tu pedido recurrente está en pausa";
+      preheader = "No pudimos cobrarlo después de varios intentos.";
+      body = `
+        ${emailParagraph(`Intentamos cobrar ${label} varias veces sin éxito, así que cancelamos el pedido${input.orderNumber ? ` <strong>${escapeHtml(input.orderNumber)}</strong>` : ""} sin hacer ningún cargo y pausamos tus entregas.`)}
+        ${emailParagraph("Cuando cambies tu tarjeta, tu pedido recurrente vuelve a funcionar en la siguiente fecha.")}
+        ${emailButton("pet", "Cambiar mi tarjeta", manageUrl)}`;
+    } else {
+      subject = "Cambió el precio de tu pedido recurrente";
+      title = "Un precio subió";
+      preheader = "Confirma el precio nuevo para seguir recibiéndolo.";
+      body = `
+        ${emailParagraph(`Subió el precio de algunos productos de ${label}. Para no cobrarte de más sin avisar, los dejamos fuera de esta entrega hasta que aceptes el precio nuevo.`)}
+        ${raisesTable}
+        ${emailButton("pet", "Revisar precios", manageUrl)}`;
+    }
+
+    await sendEmail({
+      to,
+      subject,
+      html: renderEmailLayout({
+        brand: "pet",
+        preheader,
+        eyebrow: "Pedidos recurrentes",
+        title,
+        bodyHtml: `${emailGreeting(input.firstName || "ahí")}${body}`,
+        footerNote: "Recibiste este correo porque tienes un pedido recurrente en la tienda de Kadesh Pet.",
+      }),
+      fromName: EMAIL_BRANDS.pet.name,
+    });
+  } catch (error) {
+    console.error("[store] could not send recurring order email:", kind, input.subscriptionId, error);
   }
 }

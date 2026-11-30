@@ -6,7 +6,7 @@ import { notify } from "../../../utils/notifications/notify";
 import { pawsOnRescueStatusChanged } from "../../../utils/pet/pawsTriggers";
 import { RESCUE_MEMBER_ROLE, RESCUE_ORG_STATUS, RESCUE_ORG_STATUS_OPTIONS } from "./constants";
 import { rescueStaffIds } from "./RescueOrganization.access";
-import { buildRescueSlug, normalizeRescueOrgProfile, uniqueRescueSlug } from "./RescueOrganization.rules";
+import { buildRescueSlug, normalizeRescueOrgProfile, rescueSearchText, uniqueRescueSlug } from "./RescueOrganization.rules";
 
 /**
  * Hooks de `RescueOrganization`:
@@ -55,6 +55,14 @@ export async function resolveRescueOrgInput({ operation, resolvedData, item, con
   if (data.isAlly !== undefined) {
     if (data.isAlly && !item?.allySince && !data.allySince) data.allySince = new Date().toISOString();
     if (data.isAlly === false) data.allySince = null;
+  }
+  // Nombre, ciudad y estado sin acentos ni mayúsculas, para buscar con `contains` (directorio).
+  if (operation === "create" || data.name !== undefined || data.city !== undefined || data.state !== undefined) {
+    data.searchText = rescueSearchText({
+      name: data.name !== undefined ? data.name : item?.name,
+      city: data.city !== undefined ? data.city : item?.city,
+      state: data.state !== undefined ? data.state : item?.state,
+    });
   }
   return data;
 }
