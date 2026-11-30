@@ -5035,6 +5035,7 @@ type RescueOrganization {
   cover: ImageFieldOutput
   city: String
   state: String
+  searchText: String
   species: [String!]
   capacity: Int
   whatsapp: String
@@ -5084,6 +5085,7 @@ input RescueOrganizationWhereInput {
   description: StringFilter
   city: StringFilter
   state: StringFilter
+  searchText: StringFilter
   capacity: IntNullableFilter
   whatsapp: StringFilter
   email: StringFilter
@@ -5135,6 +5137,7 @@ input RescueOrganizationOrderByInput {
   description: OrderDirection
   city: OrderDirection
   state: OrderDirection
+  searchText: OrderDirection
   capacity: OrderDirection
   whatsapp: OrderDirection
   email: OrderDirection
@@ -5165,6 +5168,7 @@ input RescueOrganizationUpdateInput {
   cover: ImageFieldInput
   city: String
   state: String
+  searchText: String
   species: [String!]
   capacity: Int
   whatsapp: String
@@ -5228,6 +5232,7 @@ input RescueOrganizationCreateInput {
   cover: ImageFieldInput
   city: String
   state: String
+  searchText: String
 
   """
   Tipos de animal (ANIMAL_TYPE_OPTIONS): dog | cat | bird | fish | reptil | mammal
@@ -14230,6 +14235,14 @@ type Query {
   petEventFacets: [PetEventStateFacet!]!
   adminPetEventAlertPreview(id: ID!): PetEventAlertPreview
   rescueAllies(take: Int): RescueAlliesResult!
+
+  """
+  Artículos publicados con más vistas. `products`: pet, saas o all (los del blog de cada app).
+  """
+  mostViewedPosts(products: [String!]!, take: Int): [Post!]!
+
+  """Reportes propios cuyo último estado es de caso abierto."""
+  myActiveReportsCount: Int!
   pawLeaderboard(period: String, take: Int): [PawLeaderboardEntry!]!
   myPaws: MyPaws
   myPawHistory(take: Int, skip: Int): [PawHistoryEntry!]!
