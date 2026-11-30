@@ -17,6 +17,7 @@ type PetPlaceSlugParent = {
 
 type WhatsAppMessageMediaParent = {
   mediaKey?: string | null;
+  mediaLink?: string | null;
 };
 
 export default function extendGraphqlSchema(baseSchema: GraphQLSchema) {
@@ -67,7 +68,8 @@ export default function extendGraphqlSchema(baseSchema: GraphQLSchema) {
       },
       TechWhatsAppMessage: {
         mediaUrl: async (item: WhatsAppMessageMediaParent) => {
-          if (!item?.mediaKey) return null;
+          // Media we sent by public link (template image header) has no R2 key.
+          if (!item?.mediaKey) return item?.mediaLink || null;
           return getSignedStorageUrl({ key: item.mediaKey });
         },
       },

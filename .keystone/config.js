@@ -197,6 +197,11 @@ var ACTIVITY_EVENT = {
   PET_PLACE_UPDATED: "pet.place_updated",
   PET_PLACE_CLAIMED: "pet.place_claimed",
   PET_PLACE_VERIFIED: "pet.place_verified",
+  // WhatsApp invitation to claim the listing: sent by an admin, declined by the vet («No me interesa»).
+  PET_PLACE_WHATSAPP_INVITED: "pet.place_whatsapp_invited",
+  PET_PLACE_WHATSAPP_DECLINED: "pet.place_whatsapp_declined",
+  // Meta accepted the invitation and later reported it failed: pipeline restored.
+  PET_PLACE_WHATSAPP_FAILED: "pet.place_whatsapp_failed",
   PET_REVIEW_ADDED: "pet.review_added",
   PET_REVIEW_DELETED: "pet.review_deleted",
   // Store: a shopper reviewed a product (never the text: ids, length and rating only).
@@ -729,8 +734,8 @@ function cleanPage(value) {
   for (const [key, val] of url.searchParams) {
     if (PAGE_QUERY_KEYS.has(key) && val) params.append(key, val.slice(0, 60));
   }
-  const query = params.toString();
-  return `${path4}${query ? `?${query}` : ""}`.slice(0, MAX_PAGE);
+  const query2 = params.toString();
+  return `${path4}${query2 ? `?${query2}` : ""}`.slice(0, MAX_PAGE);
 }
 function requestPage(req) {
   const raw = header(req, "x-kadesh-page");
@@ -3148,7 +3153,8 @@ function toTemplateSummary(raw) {
     headerText: header2?.format?.toUpperCase() === "TEXT" ? header2.text || null : null,
     bodyText,
     footerText: footer?.text || null,
-    variableCount: countTemplateVariables(bodyText)
+    variableCount: countTemplateVariables(bodyText),
+    buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? []).map((b) => b.text?.trim() || "").filter(Boolean)
   };
 }
 async function listWhatsAppTemplates({
@@ -3195,7 +3201,8 @@ async function sendWhatsAppTemplateMessage({
   to,
   templateName,
   language,
-  bodyParams
+  bodyParams,
+  components
 }) {
   const response = await fetch(
     `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
@@ -3214,7 +3221,7 @@ async function sendWhatsAppTemplateMessage({
           language: { code: language },
           // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
           // `parameters: []` con "number of parameters does not match".
-          ...bodyParams.length > 0 ? {
+          ...components && components.length > 0 ? { components } : bodyParams.length > 0 ? {
             components: [
               {
                 type: "body",
@@ -10774,12 +10781,12 @@ function resolveRescuePetInput({ operation, resolvedData }) {
 }
 async function validateRescuePet({ operation, item, resolvedData, context, addValidationError }) {
   if (!resolvedData || isSudoContext(context) || isPlatformAdmin(context.session)) return;
-  const fail18 = (message) => addValidationError?.(message);
+  const fail19 = (message) => addValidationError?.(message);
   const userId = getSessionUserId(context.session);
   const organizationId = (operation === "create" ? resolvedData.organization?.connect?.id : item?.organizationId) ?? null;
   if (!organizationId) {
     if (resolvedData.stage || resolvedData.intakeDate || resolvedData.fosterMember?.connect) {
-      fail18("La etapa, la fecha de llegada y el hogar temporal son solo para fichas de un espacio de rescate.");
+      fail19("La etapa, la fecha de llegada y el hogar temporal son solo para fichas de un espacio de rescate.");
     }
     return;
   }
@@ -10791,16 +10798,16 @@ async function validateRescuePet({ operation, item, resolvedData, context, addVa
       query: "status"
     });
     if (!isEditor) {
-      fail18("Solo admin, coordinaci\xF3n o voluntariado del espacio pueden crear fichas a su nombre.");
+      fail19("Solo admin, coordinaci\xF3n o voluntariado del espacio pueden crear fichas a su nombre.");
     } else if (!org?.status || !RESCUE_ORG_ACTIVE_STATUSES.includes(org.status)) {
-      fail18("Este espacio de rescate no est\xE1 activo.");
+      fail19("Este espacio de rescate no est\xE1 activo.");
     }
   } else if ((resolvedData.stage !== void 0 || resolvedData.intakeDate !== void 0) && !isEditor) {
-    fail18("La etapa y la fecha de llegada las cambia el equipo del espacio.");
+    fail19("La etapa y la fecha de llegada las cambia el equipo del espacio.");
   }
   if (resolvedData.fosterMember !== void 0) {
     if (!role || !RESCUE_ANIMAL_MANAGER_ROLES.includes(role)) {
-      fail18("El hogar temporal lo asignan admin y coordinaci\xF3n del espacio.");
+      fail19("El hogar temporal lo asignan admin y coordinaci\xF3n del espacio.");
       return;
     }
     const memberId = resolvedData.fosterMember?.connect?.id;
@@ -10809,7 +10816,7 @@ async function validateRescuePet({ operation, item, resolvedData, context, addVa
         where: { id: memberId },
         query: "organization { id }"
       });
-      if (member?.organization?.id !== organizationId) fail18("Elige a alguien del equipo del espacio.");
+      if (member?.organization?.id !== organizationId) fail19("Elige a alguien del equipo del espacio.");
     }
   }
 }
@@ -11866,6 +11873,44 @@ var PetPlace_default = (0, import_core26.list)({
         description: "Estatus comercial interno (solo admin). No lo ve el due\xF1o de la ficha."
       }
     }),
+    // WhatsApp invitation to claim the listing (sendPetPlaceWhatsAppInvitation). Admin only.
+    whatsappInvitationSentAt: (0, import_fields26.timestamp)({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "\xDAltima invitaci\xF3n por WhatsApp para reclamar la ficha"
+      }
+    }),
+    whatsappInvitationWamid: (0, import_fields26.text)({
+      ...adminInternalField,
+      db: { isNullable: true },
+      // The webhook finds the vet by wamid when Meta reports the invitation failed.
+      isIndexed: true,
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "ID de Meta (wamid) de la \xFAltima invitaci\xF3n"
+      }
+    }),
+    whatsappInvitationPreviousPipeline: (0, import_fields26.text)({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "Pipeline antes de la invitaci\xF3n: se restaura si Meta avisa despu\xE9s que no la entreg\xF3"
+      }
+    }),
+    whatsappInvitationDeclinedAt: (0, import_fields26.timestamp)({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        description: "Respondi\xF3 \xABNo me interesa\xBB a la invitaci\xF3n (etiqueta \xABNo le interesa\xBB). Vaciarlo vuelve a permitir invitarla."
+      }
+    }),
     claimPhone: (0, import_fields26.text)({
       ...ownerPrivateField,
       ui: { description: "Tel\xE9fono que dej\xF3 en la solicitud" }
@@ -12270,39 +12315,39 @@ async function normalizePetEventInput(context, input, {
   existingSessions = [],
   now = /* @__PURE__ */ new Date()
 }) {
-  const fail18 = (message) => ({ ok: false, message });
+  const fail19 = (message) => ({ ok: false, message });
   const title = clean3(input.title, PET_EVENT_LIMITS.TITLE_MAX);
-  if (title.length < PET_EVENT_LIMITS.TITLE_MIN) return fail18("Escribe un t\xEDtulo de al menos 5 letras.");
+  if (title.length < PET_EVENT_LIMITS.TITLE_MIN) return fail19("Escribe un t\xEDtulo de al menos 5 letras.");
   const category = (input.category ?? "").trim();
-  if (!CATEGORY_VALUES.has(category)) return fail18("Elige el tipo de evento.");
+  if (!CATEGORY_VALUES.has(category)) return fail19("Elige el tipo de evento.");
   const species = [...new Set((input.species ?? []).filter((value) => SPECIES_VALUES.has(value)))];
   const description = cleanMultiline(input.description, PET_EVENT_LIMITS.DESCRIPTION_MAX);
   if (description.length < PET_EVENT_LIMITS.DESCRIPTION_MIN) {
-    return fail18("Cuenta un poco m\xE1s del evento (al menos 20 letras).");
+    return fail19("Cuenta un poco m\xE1s del evento (al menos 20 letras).");
   }
   const requirements = cleanMultiline(input.requirements, PET_EVENT_LIMITS.REQUIREMENTS_MAX);
   const organizerName = clean3(input.organizerName, PET_EVENT_LIMITS.ORGANIZER_MAX);
   const contactPhone = optionalPhone2(input.contactPhone, "Tel\xE9fono de contacto");
-  if (!contactPhone.ok) return fail18(contactPhone.message);
+  if (!contactPhone.ok) return fail19(contactPhone.message);
   const registrationWhatsapp = optionalPhone2(input.registrationWhatsapp, "WhatsApp de registro");
-  if (!registrationWhatsapp.ok) return fail18(registrationWhatsapp.message);
+  if (!registrationWhatsapp.ok) return fail19(registrationWhatsapp.message);
   const registrationUrl = optionalUrl(input.registrationUrl);
-  if (!registrationUrl.ok) return fail18(registrationUrl.message);
+  if (!registrationUrl.ok) return fail19(registrationUrl.message);
   const social = {};
   for (const field of Object.keys(PET_EVENT_SOCIAL_NETWORKS)) {
     const result5 = normalizeSocialUrl(field, input[field]);
-    if (!result5.ok) return fail18(result5.message);
+    if (!result5.ok) return fail19(result5.message);
     social[field] = result5.url;
   }
   const websiteUrl = optionalUrl(input.websiteUrl, "El link del sitio web");
-  if (!websiteUrl.ok) return fail18(websiteUrl.message);
+  if (!websiteUrl.ok) return fail19(websiteUrl.message);
   const lat = Number(input.lat);
   const lng = Number(input.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat === 0 && lng === 0) {
-    return fail18("Marca en el mapa d\xF3nde ser\xE1 el evento.");
+    return fail19("Marca en el mapa d\xF3nde ser\xE1 el evento.");
   }
   if (lat < MX_BOUNDS.minLat || lat > MX_BOUNDS.maxLat || lng < MX_BOUNDS.minLng || lng > MX_BOUNDS.maxLng) {
-    return fail18("Por ahora solo publicamos eventos en M\xE9xico.");
+    return fail19("Por ahora solo publicamos eventos en M\xE9xico.");
   }
   let city = clean3(input.city, 120);
   let stateText = clean3(input.state, 120);
@@ -12319,16 +12364,16 @@ async function normalizePetEventInput(context, input, {
   }
   const stateCode = normalizeStateCode(stateText);
   if (!stateCode) {
-    return fail18("No pudimos reconocer el estado del lugar. Mueve un poco el pin o intenta de nuevo.");
+    return fail19("No pudimos reconocer el estado del lugar. Mueve un poco el pin o intenta de nuevo.");
   }
   const placeLabel = clean3(input.placeLabel, PET_EVENT_LIMITS.PLACE_LABEL_MAX);
   const scope = (input.scope ?? "").trim();
-  if (!SCOPE_VALUES.has(scope)) return fail18("Elige a qui\xE9n va dirigido el evento.");
+  if (!SCOPE_VALUES.has(scope)) return fail19("Elige a qui\xE9n va dirigido el evento.");
   if (scope === PET_EVENT_SCOPE.NATIONAL && !isAdmin) {
-    return fail18("El alcance nacional solo lo asigna el equipo de Kadesh. Elige estado, municipio o zona.");
+    return fail19("El alcance nacional solo lo asigna el equipo de Kadesh. Elige estado, municipio o zona.");
   }
   if (scope === PET_EVENT_SCOPE.CITY && !cityKey(city)) {
-    return fail18("No pudimos reconocer el municipio. Elige el alcance por estado o por zona.");
+    return fail19("No pudimos reconocer el municipio. Elige el alcance por estado o por zona.");
   }
   const reachInput = optionalInt(input.reachKm);
   const reachKm = scope === PET_EVENT_SCOPE.ZONE ? PET_EVENT_REACH_KM_OPTIONS.includes(reachInput ?? -1) ? reachInput : DEFAULT_PET_EVENT_REACH_KM : DEFAULT_PET_EVENT_REACH_KM;
@@ -12338,16 +12383,16 @@ async function normalizePetEventInput(context, input, {
   if (!isFree) {
     price = optionalInt(input.price);
     if (price !== null && (price < 1 || price > PET_EVENT_LIMITS.PRICE_MAX)) {
-      return fail18("Revisa el costo: debe ser un n\xFAmero de pesos v\xE1lido.");
+      return fail19("Revisa el costo: debe ser un n\xFAmero de pesos v\xE1lido.");
     }
-    if (price === null && !priceNote) return fail18("Escribe el costo o explica la cuota (p. ej. \xABdonativo voluntario\xBB).");
+    if (price === null && !priceNote) return fail19("Escribe el costo o explica la cuota (p. ej. \xABdonativo voluntario\xBB).");
   }
   const capacity = optionalInt(input.capacity);
   if (capacity !== null && (capacity < 1 || capacity > PET_EVENT_LIMITS.CAPACITY_MAX)) {
-    return fail18("El cupo debe ser de al menos 1 lugar.");
+    return fail19("El cupo debe ser de al menos 1 lugar.");
   }
   const sessions = normalizeSessions(input.sessions, { existing: existingSessions, now });
-  if (!sessions.ok) return fail18(sessions.message);
+  if (!sessions.ok) return fail19(sessions.message);
   let petPlace = null;
   const petPlaceId = (input.petPlaceId ?? "").trim();
   if (petPlaceId) {
@@ -12356,7 +12401,7 @@ async function normalizePetEventInput(context, input, {
       query: "id claimStatus user { id }"
     });
     const owns = place && place.user?.id === userId && place.claimStatus === PET_PLACE_CLAIM_STATUS.VERIFIED;
-    if (!place || !isAdmin && !owns) return fail18("Solo puedes ligar una veterinaria verificada que sea tuya.");
+    if (!place || !isAdmin && !owns) return fail19("Solo puedes ligar una veterinaria verificada que sea tuya.");
     petPlace = { connect: { id: place.id } };
   }
   const state = stateByCode(stateCode);
@@ -23346,6 +23391,13 @@ var TechWhatsAppMessage_default = (0, import_core119.list)({
         description: "Qui\xE9n abri\xF3 la conversaci\xF3n interna. Con teamMember define qui\xE9n la puede ver."
       }
     }),
+    /** Kadesh Pet vet this conversation is about (invitation to claim the listing). One-sided
+     * relation: replies inherit it from the latest message to the same phone (webhook). */
+    petPlace: (0, import_fields119.relationship)({
+      ref: "PetPlace",
+      many: false,
+      ui: { description: "Veterinaria de Kadesh Pet a la que se invit\xF3 a reclamar su ficha" }
+    }),
     direction: (0, import_fields119.select)({
       type: "string",
       options: [
@@ -23405,10 +23457,20 @@ var TechWhatsAppMessage_default = (0, import_core119.list)({
       db: { isNullable: true }
     }),
     mediaFileName: (0, import_fields119.text)({ db: { isNullable: true } }),
+    mediaLink: (0, import_fields119.text)({
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "Public URL of media sent by link (template image header). Used by mediaUrl when there is no mediaKey."
+      }
+    }),
     status: (0, import_fields119.select)({
       type: "string",
       options: [
         { label: "Enviado", value: "sent" },
+        { label: "Entregado", value: "delivered" },
+        { label: "Le\xEDdo", value: "read" },
         { label: "Recibido", value: "received" },
         { label: "Fall\xF3", value: "failed" }
       ],
@@ -25673,7 +25735,7 @@ var resolver = {
   }, context) => {
     const startedAt = Date.now();
     const isSaas = product === PRODUCT.SAAS;
-    const fail18 = async (message, email, userId) => {
+    const fail19 = async (message, email, userId) => {
       await writeUserAuthLog(context, {
         startedAt,
         source: USER_AUTH_LOG_SOURCE.GOOGLE_AUTH,
@@ -25691,7 +25753,7 @@ var resolver = {
     };
     const payload = await verifyGoogleIdToken(idToken);
     if (!payload) {
-      return fail18("Token de Google inv\xE1lido o expirado", "");
+      return fail19("Token de Google inv\xE1lido o expirado", "");
     }
     let user = await context.sudo().query.User.findOne({
       where: { email: payload.email },
@@ -25716,7 +25778,7 @@ var resolver = {
         if (isSaas) {
           const signupRoleIds = await findSignupRoleIds(context);
           if (signupRoleIds.length !== SIGNUP_ROLE_NAMES.length) {
-            return fail18(
+            return fail19(
               "No se pudieron asignar los roles de empresa. Contacta a soporte.",
               payload.email
             );
@@ -25741,14 +25803,14 @@ var resolver = {
           await provisionSignupCompany(context, user.id, baseName);
         }
       } catch (err) {
-        return fail18(
+        return fail19(
           err instanceof Error ? err.message : "Error al crear usuario",
           payload.email
         );
       }
     }
     if (await loginBlockedReason(context, user.id)) {
-      return fail18(SUSPENDED_MESSAGE, payload.email, user.id);
+      return fail19(SUSPENDED_MESSAGE, payload.email, user.id);
     }
     user = await context.sudo().query.User.updateOne({
       where: { id: user.id },
@@ -25756,14 +25818,14 @@ var resolver = {
       query: USER_QUERY
     });
     if (!context.sessionStrategy) {
-      return fail18("No se pudo iniciar la sesi\xF3n.", payload.email, user.id);
+      return fail19("No se pudo iniciar la sesi\xF3n.", payload.email, user.id);
     }
     const sessionToken = await context.sessionStrategy.start({
       data: { listKey: "User", itemId: user.id },
       context
     });
     if (typeof sessionToken !== "string" || sessionToken.length === 0) {
-      return fail18("No se pudo iniciar la sesi\xF3n.", payload.email, user.id);
+      return fail19("No se pudo iniciar la sesi\xF3n.", payload.email, user.id);
     }
     await writeUserAuthLog(context, {
       startedAt,
@@ -26157,9 +26219,9 @@ async function importVeterinaries(city, type, context) {
       "other": "lugares para mascotas"
     };
     const searchTerm = typeLabels[type] || "lugares para mascotas";
-    const query = encodeURIComponent(`${searchTerm} en ${city}`);
+    const query2 = encodeURIComponent(`${searchTerm} en ${city}`);
     const baseUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?key=${apiKey2}`;
-    let url = `${baseUrl}&query=${query}`;
+    let url = `${baseUrl}&query=${query2}`;
     let importedCount = 0;
     let errors = [];
     let page = 0;
@@ -34417,7 +34479,7 @@ var resolver22 = {
 var verifyPetPlace_default = { typeDefs: typeDefs25, definition: definition22, resolver: resolver22 };
 
 // graphql/customs/mutations/pet/veterinary/ownedPlace.ts
-async function requireOwnedVerifiedPlace(context, petPlaceId, query = "id name verified claimStatus user { id }") {
+async function requireOwnedVerifiedPlace(context, petPlaceId, query2 = "id name verified claimStatus user { id }") {
   const userId = getSessionUserId(context.session);
   if (!userId) {
     return {
@@ -34428,7 +34490,7 @@ async function requireOwnedVerifiedPlace(context, petPlaceId, query = "id name v
   }
   const place = await context.sudo().query.PetPlace.findOne({
     where: { id: petPlaceId },
-    query
+    query: query2
   });
   if (!place) {
     return {
@@ -34918,9 +34980,415 @@ var resolver26 = {
 };
 var recordPetPlaceView_default = { typeDefs: typeDefs29, definition: definition26, resolver: resolver26 };
 
+// utils/whatsapp/matchPhone.ts
+function phoneTail(raw) {
+  return (raw ?? "").replace(/\D/g, "").slice(-10);
+}
+function phonesMatch(a, b) {
+  const x = phoneTail(a);
+  const y = phoneTail(b);
+  if (x.length < 8 || y.length < 8) return false;
+  return x.length >= y.length ? x.endsWith(y) : y.endsWith(x);
+}
+async function findByPhone(rawPhone, search) {
+  const tail = phoneTail(rawPhone);
+  if (tail.length < 8) return null;
+  const tiers = [
+    [tail.slice(-4), 100],
+    [tail.slice(-2), 1e3]
+  ];
+  for (const [fragment, take] of tiers) {
+    const candidates = await search(fragment, take);
+    const hit = candidates.find((c) => phonesMatch(c.phone, tail));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// utils/pet/petPlaceInvitation.ts
+var PET_PLACE_INVITATION = {
+  templateName: "invitacion_reclamar_veterinaria",
+  language: "es_MX",
+  imageUrl: "https://cdn.kadesh.com.mx/estaticas/KadeshPet_WhatsApp_Veterinarias.png",
+  /** Must match the URL prefix of the template's link button approved in Meta. */
+  publicBaseUrl: "https://pet.kadesh.com.mx/veterinarias/",
+  /** Index 0 is the «No me interesa» quick reply; the link button is index 1. */
+  urlButtonIndex: "1",
+  declineReplyText: "No me interesa",
+  contactSuffix: " \xB7 Kadesh Pet",
+  activitySummary: "Invitaci\xF3n WhatsApp enviada"
+};
+function toMxWhatsAppNumber(raw) {
+  if (!raw?.trim()) return { ok: false, reason: "La veterinaria no tiene tel\xE9fono." };
+  const result5 = normalizeMxPhone(raw);
+  if (!result5.ok) {
+    return { ok: false, reason: `El tel\xE9fono \xAB${raw.trim()}\xBB no es v\xE1lido: debe tener 10 d\xEDgitos de M\xE9xico.` };
+  }
+  return { ok: true, to: `52${result5.digits}`, e164: `+52${result5.digits}` };
+}
+function invitationLink(slug) {
+  return `${PET_PLACE_INVITATION.publicBaseUrl}${slug}`;
+}
+function invitationContactLabel(placeName2) {
+  return `${placeName2.trim()}${PET_PLACE_INVITATION.contactSuffix}`;
+}
+function formatMxDate(value) {
+  return new Date(value).toLocaleDateString("es-MX", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "America/Mexico_City"
+  });
+}
+function invitationBlockReason(place) {
+  if (!place.phone?.trim()) return "La veterinaria no tiene tel\xE9fono.";
+  if (place.verified || place.claimStatus === "verified") return "La ficha ya est\xE1 verificada.";
+  if (place.claimStatus === "pending") return "La ficha ya est\xE1 reclamada (en revisi\xF3n).";
+  if (place.whatsappInvitationDeclinedAt) return "Respondi\xF3 \xABNo me interesa\xBB.";
+  if (place.whatsappInvitationSentAt) {
+    return `Ya se le envi\xF3 la invitaci\xF3n el ${formatMxDate(place.whatsappInvitationSentAt)}.`;
+  }
+  if (!place.slug?.trim()) return "La ficha no tiene URL (slug).";
+  return null;
+}
+function buildInvitationComponents(placeName2, slug) {
+  return [
+    {
+      type: "header",
+      parameters: [{ type: "image", image: { link: PET_PLACE_INVITATION.imageUrl } }]
+    },
+    { type: "body", parameters: [{ type: "text", text: placeName2.trim() }] },
+    {
+      type: "button",
+      sub_type: "url",
+      index: PET_PLACE_INVITATION.urlButtonIndex,
+      parameters: [{ type: "text", text: slug }]
+    }
+  ];
+}
+function renderInvitationBody(bodyText, placeName2) {
+  return bodyText.replace(/\{\{\s*1\s*\}\}/g, placeName2.trim());
+}
+function invitationErrorMessage(err) {
+  const code = err?.graphCode;
+  if (code === 132001) {
+    return "La plantilla \xABinvitacion_reclamar_veterinaria\xBB no existe o no est\xE1 aprobada en Meta.";
+  }
+  if (code === 131026) return "Ese n\xFAmero no tiene WhatsApp o no puede recibir el mensaje.";
+  if (code === 131049 || code === 131050) {
+    return "Meta limit\xF3 el env\xEDo o la veterinaria bloque\xF3 los mensajes de marketing. No se envi\xF3.";
+  }
+  const raw = err instanceof Error ? err.message : "Error desconocido de Meta";
+  return raw.replace(/^\[whatsapp\] Graph API error[^:]*:\s*/, "");
+}
+function normalizeReply(text108) {
+  return text108.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+function isDeclineReply(text108) {
+  if (!text108) return false;
+  return normalizeReply(text108) === normalizeReply(PET_PLACE_INVITATION.declineReplyText);
+}
+function invitationFailureUpdate(place) {
+  const stillContacted = place.pipelineStatus === PIPELINE_STATUS.CONTACTADO;
+  return {
+    pipelineStatus: stillContacted ? place.whatsappInvitationPreviousPipeline || PIPELINE_STATUS.DETECTADO : place.pipelineStatus,
+    whatsappInvitationSentAt: null,
+    whatsappInvitationWamid: null,
+    whatsappInvitationPreviousPipeline: null
+  };
+}
+function fail4(message) {
+  return { success: false, message, sentAt: null, wamid: null };
+}
+var inFlight = /* @__PURE__ */ new Set();
+async function sendPetPlaceInvitation(petPlaceId, deps) {
+  if (inFlight.has(petPlaceId)) {
+    return fail4("Ya se est\xE1 enviando la invitaci\xF3n a esta veterinaria.");
+  }
+  inFlight.add(petPlaceId);
+  try {
+    const place = await deps.loadPlace(petPlaceId);
+    if (!place) return fail4("No encontramos esta veterinaria.");
+    const blocked2 = invitationBlockReason(place);
+    if (blocked2) return fail4(blocked2);
+    const phone = toMxWhatsAppNumber(place.phone);
+    if (!phone.ok) return fail4(phone.reason);
+    const name = (place.name ?? "").trim() || "Veterinaria";
+    const slug = (place.slug ?? "").trim();
+    const template = await deps.loadTemplateBody();
+    if ("error" in template) return fail4(template.error);
+    let wamid;
+    try {
+      const sent = await deps.sendTemplate({
+        to: phone.to,
+        components: buildInvitationComponents(name, slug)
+      });
+      wamid = sent.id;
+    } catch (err) {
+      return fail4(invitationErrorMessage(err));
+    }
+    const sentAt = deps.now();
+    const leadId = await deps.findLeadIdByPhone(phone.to).catch(() => null);
+    try {
+      await deps.persist({
+        placeId: place.id,
+        placeName: name,
+        contactLabel: invitationContactLabel(name),
+        to: phone.to,
+        body: renderInvitationBody(template.bodyText, name),
+        wamid,
+        leadId,
+        sentAt,
+        previousPipeline: place.pipelineStatus ?? null
+      });
+    } catch (err) {
+      console.error(
+        `[pet-place-invitation] Meta accepted ${wamid} but saving it failed (place ${place.id}):`,
+        err
+      );
+      return {
+        success: false,
+        message: "La invitaci\xF3n s\xED se envi\xF3, pero no se pudo guardar en Kadesh (pipeline y Chats sin cambios). No la reenv\xEDes; avisa a soporte.",
+        sentAt: sentAt.toISOString(),
+        wamid
+      };
+    }
+    return { success: true, message: "Invitaci\xF3n enviada", sentAt: sentAt.toISOString(), wamid };
+  } finally {
+    inFlight.delete(petPlaceId);
+  }
+}
+
+// graphql/customs/mutations/pet/veterinary/petPlaceWhatsAppInvitation.ts
+var PLACE_QUERY = "id name slug phone claimStatus verified pipelineStatus whatsappInvitationSentAt whatsappInvitationDeclinedAt";
+async function resolveAccess(context) {
+  const userId = getSessionUserId(context.session);
+  if (!userId) return { ok: false, message: "Inicia sesi\xF3n." };
+  if (!isPlatformAdmin(context.session)) {
+    return { ok: false, message: "Solo un administrador de Kadesh puede enviar invitaciones." };
+  }
+  const companyId = getSessionCompanyId(context.session);
+  if (!companyId) {
+    return { ok: false, message: "Tu usuario no tiene una empresa con WhatsApp Business." };
+  }
+  const company = await context.sudo().query.SaasCompany.findOne({
+    where: { id: companyId },
+    query: "id whatsappPhoneNumberId whatsappBusinessAccountId whatsappAccessTokenEncrypted"
+  });
+  if (!company?.whatsappPhoneNumberId || !company.whatsappBusinessAccountId || !company.whatsappAccessTokenEncrypted) {
+    return {
+      ok: false,
+      message: "WhatsApp Business no est\xE1 conectado en tu empresa (Panel \u2192 WhatsApp \u2192 Configuraci\xF3n)."
+    };
+  }
+  return { ok: true, userId, company, accessToken: decrypt(company.whatsappAccessTokenEncrypted) };
+}
+async function loadPlace(context, id) {
+  return await context.sudo().query.PetPlace.findOne({
+    where: { id },
+    query: PLACE_QUERY
+  });
+}
+async function loadTemplateBody(company, accessToken) {
+  const notReady = `La plantilla \xAB${PET_PLACE_INVITATION.templateName}\xBB no existe o no est\xE1 aprobada en Meta.`;
+  try {
+    const candidates = await listWhatsAppTemplates({
+      wabaId: company.whatsappBusinessAccountId,
+      accessToken,
+      name: PET_PLACE_INVITATION.templateName
+    });
+    const template = candidates.find(
+      (t) => t.name === PET_PLACE_INVITATION.templateName && t.language === PET_PLACE_INVITATION.language
+    );
+    if (!template) return { error: notReady };
+    if (template.status !== "APPROVED") {
+      return { error: `${notReady} Estado en Meta: ${template.status}.` };
+    }
+    return { bodyText: template.bodyText, buttons: template.buttonTexts };
+  } catch (err) {
+    return {
+      error: err instanceof Error ? err.message.replace(/^\[whatsapp\] Graph API error[^:]*:\s*/, "") : "No se pudo leer la plantilla en Meta."
+    };
+  }
+}
+function unwrap2(value) {
+  if (value instanceof Error) throw value;
+  return value;
+}
+function buildDeps(context, access3) {
+  const { company, accessToken, userId } = access3;
+  const prisma = context.sudo().prisma;
+  return {
+    loadPlace: (id) => loadPlace(context, id),
+    loadTemplateBody: () => loadTemplateBody(company, accessToken),
+    sendTemplate: ({ to, components }) => sendWhatsAppTemplateMessage({
+      phoneNumberId: company.whatsappPhoneNumberId,
+      accessToken,
+      to,
+      templateName: PET_PLACE_INVITATION.templateName,
+      language: PET_PLACE_INVITATION.language,
+      bodyParams: [],
+      components
+    }),
+    findLeadIdByPhone: async (to) => {
+      const lead = await findByPhone(
+        to,
+        async (fragment, take) => await context.sudo().query.TechBusinessLead.findMany({
+          where: {
+            saasCompany: { some: { id: { equals: company.id } } },
+            phone: { contains: fragment }
+          },
+          query: "id phone",
+          take
+        })
+      );
+      return lead?.id ?? null;
+    },
+    persist: async (record) => {
+      const results = await prisma.$transaction([
+        // a + b: the message is the conversation (Chats groups by lead or phone), with the
+        // contact label and the link to the vet so replies inherit it.
+        prisma.techWhatsAppMessage.create({
+          data: {
+            companyId: company.id,
+            businessLeadId: record.leadId,
+            petPlaceId: record.placeId,
+            direction: "outbound",
+            source: "api",
+            senderLabel: record.contactLabel,
+            waMessageId: record.wamid,
+            toPhone: record.to,
+            body: record.body,
+            messageKind: "template",
+            mediaType: "image",
+            mediaLink: PET_PLACE_INVITATION.imageUrl,
+            status: "sent",
+            sentById: userId,
+            createdAt: record.sentAt
+          }
+        }),
+        // c + d: pipeline and the last invitation sent.
+        prisma.petPlace.update({
+          where: { id: record.placeId },
+          data: {
+            pipelineStatus: PIPELINE_STATUS.CONTACTADO,
+            whatsappInvitationSentAt: record.sentAt,
+            whatsappInvitationWamid: record.wamid,
+            whatsappInvitationPreviousPipeline: record.previousPipeline
+          }
+        }),
+        // c: history (date, user, «Invitación WhatsApp enviada»).
+        prisma.activityEvent.create({
+          data: {
+            type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_INVITED,
+            category: categoryForType(ACTIVITY_EVENT.PET_PLACE_WHATSAPP_INVITED),
+            actorId: userId,
+            companyId: company.id,
+            entityType: "PetPlace",
+            entityId: record.placeId,
+            summary: `${PET_PLACE_INVITATION.activitySummary} a \xAB${record.placeName}\xBB`.slice(0, 500),
+            metadata: {
+              pipelineFrom: record.previousPipeline,
+              pipelineStatus: PIPELINE_STATUS.CONTACTADO,
+              wamid: record.wamid
+            },
+            source: ACTIVITY_SOURCE.ADMIN,
+            createdAt: record.sentAt
+          }
+        })
+      ]);
+      if (Array.isArray(results)) results.forEach(unwrap2);
+      else unwrap2(results);
+    },
+    now: () => /* @__PURE__ */ new Date()
+  };
+}
+var typeDefs30 = `
+  type PetPlaceWhatsAppInvitationResult {
+    success: Boolean!
+    message: String!
+    sentAt: String
+    wamid: String
+  }
+
+  type PetPlaceWhatsAppInvitationPreview {
+    success: Boolean!
+    message: String!
+    """Why it can't be sent (no phone, claimed, already invited\u2026). Null when it can."""
+    blockedReason: String
+    placeName: String
+    """+52 and 10 digits."""
+    phoneE164: String
+    link: String
+    imageUrl: String!
+    """Approved template body with the clinic name filled in. Null if Meta's template is not usable."""
+    body: String
+    """Button labels of the approved template, in order (e.g. \xABNo me interesa\xBB, then the link)."""
+    buttons: [String!]!
+  }
+`;
+var mutation = {
+  typeDefs: typeDefs30,
+  definition: `
+    sendPetPlaceWhatsAppInvitation(petPlaceId: ID!): PetPlaceWhatsAppInvitationResult!
+  `,
+  resolver: {
+    sendPetPlaceWhatsAppInvitation: async (_root, { petPlaceId }, context) => {
+      const access3 = await resolveAccess(context);
+      if (!access3.ok) return { success: false, message: access3.message, sentAt: null, wamid: null };
+      return sendPetPlaceInvitation(petPlaceId, buildDeps(context, access3));
+    }
+  }
+};
+var query = {
+  // The types are declared once, in the mutation's typeDefs.
+  typeDefs: "",
+  definition: `
+    petPlaceWhatsAppInvitationPreview(petPlaceId: ID!): PetPlaceWhatsAppInvitationPreview!
+  `,
+  resolver: {
+    petPlaceWhatsAppInvitationPreview: async (_root, { petPlaceId }, context) => {
+      const empty4 = {
+        blockedReason: null,
+        placeName: null,
+        phoneE164: null,
+        link: null,
+        imageUrl: PET_PLACE_INVITATION.imageUrl,
+        body: null,
+        buttons: []
+      };
+      const access3 = await resolveAccess(context);
+      if (!access3.ok) return { success: false, message: access3.message, ...empty4 };
+      const place = await loadPlace(context, petPlaceId);
+      if (!place) return { success: false, message: "No encontramos esta veterinaria.", ...empty4 };
+      const name = (place.name ?? "").trim() || "Veterinaria";
+      const phone = toMxWhatsAppNumber(place.phone);
+      const base = {
+        ...empty4,
+        blockedReason: invitationBlockReason(place) ?? (phone.ok ? null : phone.reason),
+        placeName: name,
+        phoneE164: phone.ok ? phone.e164 : null,
+        link: place.slug ? invitationLink(place.slug) : null
+      };
+      const template = await loadTemplateBody(access3.company, access3.accessToken);
+      if ("error" in template) return { success: false, message: template.error, ...base };
+      return {
+        success: true,
+        message: "OK",
+        ...base,
+        body: renderInvitationBody(template.bodyText, name),
+        buttons: template.buttons
+      };
+    }
+  }
+};
+var petPlaceWhatsAppInvitation_default = { mutation, query };
+
 // graphql/customs/mutations/pet/veterinary/index.ts
+var invitation = petPlaceWhatsAppInvitation_default.mutation;
 var veterinaryMutations = {
   typeDefs: `
+    ${invitation.typeDefs}
     ${claimPetPlace_default.typeDefs}
     ${updateMyPetPlace_default.typeDefs}
     ${verifyPetPlace_default.typeDefs}
@@ -34930,6 +35398,7 @@ var veterinaryMutations = {
     ${recordPetPlaceView_default.typeDefs}
   `,
   definition: `
+    ${invitation.definition}
     ${claimPetPlace_default.definition}
     ${updateMyPetPlace_default.definition}
     ${verifyPetPlace_default.definition}
@@ -34939,6 +35408,7 @@ var veterinaryMutations = {
     ${recordPetPlaceView_default.definition}
   `,
   resolver: {
+    ...invitation.resolver,
     ...claimPetPlace_default.resolver,
     ...updateMyPetPlace_default.resolver,
     ...verifyPetPlace_default.resolver,
@@ -34968,7 +35438,7 @@ var TYPE_ALIASES2 = {
   mam\u00EDfero: "mammal",
   mammal: "mammal"
 };
-var typeDefs30 = `
+var typeDefs31 = `
   input CreateAnimalReportInput {
     type: String!
     name: String!
@@ -35200,11 +35670,11 @@ var resolver27 = {
     }
   }
 };
-var createAnimalReport = { typeDefs: typeDefs30, definition: definition27, resolver: resolver27 };
+var createAnimalReport = { typeDefs: typeDefs31, definition: definition27, resolver: resolver27 };
 var createAnimalReport_default = createAnimalReport;
 
 // graphql/customs/mutations/pet/animalClaims.ts
-var typeDefs31 = `
+var typeDefs32 = `
   type AnimalClaimResult {
     success: Boolean!
     message: String!
@@ -35227,7 +35697,7 @@ async function loadClaim(context, claimId) {
     query: CLAIM_QUERY
   });
 }
-function fail4(message) {
+function fail5(message) {
   return { success: false, message, animalSlug: null };
 }
 async function canResolve(context, claim) {
@@ -35245,11 +35715,11 @@ async function canResolve(context, claim) {
 var resolver28 = {
   resolveAnimalClaim: async (_root, { claimId, approve, reason }, context) => {
     const userId = getSessionUserId(context.session);
-    if (!userId) return fail4("Inicia sesi\xF3n para responder la solicitud.");
+    if (!userId) return fail5("Inicia sesi\xF3n para responder la solicitud.");
     const claim = await loadClaim(context, claimId);
-    if (!claim?.animal || !claim.claimant) return fail4("No encontramos esa solicitud.");
-    if (claim.status !== ANIMAL_CLAIM_STATUS.PENDING) return fail4("Esta solicitud ya se respondi\xF3.");
-    if (!await canResolve(context, claim)) return fail4("Solo quien report\xF3 al animal puede responder.");
+    if (!claim?.animal || !claim.claimant) return fail5("No encontramos esa solicitud.");
+    if (claim.status !== ANIMAL_CLAIM_STATUS.PENDING) return fail5("Esta solicitud ya se respondi\xF3.");
+    if (!await canResolve(context, claim)) return fail5("Solo quien report\xF3 al animal puede responder.");
     const sudo = context.sudo();
     const animal = claim.animal;
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -35357,11 +35827,11 @@ var resolver28 = {
   },
   cancelAnimalClaim: async (_root, { claimId }, context) => {
     const userId = getSessionUserId(context.session);
-    if (!userId) return fail4("Inicia sesi\xF3n para cancelar la solicitud.");
+    if (!userId) return fail5("Inicia sesi\xF3n para cancelar la solicitud.");
     const claim = await loadClaim(context, claimId);
-    if (!claim?.animal) return fail4("No encontramos esa solicitud.");
-    if (claim.claimant?.id !== userId) return fail4("Solo quien hizo la solicitud puede cancelarla.");
-    if (claim.status !== ANIMAL_CLAIM_STATUS.PENDING) return fail4("Esta solicitud ya se respondi\xF3.");
+    if (!claim?.animal) return fail5("No encontramos esa solicitud.");
+    if (claim.claimant?.id !== userId) return fail5("Solo quien hizo la solicitud puede cancelarla.");
+    if (claim.status !== ANIMAL_CLAIM_STATUS.PENDING) return fail5("Esta solicitud ya se respondi\xF3.");
     await context.sudo().query.AnimalClaim.updateOne({
       where: { id: claim.id },
       data: { status: ANIMAL_CLAIM_STATUS.CANCELLED, resolvedAt: (/* @__PURE__ */ new Date()).toISOString() }
@@ -35370,7 +35840,7 @@ var resolver28 = {
     return { success: true, message: "Cancelaste tu solicitud.", animalSlug: claim.animal.slug ?? null };
   }
 };
-var animalClaims = { typeDefs: typeDefs31, definition: definition28, resolver: resolver28 };
+var animalClaims = { typeDefs: typeDefs32, definition: definition28, resolver: resolver28 };
 var animalClaims_default = animalClaims;
 
 // utils/pet/reportLogs.ts
@@ -35420,7 +35890,7 @@ async function closeReportAsAdopted(context, reportId, notes) {
 // graphql/customs/mutations/pet/closeAnimalReport.ts
 var MAX_STORY = 1e3;
 var MAX_NOTES = 300;
-var typeDefs32 = `
+var typeDefs33 = `
   input CloseAnimalReportInput {
     animalId: ID!
     outcome: String!
@@ -35452,7 +35922,7 @@ var DEFAULT_NOTES2 = {
   [ANIMAL_OUTCOME.DECEASED]: "Falleci\xF3.",
   [ANIMAL_OUTCOME.CLOSED_UNRESOLVED]: "Se cerr\xF3 el caso."
 };
-function fail5(message) {
+function fail6(message) {
   return { success: false, message, animalSlug: null, status: null };
 }
 async function canClose(context, animal, userId) {
@@ -35471,15 +35941,15 @@ async function canClose(context, animal, userId) {
 var resolver29 = {
   closeAnimalReport: async (_root, { input }, context) => {
     const userId = getSessionUserId(context.session);
-    if (!userId) return fail5("Inicia sesi\xF3n para cerrar el caso.");
-    if (!isAnimalOutcome(input.outcome)) return fail5("Elige c\xF3mo termin\xF3 el caso.");
+    if (!userId) return fail6("Inicia sesi\xF3n para cerrar el caso.");
+    if (!isAnimalOutcome(input.outcome)) return fail6("Elige c\xF3mo termin\xF3 el caso.");
     const helpedByKadesh = input.helpedByKadesh == null ? null : input.helpedByKadesh;
     if (helpedByKadesh !== null && !isHelpedByKadesh(helpedByKadesh)) {
-      return fail5("La respuesta sobre Kadesh no es v\xE1lida.");
+      return fail6("La respuesta sobre Kadesh no es v\xE1lida.");
     }
     const outcomeChannel = helpedByKadesh === "yes" && input.outcomeChannel ? input.outcomeChannel : null;
     if (outcomeChannel !== null && !isOutcomeChannel(outcomeChannel)) {
-      return fail5("Elige por d\xF3nde ayud\xF3 Kadesh.");
+      return fail6("Elige por d\xF3nde ayud\xF3 Kadesh.");
     }
     const story = (input.story ?? "").trim().slice(0, MAX_STORY);
     const storyConsent = Boolean(story && input.storyConsent);
@@ -35489,13 +35959,13 @@ var resolver29 = {
       where: { id: input.animalId },
       query: "id name slug outcome closedAt user { id } organization { id } duplicateOf { id } pet { id status }"
     });
-    if (!animal) return fail5("No encontramos ese reporte.");
-    if (animal.duplicateOf?.id) return fail5("Este reporte est\xE1 unido a otro. Ci\xE9rralo desde el reporte principal.");
+    if (!animal) return fail6("No encontramos ese reporte.");
+    if (animal.duplicateOf?.id) return fail6("Este reporte est\xE1 unido a otro. Ci\xE9rralo desde el reporte principal.");
     if (!await canClose(context, animal, userId)) {
-      return fail5("Solo quien atiende el reporte puede cerrarlo.");
+      return fail6("Solo quien atiende el reporte puede cerrarlo.");
     }
     const last = await lastReportLog(context, animal.id);
-    if (!last) return fail5("Este reporte a\xFAn no tiene registros: agrega uno antes de cerrarlo.");
+    if (!last) return fail6("Este reporte a\xFAn no tiene registros: agrega uno antes de cerrarlo.");
     const status = OUTCOME_LOG_STATUS[input.outcome];
     const alreadyClosed = Boolean(animal.outcome);
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -35538,7 +36008,7 @@ var resolver29 = {
     };
   }
 };
-var closeAnimalReport_default = { typeDefs: typeDefs32, definition: definition29, resolver: resolver29 };
+var closeAnimalReport_default = { typeDefs: typeDefs33, definition: definition29, resolver: resolver29 };
 
 // utils/security/turnstile.ts
 var VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -35570,7 +36040,7 @@ async function verifyTurnstile(token, ip) {
 }
 
 // graphql/customs/mutations/pet/animalSightings.ts
-var typeDefs33 = `
+var typeDefs34 = `
   input ReportAnimalSightingInput {
     animalId: ID!
     lat: String!
@@ -35600,7 +36070,7 @@ var definition30 = `
 `;
 var DAY_MS6 = 24 * 60 * 60 * 1e3;
 var FUTURE_SKEW_MS = 5 * 60 * 1e3;
-function fail6(message) {
+function fail7(message) {
   return { success: false, message, sightingId: null };
 }
 function clean4(value, max) {
@@ -35620,26 +36090,26 @@ var resolver30 = {
     }
     const ip = requestIp(context.req);
     if (!await verifyTurnstile(input.turnstileToken, ip)) {
-      return fail6("No pudimos verificar que no eres un robot. Recarga la p\xE1gina e intenta de nuevo.");
+      return fail7("No pudimos verificar que no eres un robot. Recarga la p\xE1gina e intenta de nuevo.");
     }
     const lat = coordinate(input.lat, -90, 90);
     const lng = coordinate(input.lng, -180, 180);
-    if (lat === null || lng === null) return fail6("Marca en el mapa d\xF3nde lo viste.");
+    if (lat === null || lng === null) return fail7("Marca en el mapa d\xF3nde lo viste.");
     const now = Date.now();
     let seenAt = new Date(now);
     if (input.seenAt) {
       const parsed = new Date(input.seenAt);
-      if (Number.isNaN(parsed.getTime())) return fail6("La fecha no es v\xE1lida.");
-      if (parsed.getTime() > now + FUTURE_SKEW_MS) return fail6("La hora no puede ser posterior a ahora.");
+      if (Number.isNaN(parsed.getTime())) return fail7("La fecha no es v\xE1lida.");
+      if (parsed.getTime() > now + FUTURE_SKEW_MS) return fail7("La hora no puede ser posterior a ahora.");
       if (parsed.getTime() < now - SIGHTING_MAX_AGE_DAYS * DAY_MS6) {
-        return fail6(`Solo se pueden avisar avistamientos de los \xFAltimos ${SIGHTING_MAX_AGE_DAYS} d\xEDas.`);
+        return fail7(`Solo se pueden avisar avistamientos de los \xFAltimos ${SIGHTING_MAX_AGE_DAYS} d\xEDas.`);
       }
       seenAt = parsed.getTime() > now ? new Date(now) : parsed;
     }
     let contactPhone = "";
     if (input.contactPhone?.trim()) {
       const phone = normalizeMxPhone(input.contactPhone.slice(0, SIGHTING_PHONE_MAX));
-      if (!phone.ok) return fail6("Revisa tu tel\xE9fono: debe tener 10 d\xEDgitos.");
+      if (!phone.ok) return fail7("Revisa tu tel\xE9fono: debe tener 10 d\xEDgitos.");
       contactPhone = phone.digits;
     }
     const sudo = context.sudo();
@@ -35648,11 +36118,11 @@ var resolver30 = {
         where: { id: input.animalId },
         query: "id name slug duplicateOf { id }"
       });
-      if (!animal) return fail6("No encontramos este reporte.");
+      if (!animal) return fail7("No encontramos este reporte.");
       const animalId = animal.duplicateOf?.id ?? animal.id;
       const last = await lastReportLog(context, animalId);
       if (!last?.status || !SIGHTING_STATUSES.includes(last.status)) {
-        return fail6("Este caso ya no est\xE1 buscando al animal. Gracias por avisar.");
+        return fail7("Este caso ya no est\xE1 buscando al animal. Gracias por avisar.");
       }
       const prisma = sudo.prisma;
       if (ip) {
@@ -35660,7 +36130,7 @@ var resolver30 = {
           where: { animalId, ip, createdAt: { gte: new Date(now - SIGHTING_DEDUPE_MINUTES * 60 * 1e3) } }
         });
         if (recent instanceof Error) throw recent;
-        if (recent > 0) return fail6("Ya recibimos tu aviso. Si lo vuelves a ver, av\xEDsanos en unos minutos.");
+        if (recent > 0) return fail7("Ya recibimos tu aviso. Si lo vuelves a ver, av\xEDsanos en unos minutos.");
       }
       let city = clean4(input.city, 120);
       let state = clean4(input.state, 120);
@@ -35707,13 +36177,13 @@ var resolver30 = {
       return { success: true, message: "\xA1Gracias! Ya le avisamos a quien lo busca.", sightingId: created.id };
     } catch (error) {
       console.error("[reportAnimalSighting]", error);
-      return fail6("No pudimos guardar tu aviso. Intenta de nuevo en un momento.");
+      return fail7("No pudimos guardar tu aviso. Intenta de nuevo en un momento.");
     }
   },
   /** Quien atiende el reporte (o un admin) oculta o vuelve a mostrar un avistamiento. */
   setAnimalSightingHidden: async (_root, { id, hidden }, context) => {
     const userId = getSessionUserId(context.session);
-    if (!userId) return fail6("Inicia sesi\xF3n para hacer esto.");
+    if (!userId) return fail7("Inicia sesi\xF3n para hacer esto.");
     const sudo = context.sudo();
     try {
       const prisma = sudo.prisma;
@@ -35722,9 +36192,9 @@ var resolver30 = {
         select: { id: true, userId: true, animal: { select: { id: true, userId: true, organizationId: true } } }
       });
       if (sighting instanceof Error) throw sighting;
-      if (!sighting?.animal) return fail6("No encontramos ese avistamiento.");
+      if (!sighting?.animal) return fail7("No encontramos ese avistamiento.");
       const allowed = isPlatformAdmin(context.session) || await canEditAnimalAs(context, sighting.animal, userId);
-      if (!allowed) return fail6("Solo quien atiende el reporte puede hacer esto.");
+      if (!allowed) return fail7("Solo quien atiende el reporte puede hacer esto.");
       await sudo.db.AnimalSighting.updateOne({ where: { id }, data: { hidden } });
       void pawsOnSightingChanged(context, { userId: sighting.userId ?? null, animalId: sighting.animal.id });
       return {
@@ -35734,11 +36204,11 @@ var resolver30 = {
       };
     } catch (error) {
       console.error("[setAnimalSightingHidden]", error);
-      return fail6("No pudimos guardar el cambio. Intenta de nuevo.");
+      return fail7("No pudimos guardar el cambio. Intenta de nuevo.");
     }
   }
 };
-var animalSightings_default = { typeDefs: typeDefs33, definition: definition30, resolver: resolver30 };
+var animalSightings_default = { typeDefs: typeDefs34, definition: definition30, resolver: resolver30 };
 
 // utils/pet/publicProfile.ts
 function publicDisplayName(name, lastName) {
@@ -35787,7 +36257,7 @@ var PAW_LEVEL_TYPE_DEFS = `
     nextAt: Int
   }
 `;
-var typeDefs34 = `
+var typeDefs35 = `
   ${PAW_LEVEL_TYPE_DEFS}
 
   type PawLeaderboardEntry {
@@ -35918,10 +36388,10 @@ var resolver31 = {
     }));
   }
 };
-var pawLeaderboard_default = { typeDefs: typeDefs34, definition: definition31, resolver: resolver31 };
+var pawLeaderboard_default = { typeDefs: typeDefs35, definition: definition31, resolver: resolver31 };
 
 // graphql/customs/mutations/pet/paws.ts
-var typeDefs35 = `
+var typeDefs36 = `
   type PawRankingVisibilityResult {
     success: Boolean!
     message: String!
@@ -35952,10 +36422,10 @@ var resolver32 = {
     }
   }
 };
-var paws_default = { typeDefs: typeDefs35, definition: definition32, resolver: resolver32 };
+var paws_default = { typeDefs: typeDefs36, definition: definition32, resolver: resolver32 };
 
 // graphql/customs/mutations/store/setStoreWishlist.ts
-var typeDefs36 = `
+var typeDefs37 = `
   type StoreWishlistResult {
     success: Boolean!
     message: String!
@@ -36007,10 +36477,10 @@ var resolver33 = {
     }
   }
 };
-var setStoreWishlist_default = { typeDefs: typeDefs36, definition: definition33, resolver: resolver33 };
+var setStoreWishlist_default = { typeDefs: typeDefs37, definition: definition33, resolver: resolver33 };
 
 // graphql/customs/mutations/store/storeProductReviews.ts
-var typeDefs37 = `
+var typeDefs38 = `
   input StoreProductReviewInput {
     productId: ID!
     "1 to 5"
@@ -36033,23 +36503,23 @@ var definition34 = `
   deleteMyStoreProductReview(productId: ID!): StoreProductReviewResult!
 `;
 var EMPTY2 = { reviewId: null, ratingAverage: null, ratingCount: null };
-function fail7(message) {
+function fail8(message) {
   return { success: false, message, ...EMPTY2 };
 }
 var resolver34 = {
   /** Writes or edits the caller's review of a product. */
   submitStoreProductReview: async (_root, { input }, context) => {
     const userId = getSessionUserId(context.session);
-    if (!userId) return fail7("Inicia sesi\xF3n para dejar tu rese\xF1a.");
-    if (!storeEnabled() && !isPlatformAdmin(context.session)) return fail7("La tienda a\xFAn no est\xE1 disponible.");
+    if (!userId) return fail8("Inicia sesi\xF3n para dejar tu rese\xF1a.");
+    if (!storeEnabled() && !isPlatformAdmin(context.session)) return fail8("La tienda a\xFAn no est\xE1 disponible.");
     const rating = Number(input.rating);
     if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-      return fail7("La calificaci\xF3n debe ser de 1 a 5 estrellas.");
+      return fail8("La calificaci\xF3n debe ser de 1 a 5 estrellas.");
     }
     const title = (input.title ?? "").trim();
     const body = (input.body ?? "").trim();
-    if (title.length > STORE_REVIEW_TITLE_MAX) return fail7("El t\xEDtulo es demasiado largo.");
-    if (body.length > STORE_REVIEW_BODY_MAX) return fail7("La rese\xF1a es demasiado larga.");
+    if (title.length > STORE_REVIEW_TITLE_MAX) return fail8("El t\xEDtulo es demasiado largo.");
+    if (body.length > STORE_REVIEW_BODY_MAX) return fail8("La rese\xF1a es demasiado larga.");
     try {
       const prisma = storePrisma(context);
       const key = `${userId}:${input.productId}`;
@@ -36063,10 +36533,10 @@ var resolver34 = {
       if (product instanceof Error) throw product;
       if (existing instanceof Error) throw existing;
       if (!product || product.status !== STORE_PRODUCT_STATUS.ACTIVE) {
-        return fail7("Este producto ya no est\xE1 disponible.");
+        return fail8("Este producto ya no est\xE1 disponible.");
       }
       if (existing?.status === STORE_REVIEW_STATUS.HIDDEN) {
-        return fail7("Tu rese\xF1a de este producto fue retirada por el equipo de Kadesh.");
+        return fail8("Tu rese\xF1a de este producto fue retirada por el equipo de Kadesh.");
       }
       const delivered = await prisma.storeOrderItem.findFirst({
         where: {
@@ -36113,18 +36583,18 @@ var resolver34 = {
       };
     } catch (error) {
       console.error("[submitStoreProductReview]", error);
-      return fail7("No pudimos guardar tu rese\xF1a. Intenta de nuevo.");
+      return fail8("No pudimos guardar tu rese\xF1a. Intenta de nuevo.");
     }
   },
   /** Deletes the caller's own review of a product. */
   deleteMyStoreProductReview: async (_root, { productId }, context) => {
     const userId = getSessionUserId(context.session);
-    if (!userId) return fail7("Inicia sesi\xF3n para borrar tu rese\xF1a.");
+    if (!userId) return fail8("Inicia sesi\xF3n para borrar tu rese\xF1a.");
     try {
       const prisma = storePrisma(context);
       const removed = await prisma.storeProductReview.deleteMany({ where: { key: `${userId}:${productId}` } });
       if (removed instanceof Error) throw removed;
-      if (Number(removed.count) === 0) return fail7("No encontramos tu rese\xF1a de este producto.");
+      if (Number(removed.count) === 0) return fail8("No encontramos tu rese\xF1a de este producto.");
       const stars = await recomputeStoreProductRating(context, productId);
       bumpStoreCatalogVersion();
       void pawsOnStoreProductReview(context, { userId, productId, shouldHave: false });
@@ -36143,11 +36613,11 @@ var resolver34 = {
       };
     } catch (error) {
       console.error("[deleteMyStoreProductReview]", error);
-      return fail7("No pudimos borrar tu rese\xF1a. Intenta de nuevo.");
+      return fail8("No pudimos borrar tu rese\xF1a. Intenta de nuevo.");
     }
   }
 };
-var storeProductReviews_default = { typeDefs: typeDefs37, definition: definition34, resolver: resolver34 };
+var storeProductReviews_default = { typeDefs: typeDefs38, definition: definition34, resolver: resolver34 };
 
 // utils/store/address.ts
 function clean5(value, max) {
@@ -36711,7 +37181,7 @@ async function sendStoreSubscriptionEmail(kind, input) {
 
 // utils/store/orders.ts
 var import_crypto6 = require("crypto");
-function unwrap2(value) {
+function unwrap3(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -36928,7 +37398,7 @@ async function settlePayment(context, orderId, input) {
 }
 async function createShipments(context, orderId) {
   const prisma = storePrisma(context);
-  const items = unwrap2(
+  const items = unwrap3(
     await prisma.storeOrderItem.findMany({
       where: { orderId },
       select: { id: true, source: true, dropiSupplierId: true }
@@ -36973,14 +37443,14 @@ async function bumpSalesCount(context, orderId, sign) {
 }
 async function markStoreOrderPaid(context, orderId, input) {
   const prisma = storePrisma(context);
-  const claimed = unwrap2(
+  const claimed = unwrap3(
     await prisma.storeOrder.updateMany({
       where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: { in: UNPAID } },
       data: { paymentStatus: STORE_PAYMENT_STATUS.PAID, paidAt: /* @__PURE__ */ new Date(), expiresAt: null }
     })
   );
   if (claimed.count !== 1) {
-    const late = unwrap2(
+    const late = unwrap3(
       await prisma.storeOrder.updateMany({
         where: { id: orderId, status: STORE_ORDER_STATUS.CANCELLED, paymentStatus: { in: UNPAID } },
         data: { paymentStatus: STORE_PAYMENT_STATUS.PAID, paidAt: /* @__PURE__ */ new Date() }
@@ -37010,7 +37480,7 @@ async function markStoreOrderPaid(context, orderId, input) {
       }
       return "paid_after_cancel";
     }
-    const exists = unwrap2(await prisma.storeOrder.findUnique({ where: { id: orderId }, select: { id: true } }));
+    const exists = unwrap3(await prisma.storeOrder.findUnique({ where: { id: orderId }, select: { id: true } }));
     return exists ? "already_paid" : "not_found";
   }
   await settlePayment(context, orderId, input);
@@ -37051,7 +37521,7 @@ async function markStoreOrderPaid(context, orderId, input) {
 }
 async function cancelUnpaidStoreOrder(context, orderId, input) {
   const prisma = storePrisma(context);
-  const claimed = unwrap2(
+  const claimed = unwrap3(
     await prisma.storeOrder.updateMany({
       where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: { in: UNPAID } },
       data: {
@@ -37070,7 +37540,7 @@ async function cancelUnpaidStoreOrder(context, orderId, input) {
     data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null }
   });
   if (cycleClosed instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleClosed);
-  const order = unwrap2(
+  const order = unwrap3(
     await prisma.storeOrder.findUnique({
       where: { id: orderId },
       select: { id: true, number: true, userId: true, totalCents: true, customerName: true, stripePaymentIntentId: true }
@@ -37104,7 +37574,7 @@ async function cancelUnpaidStoreOrder(context, orderId, input) {
 }
 async function refundStoreOrder(context, orderId, input) {
   const prisma = storePrisma(context);
-  const order = unwrap2(
+  const order = unwrap3(
     await prisma.storeOrder.findUnique({
       where: { id: orderId },
       select: {
@@ -37138,7 +37608,7 @@ async function refundStoreOrder(context, orderId, input) {
       return { success: false, message: "Stripe no pudo hacer el reembolso. Revisa el cobro en Stripe e intenta de nuevo." };
     }
   }
-  const claimed = unwrap2(
+  const claimed = unwrap3(
     await prisma.storeOrder.updateMany({
       where: { id: orderId, paymentStatus: STORE_PAYMENT_STATUS.PAID },
       data: {
@@ -37200,18 +37670,18 @@ function fulfillmentFromShipments(statuses) {
 }
 async function recomputeStoreFulfillment(context, orderId) {
   const prisma = storePrisma(context);
-  const shipments = unwrap2(
+  const shipments = unwrap3(
     await prisma.storeShipment.findMany({ where: { orderId }, select: { status: true } })
   );
   const next2 = fulfillmentFromShipments(shipments.map((shipment) => shipment.status));
-  const changed = unwrap2(
+  const changed = unwrap3(
     await prisma.storeOrder.updateMany({
       where: { id: orderId, fulfillmentStatus: { not: next2 } },
       data: { fulfillmentStatus: next2 }
     })
   );
   if (changed.count === 1 && next2 === STORE_FULFILLMENT_STATUS.DELIVERED) {
-    const completed = unwrap2(
+    const completed = unwrap3(
       await prisma.storeOrder.updateMany({
         where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: STORE_PAYMENT_STATUS.PAID },
         data: { status: STORE_ORDER_STATUS.COMPLETED }
@@ -37255,7 +37725,7 @@ var SHIPMENT_PUBLIC_LABEL = {
 async function updateStoreShipment(context, shipmentId, input) {
   if (!SHIPMENT_STATUSES.has(input.status)) return { success: false, message: "Estatus de env\xEDo no v\xE1lido." };
   const prisma = storePrisma(context);
-  const shipment = unwrap2(
+  const shipment = unwrap3(
     await prisma.storeShipment.findUnique({
       where: { id: shipmentId },
       select: {
@@ -37619,7 +38089,7 @@ var CART_QUOTE_TYPEDEFS = `
 var EMAIL_PATTERN3 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var CHECKOUT_KEY_PATTERN = /^[A-Za-z0-9_-]{16,64}$/;
 var GUEST_REPLAY_MS = 15 * 60 * 1e3;
-var typeDefs38 = `
+var typeDefs39 = `
   ${CART_QUOTE_TYPEDEFS}
   ${STORE_ADDRESS_TYPEDEFS}
 
@@ -37698,7 +38168,7 @@ var EMPTY3 = {
   transfer: null,
   quote: null
 };
-function fail8(code, message, extra = {}) {
+function fail9(code, message, extra = {}) {
   return { ...EMPTY3, success: false, code, message, ...extra };
 }
 async function loadBuyer(context, userId) {
@@ -37717,25 +38187,25 @@ async function loadBuyer(context, userId) {
   };
 }
 async function checkGuest(context, guest) {
-  if (!guest) return fail8("LOGIN_REQUIRED", "Inicia sesi\xF3n o llena tus datos para comprar.");
+  if (!guest) return fail9("LOGIN_REQUIRED", "Inicia sesi\xF3n o llena tus datos para comprar.");
   const name = (guest.name ?? "").trim();
-  if (name.length < 2) return fail8("INVALID", "Escribe tu nombre.");
+  if (name.length < 2) return fail9("INVALID", "Escribe tu nombre.");
   const email = (guest.email ?? "").trim().toLowerCase();
-  if (!EMAIL_PATTERN3.test(email)) return fail8("INVALID", "Escribe un correo v\xE1lido.");
+  if (!EMAIL_PATTERN3.test(email)) return fail9("INVALID", "Escribe un correo v\xE1lido.");
   const phone = normalizeMxPhone(guest.phone ?? "");
-  if (!phone.ok) return fail8("INVALID", "Tu tel\xE9fono debe tener 10 d\xEDgitos.");
+  if (!phone.ok) return fail9("INVALID", "Tu tel\xE9fono debe tener 10 d\xEDgitos.");
   if ((guest.password ?? "").length < STORE_GUEST_MIN_PASSWORD) {
-    return fail8("INVALID", `Tu contrase\xF1a debe tener al menos ${STORE_GUEST_MIN_PASSWORD} caracteres.`);
+    return fail9("INVALID", `Tu contrase\xF1a debe tener al menos ${STORE_GUEST_MIN_PASSWORD} caracteres.`);
   }
   if (!await verifyTurnstile(guest.turnstileToken, requestIp(context.req))) {
-    return fail8("INVALID", "No pudimos comprobar que eres una persona. Recarga la p\xE1gina e intenta de nuevo.");
+    return fail9("INVALID", "No pudimos comprobar que eres una persona. Recarga la p\xE1gina e intenta de nuevo.");
   }
   const existing = await storePrisma(context).user.findFirst({
     where: { email: { equals: email, mode: "insensitive" } },
     select: { id: true }
   });
   if (existing instanceof Error) throw existing;
-  if (existing) return fail8("EMAIL_EXISTS", "Ya hay una cuenta con ese correo. Inicia sesi\xF3n para terminar tu compra.");
+  if (existing) return fail9("EMAIL_EXISTS", "Ya hay una cuenta con ese correo. Inicia sesi\xF3n para terminar tu compra.");
   return { ok: true, name, lastName: (guest.lastName ?? "").trim(), email, phone: phone.digits, password: guest.password };
 }
 async function findOrderByCheckoutKey(context, checkoutKey) {
@@ -37783,9 +38253,9 @@ async function replayPlacedOrder(context, order, who) {
     who.guestEmail && order.guestCheckout && order.email === who.guestEmail && Date.now() - new Date(order.createdAt).getTime() < GUEST_REPLAY_MS
   );
   const userId = order.userId;
-  if (!mine || !userId) return fail8("INVALID", "No pudimos crear tu pedido. Recarga la p\xE1gina e intenta de nuevo.");
+  if (!mine || !userId) return fail9("INVALID", "No pudimos crear tu pedido. Recarga la p\xE1gina e intenta de nuevo.");
   if (order.status !== STORE_ORDER_STATUS.OPEN) {
-    return fail8("INVALID", "Ese intento de compra ya no est\xE1 activo. Revisa tu carrito e intenta de nuevo.");
+    return fail9("INVALID", "Ese intento de compra ya no est\xE1 activo. Revisa tu carrito e intenta de nuevo.");
   }
   let sessionToken = null;
   if (!who.sessionUserId && context.sessionStrategy) {
@@ -37822,7 +38292,7 @@ async function replayPlacedOrder(context, order, who) {
     }
   }
   if (!clientSecret) {
-    return fail8("PAYMENT_ERROR", "Tu pedido qued\xF3 creado. \xC1brelo en Mis pedidos para pagarlo.", {
+    return fail9("PAYMENT_ERROR", "Tu pedido qued\xF3 creado. \xC1brelo en Mis pedidos para pagarlo.", {
       orderNumber: order.number,
       totalCents: order.totalCents,
       sessionToken
@@ -37833,11 +38303,11 @@ async function replayPlacedOrder(context, order, who) {
 var resolver35 = {
   placeStoreOrder: async (_root, { input }, context) => {
     if (!storeEnabled() && !isPlatformAdmin(context.session)) {
-      return fail8("STORE_CLOSED", "La tienda a\xFAn no est\xE1 disponible.");
+      return fail9("STORE_CLOSED", "La tienda a\xFAn no est\xE1 disponible.");
     }
     const sessionUserId = getSessionUserId(context.session);
     const rawKey = (input.checkoutKey ?? "").trim();
-    if (rawKey && !CHECKOUT_KEY_PATTERN.test(rawKey)) return fail8("INVALID", "Recarga la p\xE1gina e intenta de nuevo.");
+    if (rawKey && !CHECKOUT_KEY_PATTERN.test(rawKey)) return fail9("INVALID", "Recarga la p\xE1gina e intenta de nuevo.");
     const checkoutKey = rawKey || null;
     const guestEmail = sessionUserId ? null : (input.guest?.email ?? "").trim().toLowerCase() || null;
     try {
@@ -37847,22 +38317,22 @@ var resolver35 = {
       }
       const paymentMethod = (input.paymentMethod ?? "").trim();
       const address = validateStoreAddress(input.address);
-      if (!address.ok) return fail8("INVALID", address.message);
+      if (!address.ok) return fail9("INVALID", address.message);
       const guest = sessionUserId ? null : await checkGuest(context, input.guest);
       if (guest && !("ok" in guest)) return guest;
       const couponCode = (input.couponCode ?? "").trim() || null;
       const quote = await quoteCart(context, input.items, { couponCode, userId: sessionUserId });
       if (!quote.canCheckout) {
-        return fail8("CART_CHANGED", quote.messages[0] ?? "Tu carrito cambi\xF3. Rev\xEDsalo antes de pagar.", { quote: publicQuote(quote) });
+        return fail9("CART_CHANGED", quote.messages[0] ?? "Tu carrito cambi\xF3. Rev\xEDsalo antes de pagar.", { quote: publicQuote(quote) });
       }
       if (couponCode && !quote.couponApplied) {
-        return fail8("COUPON_INVALID", quote.couponMessage ?? "Ese cup\xF3n ya no aplica.", { quote: publicQuote(quote) });
+        return fail9("COUPON_INVALID", quote.couponMessage ?? "Ese cup\xF3n ya no aplica.", { quote: publicQuote(quote) });
       }
       if (Math.floor(Number(input.expectedTotalCents)) !== quote.totalCents) {
-        return fail8("PRICE_CHANGED", "El total de tu carrito cambi\xF3. Rev\xEDsalo antes de pagar.", { quote: publicQuote(quote) });
+        return fail9("PRICE_CHANGED", "El total de tu carrito cambi\xF3. Rev\xEDsalo antes de pagar.", { quote: publicQuote(quote) });
       }
       if (!quote.paymentMethods.includes(paymentMethod)) {
-        return fail8("PAYMENT_UNAVAILABLE", "Esa forma de pago no est\xE1 disponible. Elige otra.", { quote: publicQuote(quote) });
+        return fail9("PAYMENT_UNAVAILABLE", "Esa forma de pago no est\xE1 disponible. Elige otra.", { quote: publicQuote(quote) });
       }
       let buyer;
       let sessionToken = null;
@@ -37898,11 +38368,11 @@ var resolver35 = {
           sessionToken = typeof token === "string" && token ? token : null;
         }
       }
-      if (!buyer) return fail8("LOGIN_REQUIRED", "Inicia sesi\xF3n para comprar.", { sessionToken });
+      if (!buyer) return fail9("LOGIN_REQUIRED", "Inicia sesi\xF3n para comprar.", { sessionToken });
       const reserved = await reserveStoreStock(context, quote.lines);
       if (!reserved) {
         const fresh2 = await quoteCart(context, input.items, { couponCode, userId: buyer.id });
-        return fail8("CART_CHANGED", fresh2.messages[0] ?? "Un producto de tu carrito se agot\xF3.", {
+        return fail9("CART_CHANGED", fresh2.messages[0] ?? "Un producto de tu carrito se agot\xF3.", {
           quote: publicQuote(fresh2),
           sessionToken
         });
@@ -37927,7 +38397,7 @@ var resolver35 = {
         if (placed === "duplicate") {
           await releaseStoreStock(context, reserved);
           const existing = await findOrderByCheckoutKey(context, checkoutKey);
-          if (!existing) return fail8("INVALID", "No pudimos crear tu pedido. Intenta de nuevo.", { sessionToken });
+          if (!existing) return fail9("INVALID", "No pudimos crear tu pedido. Intenta de nuevo.", { sessionToken });
           const replay2 = await replayPlacedOrder(context, existing, {
             sessionUserId: buyer.id,
             guestEmail: null
@@ -37949,7 +38419,7 @@ var resolver35 = {
         if (!reservedCoupon) {
           await cancelUnpaidStoreOrder(context, order.id, { reason: "El cup\xF3n se agot\xF3 antes de terminar la compra." });
           const fresh2 = await quoteCart(context, input.items, { userId: buyer.id });
-          return fail8("COUPON_INVALID", "Ese cup\xF3n se acaba de agotar.", { quote: publicQuote(fresh2), sessionToken });
+          return fail9("COUPON_INVALID", "Ese cup\xF3n se acaba de agotar.", { quote: publicQuote(fresh2), sessionToken });
         }
       }
       await addStoreOrderEvent(context, {
@@ -37983,7 +38453,7 @@ var resolver35 = {
         } catch (error) {
           console.error("[placeStoreOrder] Stripe failed:", order.number, error);
           await cancelUnpaidStoreOrder(context, order.id, { reason: "No se pudo iniciar el cobro con tarjeta." });
-          return fail8("PAYMENT_ERROR", "No pudimos iniciar el cobro con tarjeta. Intenta de nuevo o elige transferencia.", {
+          return fail9("PAYMENT_ERROR", "No pudimos iniciar el cobro con tarjeta. Intenta de nuevo o elige transferencia.", {
             sessionToken
           });
         }
@@ -38020,16 +38490,16 @@ var resolver35 = {
       };
     } catch (error) {
       console.error("[placeStoreOrder]", error);
-      return fail8("INVALID", "No pudimos crear tu pedido. Intenta de nuevo.");
+      return fail9("INVALID", "No pudimos crear tu pedido. Intenta de nuevo.");
     }
   }
 };
-var placeStoreOrder_default = { typeDefs: typeDefs38, definition: definition35, resolver: resolver35 };
+var placeStoreOrder_default = { typeDefs: typeDefs39, definition: definition35, resolver: resolver35 };
 
 // graphql/customs/mutations/store/storeOrderActions.ts
 var import_stream2 = require("stream");
 var import_image_size2 = require("image-size");
-var typeDefs39 = `
+var typeDefs40 = `
   type StoreOrderActionResult {
     success: Boolean!
     message: String!
@@ -38325,10 +38795,10 @@ var resolver36 = {
     };
   }
 };
-var storeOrderActions_default = { typeDefs: typeDefs39, definition: definition36, resolver: resolver36 };
+var storeOrderActions_default = { typeDefs: typeDefs40, definition: definition36, resolver: resolver36 };
 
 // graphql/customs/mutations/store/recordStoreProductView.ts
-var typeDefs40 = `
+var typeDefs41 = `
   type StoreProductViewResult {
     "Whether this visit counted. Admins, bots and repeats within 30 min do not."
     counted: Boolean!
@@ -38382,10 +38852,10 @@ var resolver37 = {
     }
   }
 };
-var recordStoreProductView_default = { typeDefs: typeDefs40, definition: definition37, resolver: resolver37 };
+var recordStoreProductView_default = { typeDefs: typeDefs41, definition: definition37, resolver: resolver37 };
 
 // utils/store/subscriptions.ts
-function unwrap3(value) {
+function unwrap4(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -38464,7 +38934,7 @@ var SUBSCRIPTION_SELECT = {
 };
 async function loadSubscription(context, id) {
   const row = await storePrisma(context).storeSubscription.findUnique({ where: { id }, select: SUBSCRIPTION_SELECT });
-  return unwrap3(row) ?? null;
+  return unwrap4(row) ?? null;
 }
 function frequencyOf(sub) {
   return {
@@ -38508,7 +38978,7 @@ function subscriptionLabel(sub) {
   return "tu pedido recurrente";
 }
 async function loadStoreBuyer(context, userId) {
-  const user = unwrap3(
+  const user = unwrap4(
     await storePrisma(context).user.findUnique({
       where: { id: userId },
       select: { id: true, email: true, name: true, lastName: true, phone: true, stripeCustomerId: true }
@@ -38532,7 +39002,7 @@ async function ensureStripeCustomer(context, buyer) {
     { email: buyer.email || void 0, name: buyer.name || void 0, metadata: { userId: buyer.id } },
     { idempotencyKey: `pet-customer-${buyer.id}` }
   );
-  unwrap3(await storePrisma(context).user.update({ where: { id: buyer.id }, data: { stripeCustomerId: customer.id } }));
+  unwrap4(await storePrisma(context).user.update({ where: { id: buyer.id }, data: { stripeCustomerId: customer.id } }));
   return customer.id;
 }
 async function readSetupCard(setupIntentId, customerId) {
@@ -38646,7 +39116,7 @@ async function runSubscriptionCycle(context, subscriptionId, today) {
   const runDate = dayOf(sub.nextRunDate);
   if (!runDate || runDate > today) return { status: "skipped", reason: "not_due" };
   const next2 = nextCycleAfter(runDate, frequencyOf(sub), today);
-  const claimed = unwrap3(
+  const claimed = unwrap4(
     await prisma.storeSubscription.updateMany({
       where: {
         id: sub.id,
@@ -38711,7 +39181,7 @@ async function runSubscriptionCycle(context, subscriptionId, today) {
     isPublic: true,
     metadata: { subscriptionId: sub.id, cycle: runDate }
   });
-  unwrap3(
+  unwrap4(
     await prisma.storeSubscription.update({
       where: { id: sub.id },
       data: { currentOrder: { connect: { id: order.id } }, failedAttempts: 0, nextRetryAt: null, lastFailureReason: "" }
@@ -38744,7 +39214,7 @@ async function chargeSubscriptionOrder(context, subscriptionId) {
   const prisma = storePrisma(context);
   const sub = await loadSubscription(context, subscriptionId);
   if (!sub?.currentOrderId || !sub.userId || !sub.stripePaymentMethodId) return "skipped";
-  const order = unwrap3(
+  const order = unwrap4(
     await prisma.storeOrder.findUnique({
       where: { id: sub.currentOrderId },
       select: { id: true, number: true, status: true, paymentStatus: true, totalCents: true, stripePaymentIntentId: true, email: true }
@@ -38776,7 +39246,7 @@ async function chargeSubscriptionOrder(context, subscriptionId) {
   const buyer = await loadStoreBuyer(context, sub.userId);
   if (!buyer?.stripeCustomerId) return "skipped";
   const attempt = sub.failedAttempts + 1;
-  const previousPayments = unwrap3(await prisma.storePayment.count({ where: { orderId: order.id } }));
+  const previousPayments = unwrap4(await prisma.storePayment.count({ where: { orderId: order.id } }));
   const intent = await stripe_default.paymentIntents.create(
     {
       amount: order.totalCents,
@@ -38797,8 +39267,8 @@ async function chargeSubscriptionOrder(context, subscriptionId) {
     },
     { idempotencyKey: `store-sub-${order.id}-pay-${previousPayments + 1}` }
   );
-  unwrap3(await prisma.storeOrder.update({ where: { id: order.id }, data: { stripePaymentIntentId: intent.id } }));
-  unwrap3(
+  unwrap4(await prisma.storeOrder.update({ where: { id: order.id }, data: { stripePaymentIntentId: intent.id } }));
+  unwrap4(
     await prisma.storePayment.create({
       data: {
         order: { connect: { id: order.id } },
@@ -38837,7 +39307,7 @@ async function chargeSubscriptionOrder(context, subscriptionId) {
 }
 async function recordSubscriptionChargeFailure(context, input) {
   const prisma = storePrisma(context);
-  const claimed = unwrap3(
+  const claimed = unwrap4(
     await prisma.storePayment.updateMany({
       where: {
         orderId: input.orderId,
@@ -38848,7 +39318,7 @@ async function recordSubscriptionChargeFailure(context, input) {
     })
   );
   if (claimed.count !== 1) return "failed";
-  unwrap3(
+  unwrap4(
     await prisma.storeOrder.updateMany({
       where: { id: input.orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: STORE_PAYMENT_STATUS.PENDING },
       data: { paymentStatus: STORE_PAYMENT_STATUS.FAILED }
@@ -38861,12 +39331,12 @@ async function recordSubscriptionChargeFailure(context, input) {
     isPublic: true,
     metadata: { reason: input.reason }
   });
-  const found = unwrap3(
+  const found = unwrap4(
     await prisma.storeSubscription.findFirst({ where: { currentOrderId: input.orderId }, select: { id: true } })
   );
   const sub = found ? await loadSubscription(context, found.id) : null;
   if (!sub) return "failed";
-  const order = unwrap3(
+  const order = unwrap4(
     await prisma.storeOrder.findUnique({ where: { id: input.orderId }, select: { id: true, number: true, totalCents: true } })
   );
   const attempts = sub.failedAttempts + 1;
@@ -38874,7 +39344,7 @@ async function recordSubscriptionChargeFailure(context, input) {
     await pauseAfterFailures(context, { ...sub, failedAttempts: attempts }, order, input.reason);
     return "paused";
   }
-  const moved = unwrap3(
+  const moved = unwrap4(
     await prisma.storeSubscription.updateMany({
       where: { id: sub.id, failedAttempts: sub.failedAttempts },
       data: {
@@ -38909,7 +39379,7 @@ async function recordSubscriptionChargeFailure(context, input) {
 }
 async function pauseAfterFailures(context, sub, order, reason) {
   const prisma = storePrisma(context);
-  const paused = unwrap3(
+  const paused = unwrap4(
     await prisma.storeSubscription.updateMany({
       where: { id: sub.id, status: { in: [STORE_SUBSCRIPTION_STATUS.ACTIVE, STORE_SUBSCRIPTION_STATUS.PAUSED] } },
       data: {
@@ -38964,7 +39434,7 @@ async function sendSubscriptionReminder(context, subscriptionId) {
   const sub = await loadSubscription(context, subscriptionId);
   const runDate = dayOf(sub?.nextRunDate);
   if (!sub || !runDate || !sub.userId || sub.status !== STORE_SUBSCRIPTION_STATUS.ACTIVE) return false;
-  const claimed = unwrap3(
+  const claimed = unwrap4(
     await prisma.storeSubscription.updateMany({
       where: {
         id: sub.id,
@@ -39005,7 +39475,7 @@ async function sendSubscriptionReminder(context, subscriptionId) {
 }
 
 // graphql/customs/queries/store/storeSubscriptions.ts
-var typeDefs41 = `
+var typeDefs42 = `
   type StoreSubscriptionPet {
     id: ID!
     name: String!
@@ -39110,7 +39580,7 @@ var definition38 = `
   myStoreSubscription(id: ID!): StoreSubscriptionDetail
   storeSubscriptionTerms: StoreSubscriptionTerms!
 `;
-function unwrap4(value) {
+function unwrap5(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -39199,7 +39669,7 @@ async function toSummaries(context, rows2) {
 }
 async function storeSubscriptionDetail(context, id, userId) {
   const prisma = storePrisma(context);
-  const listRow = unwrap4(
+  const listRow = unwrap5(
     await prisma.storeSubscription.findFirst({ where: { id, userId }, select: LIST_SELECT })
   );
   if (!listRow) return null;
@@ -39210,7 +39680,7 @@ async function storeSubscriptionDetail(context, id, userId) {
   const pendingNumber = summary.pendingOrderNumber;
   let pendingOrderCanPay = false;
   if (pendingNumber) {
-    const order = unwrap4(
+    const order = unwrap5(
       await prisma.storeOrder.findFirst({
         where: { number: pendingNumber, userId },
         select: { paymentMethod: true, stripePaymentIntentId: true }
@@ -39270,8 +39740,8 @@ var resolver38 = {
       }),
       prisma.storeSubscription.count({ where })
     ]);
-    const items = await toSummaries(context, unwrap4(rows2));
-    return { total: Number(unwrap4(total)) || 0, items };
+    const items = await toSummaries(context, unwrap5(rows2));
+    return { total: Number(unwrap5(total)) || 0, items };
   },
   myStoreSubscription: async (_root, { id }, context) => {
     const userId = getSessionUserId(context.session);
@@ -39291,10 +39761,10 @@ var resolver38 = {
     };
   }
 };
-var storeSubscriptions_default = { typeDefs: typeDefs41, definition: definition38, resolver: resolver38 };
+var storeSubscriptions_default = { typeDefs: typeDefs42, definition: definition38, resolver: resolver38 };
 
 // graphql/customs/mutations/store/storeSubscriptions.ts
-var typeDefs42 = `
+var typeDefs43 = `
   input StoreCreateSubscriptionInput {
     "Optional: the pet it is for. Must be one of the person's pets."
     petId: ID
@@ -39370,10 +39840,10 @@ var definition39 = `
   runStoreSubscriptions(secret: String!): RunStoreSubscriptionsResult!
 `;
 var EMPTY4 = { code: null, subscription: null, orderNumber: null, chargeStatus: null };
-function fail9(code, message) {
+function fail10(code, message) {
   return { ...EMPTY4, success: false, code, message };
 }
-function unwrap5(value) {
+function unwrap6(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -39404,14 +39874,14 @@ function formatDay2(ymd) {
 }
 function gate(context) {
   if (!storeSubscriptionsEnabled() && !isPlatformAdmin(context.session)) {
-    return fail9("STORE_CLOSED", "Los pedidos recurrentes a\xFAn no est\xE1n disponibles.");
+    return fail10("STORE_CLOSED", "Los pedidos recurrentes a\xFAn no est\xE1n disponibles.");
   }
   const userId = getSessionUserId(context.session);
-  if (!userId) return fail9("LOGIN_REQUIRED", "Inicia sesi\xF3n para usar pedidos recurrentes.");
+  if (!userId) return fail10("LOGIN_REQUIRED", "Inicia sesi\xF3n para usar pedidos recurrentes.");
   return { userId };
 }
 async function isPetOwner(context, petId, userId) {
-  const row = unwrap5(await storePrisma(context).petOwner.findFirst({ where: { petId, userId }, select: { id: true } }));
+  const row = unwrap6(await storePrisma(context).petOwner.findFirst({ where: { petId, userId }, select: { id: true } }));
   return Boolean(row);
 }
 async function checkItems(context, rawItems, userId) {
@@ -39478,28 +39948,28 @@ var resolver39 = {
       const today = mxToday();
       const start = validDay(input.startDate);
       if (!start || start < today || start > shiftDay(today, STORE_SUBSCRIPTION_MAX_START_DAYS)) {
-        return fail9("INVALID", `Elige una fecha de hoy a ${STORE_SUBSCRIPTION_MAX_START_DAYS} d\xEDas.`);
+        return fail10("INVALID", `Elige una fecha de hoy a ${STORE_SUBSCRIPTION_MAX_START_DAYS} d\xEDas.`);
       }
       const frequency = validFrequency(input.frequencyUnit, input.frequencyInterval);
-      if (!frequency) return fail9("INVALID", "Elige cada cu\xE1nto quieres recibirlo.");
+      if (!frequency) return fail10("INVALID", "Elige cada cu\xE1nto quieres recibirlo.");
       const address = validateStoreAddress(input.address);
-      if (!address.ok) return fail9("INVALID", address.message);
+      if (!address.ok) return fail10("INVALID", address.message);
       const petId = (input.petId ?? "").trim() || null;
-      if (petId && !await isPetOwner(context, petId, userId)) return fail9("INVALID", "No encontramos esa mascota en tu cuenta.");
-      const active = unwrap5(
+      if (petId && !await isPetOwner(context, petId, userId)) return fail10("INVALID", "No encontramos esa mascota en tu cuenta.");
+      const active = unwrap6(
         await prisma.storeSubscription.count({ where: { userId, status: { not: STORE_SUBSCRIPTION_STATUS.CANCELLED } } })
       );
       if (active >= STORE_SUBSCRIPTION_MAX_PER_USER) {
-        return fail9("LIMIT", `Puedes tener hasta ${STORE_SUBSCRIPTION_MAX_PER_USER} pedidos recurrentes. Cancela uno para crear otro.`);
+        return fail10("LIMIT", `Puedes tener hasta ${STORE_SUBSCRIPTION_MAX_PER_USER} pedidos recurrentes. Cancela uno para crear otro.`);
       }
       const items = await checkItems(context, input.items, userId);
-      if (!items.ok) return fail9("CART_CHANGED", items.message);
+      if (!items.ok) return fail10("CART_CHANGED", items.message);
       const buyer = await loadStoreBuyer(context, userId);
-      if (!buyer) return fail9("LOGIN_REQUIRED", "Inicia sesi\xF3n para usar pedidos recurrentes.");
+      if (!buyer) return fail10("LOGIN_REQUIRED", "Inicia sesi\xF3n para usar pedidos recurrentes.");
       const customer = await ensureStripeCustomer(context, buyer);
       const card = await readSetupCard(input.setupIntentId, customer);
-      if (!card) return fail9("CARD_INVALID", "No pudimos guardar tu tarjeta. Intenta de nuevo o usa otra.");
-      const created = unwrap5(
+      if (!card) return fail10("CARD_INVALID", "No pudimos guardar tu tarjeta. Intenta de nuevo o usa otra.");
+      const created = unwrap6(
         await prisma.storeSubscription.create({
           data: {
             user: { connect: { id: userId } },
@@ -39552,7 +40022,7 @@ var resolver39 = {
       return answer(context, created.id, userId, `Listo. Tu primer pedido se crea el ${formatDay2(start)}.`);
     } catch (error) {
       console.error("[createMyStoreSubscription]", error);
-      return fail9("ERROR", "No pudimos crear tu pedido recurrente. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos crear tu pedido recurrente. Intenta de nuevo.");
     }
   },
   updateMyStoreSubscription: async (_root, { id, input }, context) => {
@@ -39561,39 +40031,39 @@ var resolver39 = {
     const { userId } = checked;
     try {
       const sub = await ownSubscription(context, id, userId);
-      if (!sub) return fail9("NOT_FOUND", "No encontramos ese pedido recurrente.");
-      if (sub.status === STORE_SUBSCRIPTION_STATUS.CANCELLED) return fail9("INVALID", "Este pedido recurrente ya est\xE1 cancelado.");
+      if (!sub) return fail10("NOT_FOUND", "No encontramos ese pedido recurrente.");
+      if (sub.status === STORE_SUBSCRIPTION_STATUS.CANCELLED) return fail10("INVALID", "Este pedido recurrente ya est\xE1 cancelado.");
       const prisma = storePrisma(context);
       const today = mxToday();
       const data = {};
       if (input.name !== void 0 && input.name !== null) data.name = cleanName(input.name);
       if (input.clearPet) data.pet = { disconnect: true };
       else if (input.petId) {
-        if (!await isPetOwner(context, input.petId, userId)) return fail9("INVALID", "No encontramos esa mascota en tu cuenta.");
+        if (!await isPetOwner(context, input.petId, userId)) return fail10("INVALID", "No encontramos esa mascota en tu cuenta.");
         data.pet = { connect: { id: input.petId } };
       }
       if (input.frequencyUnit || input.frequencyInterval) {
         const frequency = validFrequency(input.frequencyUnit ?? sub.frequencyUnit, input.frequencyInterval ?? sub.frequencyInterval);
-        if (!frequency) return fail9("INVALID", "Elige cada cu\xE1nto quieres recibirlo.");
+        if (!frequency) return fail10("INVALID", "Elige cada cu\xE1nto quieres recibirlo.");
         data.frequencyUnit = frequency.unit;
         data.frequencyInterval = frequency.interval;
       }
       if (input.nextRunDate) {
         const next2 = validDay(input.nextRunDate);
-        if (!next2 || next2 <= today || next2 > shiftDay(today, 365)) return fail9("INVALID", "Elige una fecha a partir de ma\xF1ana.");
+        if (!next2 || next2 <= today || next2 > shiftDay(today, 365)) return fail10("INVALID", "Elige una fecha a partir de ma\xF1ana.");
         data.nextRunDate = dayValue(next2);
         data.anchorDay = anchorDayOf(next2);
         data.reminderSentFor = null;
       }
       if (input.address) {
         const address = validateStoreAddress(input.address);
-        if (!address.ok) return fail9("INVALID", address.message);
+        if (!address.ok) return fail10("INVALID", address.message);
         Object.assign(data, subscriptionAddressData(address.data));
       }
       if (input.items) {
         const items = await checkItems(context, input.items, userId);
-        if (!items.ok) return fail9("CART_CHANGED", items.message);
-        unwrap5(await prisma.storeSubscriptionItem.deleteMany({ where: { subscriptionId: sub.id } }));
+        if (!items.ok) return fail10("CART_CHANGED", items.message);
+        unwrap6(await prisma.storeSubscriptionItem.deleteMany({ where: { subscriptionId: sub.id } }));
         data.items = {
           create: items.quote.lines.map((line) => ({
             variant: { connect: { id: line.variantId } },
@@ -39604,7 +40074,7 @@ var resolver39 = {
         };
       }
       if (Object.keys(data).length === 0) return answer(context, sub.id, userId, "Sin cambios.");
-      unwrap5(await prisma.storeSubscription.update({ where: { id: sub.id }, data }));
+      unwrap6(await prisma.storeSubscription.update({ where: { id: sub.id }, data }));
       void logActivity(context, {
         type: ACTIVITY_EVENT.PET_STORE_SUBSCRIPTION_UPDATED,
         actorId: userId,
@@ -39616,24 +40086,24 @@ var resolver39 = {
       return answer(context, sub.id, userId, "Guardamos tus cambios.");
     } catch (error) {
       console.error("[updateMyStoreSubscription]", error);
-      return fail9("ERROR", "No pudimos guardar tus cambios. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos guardar tus cambios. Intenta de nuevo.");
     }
   },
   pauseMyStoreSubscription: async (_root, { id }, context) => {
     const checked = gate(context);
     if (!("userId" in checked)) return checked;
     try {
-      const moved = unwrap5(
+      const moved = unwrap6(
         await storePrisma(context).storeSubscription.updateMany({
           where: { id, userId: checked.userId, status: STORE_SUBSCRIPTION_STATUS.ACTIVE },
           data: { status: STORE_SUBSCRIPTION_STATUS.PAUSED, pausedReason: "Lo pausaste." }
         })
       );
-      if (moved.count !== 1) return fail9("INVALID", "Este pedido recurrente no est\xE1 activo.");
+      if (moved.count !== 1) return fail10("INVALID", "Este pedido recurrente no est\xE1 activo.");
       return answer(context, id, checked.userId, "Pausamos tu pedido recurrente. No se crear\xE1n pedidos hasta que lo reanudes.");
     } catch (error) {
       console.error("[pauseMyStoreSubscription]", error);
-      return fail9("ERROR", "No pudimos pausarlo. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos pausarlo. Intenta de nuevo.");
     }
   },
   resumeMyStoreSubscription: async (_root, { id }, context) => {
@@ -39641,11 +40111,11 @@ var resolver39 = {
     if (!("userId" in checked)) return checked;
     try {
       const sub = await ownSubscription(context, id, checked.userId);
-      if (!sub) return fail9("NOT_FOUND", "No encontramos ese pedido recurrente.");
+      if (!sub) return fail10("NOT_FOUND", "No encontramos ese pedido recurrente.");
       const resumable = [STORE_SUBSCRIPTION_STATUS.PAUSED, STORE_SUBSCRIPTION_STATUS.PAYMENT_FAILED];
-      if (!resumable.includes(sub.status)) return fail9("INVALID", "Este pedido recurrente no est\xE1 en pausa.");
+      if (!resumable.includes(sub.status)) return fail10("INVALID", "Este pedido recurrente no est\xE1 en pausa.");
       const next2 = notInThePast(dayOf(sub.nextRunDate), mxToday());
-      const moved = unwrap5(
+      const moved = unwrap6(
         await storePrisma(context).storeSubscription.updateMany({
           where: { id: sub.id, status: sub.status },
           data: {
@@ -39656,11 +40126,11 @@ var resolver39 = {
           }
         })
       );
-      if (moved.count !== 1) return fail9("INVALID", "Este pedido recurrente no est\xE1 en pausa.");
+      if (moved.count !== 1) return fail10("INVALID", "Este pedido recurrente no est\xE1 en pausa.");
       return answer(context, sub.id, checked.userId, `Reanudamos tu pedido recurrente. El siguiente se crea el ${formatDay2(next2)}.`);
     } catch (error) {
       console.error("[resumeMyStoreSubscription]", error);
-      return fail9("ERROR", "No pudimos reanudarlo. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos reanudarlo. Intenta de nuevo.");
     }
   },
   /** Skips the next delivery: `nextRunDate` moves one cycle ahead. */
@@ -39669,24 +40139,24 @@ var resolver39 = {
     if (!("userId" in checked)) return checked;
     try {
       const sub = await ownSubscription(context, id, checked.userId);
-      if (!sub) return fail9("NOT_FOUND", "No encontramos ese pedido recurrente.");
-      if (sub.status !== STORE_SUBSCRIPTION_STATUS.ACTIVE) return fail9("INVALID", "Solo se puede saltar una entrega de un pedido activo.");
+      if (!sub) return fail10("NOT_FOUND", "No encontramos ese pedido recurrente.");
+      if (sub.status !== STORE_SUBSCRIPTION_STATUS.ACTIVE) return fail10("INVALID", "Solo se puede saltar una entrega de un pedido activo.");
       const current = dayOf(sub.nextRunDate);
-      if (!current) return fail9("INVALID", "Este pedido recurrente no tiene fecha.");
+      if (!current) return fail10("INVALID", "Este pedido recurrente no tiene fecha.");
       const today = mxToday();
       let next2 = addFrequency(current, frequencyOf(sub));
       while (next2 <= today) next2 = addFrequency(next2, frequencyOf(sub));
-      const moved = unwrap5(
+      const moved = unwrap6(
         await storePrisma(context).storeSubscription.updateMany({
           where: { id: sub.id, nextRunDate: dayValue(current), status: STORE_SUBSCRIPTION_STATUS.ACTIVE },
           data: { nextRunDate: dayValue(next2), reminderSentFor: null }
         })
       );
-      if (moved.count !== 1) return fail9("INVALID", "Tu pedido acaba de cambiar. Recarga e intenta de nuevo.");
+      if (moved.count !== 1) return fail10("INVALID", "Tu pedido acaba de cambiar. Recarga e intenta de nuevo.");
       return answer(context, sub.id, checked.userId, `Saltamos la entrega del ${formatDay2(current)}. La siguiente es el ${formatDay2(next2)}.`);
     } catch (error) {
       console.error("[skipMyStoreSubscriptionCycle]", error);
-      return fail9("ERROR", "No pudimos saltar la entrega. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos saltar la entrega. Intenta de nuevo.");
     }
   },
   cancelMyStoreSubscription: async (_root, { id }, context) => {
@@ -39694,9 +40164,9 @@ var resolver39 = {
     if (!("userId" in checked)) return checked;
     try {
       const sub = await ownSubscription(context, id, checked.userId);
-      if (!sub) return fail9("NOT_FOUND", "No encontramos ese pedido recurrente.");
+      if (!sub) return fail10("NOT_FOUND", "No encontramos ese pedido recurrente.");
       if (sub.status === STORE_SUBSCRIPTION_STATUS.CANCELLED) return answer(context, sub.id, checked.userId, "Ya estaba cancelado.");
-      const moved = unwrap5(
+      const moved = unwrap6(
         await storePrisma(context).storeSubscription.updateMany({
           where: { id: sub.id, status: { not: STORE_SUBSCRIPTION_STATUS.CANCELLED } },
           data: { status: STORE_SUBSCRIPTION_STATUS.CANCELLED, cancelledAt: /* @__PURE__ */ new Date(), currentOrderId: null, nextRetryAt: null }
@@ -39713,7 +40183,7 @@ var resolver39 = {
       return answer(context, sub.id, checked.userId, "Cancelamos tu pedido recurrente. No se har\xE1n m\xE1s cobros.");
     } catch (error) {
       console.error("[cancelMyStoreSubscription]", error);
-      return fail9("ERROR", "No pudimos cancelarlo. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos cancelarlo. Intenta de nuevo.");
     }
   },
   /** Accepts today's price of lines that went up beyond the allowed raise. */
@@ -39722,7 +40192,7 @@ var resolver39 = {
     if (!("userId" in checked)) return checked;
     try {
       const sub = await ownSubscription(context, id, checked.userId);
-      if (!sub) return fail9("NOT_FOUND", "No encontramos ese pedido recurrente.");
+      if (!sub) return fail10("NOT_FOUND", "No encontramos ese pedido recurrente.");
       const wanted = itemIds?.length ? new Set(itemIds) : null;
       const lines = sub.items.filter((item) => item.variantId && (!wanted || wanted.has(item.id)));
       if (lines.length === 0) return answer(context, sub.id, checked.userId, "No hay precios por aceptar.");
@@ -39737,7 +40207,7 @@ var resolver39 = {
       for (const item of lines) {
         const price = priceByVariant.get(item.variantId) ?? 0;
         if (price <= 0) continue;
-        unwrap5(
+        unwrap6(
           await prisma.storeSubscriptionItem.update({
             where: { id: item.id },
             data: { acceptedUnitPriceCents: price, priceStatus: STORE_SUBSCRIPTION_PRICE_STATUS.OK }
@@ -39753,7 +40223,7 @@ var resolver39 = {
       );
     } catch (error) {
       console.error("[acceptMyStoreSubscriptionPrices]", error);
-      return fail9("ERROR", "No pudimos guardar los precios. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos guardar los precios. Intenta de nuevo.");
     }
   },
   /**
@@ -39765,14 +40235,14 @@ var resolver39 = {
     if (!("userId" in checked)) return checked;
     try {
       const sub = await ownSubscription(context, id, checked.userId);
-      if (!sub) return fail9("NOT_FOUND", "No encontramos ese pedido recurrente.");
-      if (sub.status === STORE_SUBSCRIPTION_STATUS.CANCELLED) return fail9("INVALID", "Este pedido recurrente ya est\xE1 cancelado.");
+      if (!sub) return fail10("NOT_FOUND", "No encontramos ese pedido recurrente.");
+      if (sub.status === STORE_SUBSCRIPTION_STATUS.CANCELLED) return fail10("INVALID", "Este pedido recurrente ya est\xE1 cancelado.");
       const buyer = await loadStoreBuyer(context, checked.userId);
-      if (!buyer) return fail9("LOGIN_REQUIRED", "Inicia sesi\xF3n para cambiar tu tarjeta.");
+      if (!buyer) return fail10("LOGIN_REQUIRED", "Inicia sesi\xF3n para cambiar tu tarjeta.");
       const card = await readSetupCard(setupIntentId, await ensureStripeCustomer(context, buyer));
-      if (!card) return fail9("CARD_INVALID", "No pudimos guardar tu tarjeta. Intenta de nuevo o usa otra.");
+      if (!card) return fail10("CARD_INVALID", "No pudimos guardar tu tarjeta. Intenta de nuevo o usa otra.");
       const reactivate = sub.status === STORE_SUBSCRIPTION_STATUS.PAYMENT_FAILED;
-      unwrap5(
+      unwrap6(
         await storePrisma(context).storeSubscription.update({
           where: { id: sub.id },
           data: {
@@ -39807,7 +40277,7 @@ var resolver39 = {
             { chargeStatus: "failed" }
           );
         }
-        const order = unwrap5(
+        const order = unwrap6(
           await storePrisma(context).storeOrder.findUnique({ where: { id: sub.currentOrderId }, select: { number: true } })
         );
         const number = order?.number ?? "";
@@ -39822,7 +40292,7 @@ var resolver39 = {
       return answer(context, sub.id, checked.userId, reactivate ? "Guardamos tu tarjeta y reanudamos tu pedido recurrente." : "Guardamos tu tarjeta.");
     } catch (error) {
       console.error("[updateMyStoreSubscriptionPaymentMethod]", error);
-      return fail9("ERROR", "No pudimos cambiar tu tarjeta. Intenta de nuevo.");
+      return fail10("ERROR", "No pudimos cambiar tu tarjeta. Intenta de nuevo.");
     }
   },
   /**
@@ -39840,7 +40310,7 @@ var resolver39 = {
     const settings = await getStoreSettings(context);
     const errors = [];
     try {
-      const rows2 = unwrap5(
+      const rows2 = unwrap6(
         await prisma.$queryRaw`
           SELECT s."id" FROM "StoreSubscription" s
           WHERE s."status" = ${STORE_SUBSCRIPTION_STATUS.ACTIVE}
@@ -39864,7 +40334,7 @@ var resolver39 = {
       errors.push("reminders");
       console.error("[runStoreSubscriptions] reminders", error);
     }
-    const due = unwrap5(
+    const due = unwrap6(
       await prisma.storeSubscription.findMany({
         where: { status: STORE_SUBSCRIPTION_STATUS.ACTIVE, currentOrderId: null, nextRunDate: { lte: dayValue(today) } },
         orderBy: [{ nextRunDate: "asc" }],
@@ -39884,7 +40354,7 @@ var resolver39 = {
         console.error("[runStoreSubscriptions] cycle", id, error);
       }
     }
-    const retries = unwrap5(
+    const retries = unwrap6(
       await prisma.storeSubscription.findMany({
         where: {
           status: STORE_SUBSCRIPTION_STATUS.ACTIVE,
@@ -39915,7 +40385,7 @@ var resolver39 = {
     };
   }
 };
-var storeSubscriptions_default2 = { typeDefs: typeDefs42, definition: definition39, resolver: resolver39 };
+var storeSubscriptions_default2 = { typeDefs: typeDefs43, definition: definition39, resolver: resolver39 };
 
 // graphql/customs/mutations/store/index.ts
 var storeMutations = {
@@ -39951,7 +40421,7 @@ var import_crypto7 = require("crypto");
 var EMAIL_PATTERN4 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var CHECKOUT_KEY_PATTERN2 = /^[A-Za-z0-9_-]{16,64}$/;
 var CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-var typeDefs43 = `
+var typeDefs44 = `
   input StartDonationInput {
     "Patitas (1 = $25 MXN), 1 to 400."
     unitCount: Int!
@@ -39984,7 +40454,7 @@ var typeDefs43 = `
 `;
 var definition40 = `startDonation(input: StartDonationInput!): StartDonationResult!`;
 var EMPTY5 = { code: null, donationId: null, clientSecret: null, amountCents: null };
-function fail10(code, message) {
+function fail11(code, message) {
   return { ...EMPTY5, success: false, code, message };
 }
 function cleanLine2(value, max) {
@@ -40020,7 +40490,7 @@ async function replay(context, checkoutKey, email, unitCount) {
   if (!existing) return null;
   const fresh2 = Date.now() - new Date(existing.createdAt).getTime() < DONATION_REPLAY_MS;
   if (!fresh2 || existing.donorEmail !== email || existing.unitCount !== unitCount || existing.status !== DONATION_STATUS.PENDING) {
-    return fail10("INVALID", "Recarga la p\xE1gina e intenta de nuevo.");
+    return fail11("INVALID", "Recarga la p\xE1gina e intenta de nuevo.");
   }
   const intent = existing.stripePaymentIntentId ? await stripe_default.paymentIntents.retrieve(existing.stripePaymentIntentId) : await createIntent(existing, email);
   if (!existing.stripePaymentIntentId) {
@@ -40038,14 +40508,14 @@ async function replay(context, checkoutKey, email, unitCount) {
 var resolver40 = {
   startDonation: async (_root, { input }, context) => {
     if (!donationsEnabled() && !isPlatformAdmin(context.session)) {
-      return fail10("DONATIONS_CLOSED", "Las donaciones a\xFAn no est\xE1n disponibles.");
+      return fail11("DONATIONS_CLOSED", "Las donaciones a\xFAn no est\xE1n disponibles.");
     }
     const unitCount = Math.floor(Number(input?.unitCount));
     if (!Number.isFinite(unitCount) || unitCount < 1 || unitCount > DONATION_MAX_UNITS) {
-      return fail10("INVALID", `Elige de 1 a ${DONATION_MAX_UNITS} patitas.`);
+      return fail11("INVALID", `Elige de 1 a ${DONATION_MAX_UNITS} patitas.`);
     }
     const rawKey = (input.checkoutKey ?? "").trim();
-    if (rawKey && !CHECKOUT_KEY_PATTERN2.test(rawKey)) return fail10("INVALID", "Recarga la p\xE1gina e intenta de nuevo.");
+    if (rawKey && !CHECKOUT_KEY_PATTERN2.test(rawKey)) return fail11("INVALID", "Recarga la p\xE1gina e intenta de nuevo.");
     const checkoutKey = rawKey || null;
     const hideFromWall = input.hideFromWall === true;
     const isAnonymous = !hideFromWall && input.isAnonymous === true;
@@ -40064,13 +40534,13 @@ var resolver40 = {
         if (!donorName) donorName = cleanLine2([user?.name, user?.lastName].filter(Boolean).join(" "), DONATION_NAME_MAX);
       } else {
         email = (input.donorEmail ?? "").trim().toLowerCase();
-        if (!EMAIL_PATTERN4.test(email) || email.length > 200) return fail10("INVALID", "Escribe un correo v\xE1lido para mandarte el recibo.");
+        if (!EMAIL_PATTERN4.test(email) || email.length > 200) return fail11("INVALID", "Escribe un correo v\xE1lido para mandarte el recibo.");
       }
       if (!isAnonymous && !hideFromWall && donorName.length < 2) {
-        return fail10("INVALID", "Escribe tu nombre o elige \xABAn\xF3nimo\xBB o \xABNo aparecer\xBB.");
+        return fail11("INVALID", "Escribe tu nombre o elige \xABAn\xF3nimo\xBB o \xABNo aparecer\xBB.");
       }
       if (!userId && !await verifyTurnstile(input.turnstileToken, requestIp(context.req))) {
-        return fail10("INVALID", "No pudimos comprobar que eres una persona. Recarga la p\xE1gina e intenta de nuevo.");
+        return fail11("INVALID", "No pudimos comprobar que eres una persona. Recarga la p\xE1gina e intenta de nuevo.");
       }
       if (checkoutKey) {
         const replayed = await replay(context, checkoutKey, email, unitCount);
@@ -40109,7 +40579,7 @@ var resolver40 = {
           where: { id: donation.id },
           data: { status: DONATION_STATUS.FAILED, errorMessage: "No se pudo crear el cobro." }
         });
-        return fail10("PAYMENT_ERROR", "No pudimos preparar el pago. Intenta de nuevo en un momento.");
+        return fail11("PAYMENT_ERROR", "No pudimos preparar el pago. Intenta de nuevo en un momento.");
       }
       return {
         ...EMPTY5,
@@ -40121,11 +40591,11 @@ var resolver40 = {
       };
     } catch (error) {
       console.error("[startDonation]", error);
-      return fail10("INVALID", "No pudimos preparar tu donaci\xF3n. Intenta de nuevo.");
+      return fail11("INVALID", "No pudimos preparar tu donaci\xF3n. Intenta de nuevo.");
     }
   }
 };
-var startDonation_default = { typeDefs: typeDefs43, definition: definition40, resolver: resolver40 };
+var startDonation_default = { typeDefs: typeDefs44, definition: definition40, resolver: resolver40 };
 
 // utils/donations/emails.ts
 var MONEY3 = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -40271,7 +40741,7 @@ async function handleDonationChargeRefunded(context, charge) {
 }
 
 // graphql/customs/mutations/donations/settleDonation.ts
-var typeDefs44 = ``;
+var typeDefs45 = ``;
 var definition41 = `settleDonation(donationId: ID!): Boolean!`;
 var resolver41 = {
   settleDonation: async (_root, { donationId }, context) => {
@@ -40295,12 +40765,12 @@ var resolver41 = {
     }
   }
 };
-var settleDonation_default = { typeDefs: typeDefs44, definition: definition41, resolver: resolver41 };
+var settleDonation_default = { typeDefs: typeDefs45, definition: definition41, resolver: resolver41 };
 
 // graphql/customs/mutations/pet/sendAnimalFollowUps.ts
 var MAX_REMINDERS_PER_RUN = 200;
 var MAX_INACTIVE_PER_RUN = 500;
-var typeDefs45 = `
+var typeDefs46 = `
   type SendAnimalFollowUpsResult {
     success: Boolean!
     message: String!
@@ -40313,7 +40783,7 @@ var definition42 = `
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
 `;
 var empty2 = { reminded: 0, inactivated: 0, failed: 0 };
-function unwrap6(value) {
+function unwrap7(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -40347,7 +40817,7 @@ async function findReminderCandidates(prisma, automation) {
     ORDER BY a."lastActivityAt" ASC
     LIMIT ${MAX_REMINDERS_PER_RUN}::int
   `;
-  return unwrap6(rows2);
+  return unwrap7(rows2);
 }
 async function findInactiveCandidates(prisma, automation) {
   const now = Date.now();
@@ -40378,12 +40848,12 @@ async function findInactiveCandidates(prisma, automation) {
       )
     LIMIT ${MAX_INACTIVE_PER_RUN}::int
   `;
-  return unwrap6(rows2).map((row) => row.id);
+  return unwrap7(rows2).map((row) => row.id);
 }
 async function remind(context, animal) {
   const nextStage = animal.stage + 1;
   const prisma = context.sudo().prisma;
-  const claimed = unwrap6(
+  const claimed = unwrap7(
     await prisma.animal.updateMany({
       where: { id: animal.id, followUpStage: animal.stage, outcome: null },
       data: { followUpStage: nextStage, followUpSentAt: /* @__PURE__ */ new Date() }
@@ -40445,7 +40915,7 @@ var resolver42 = {
         }
       }
       const inactiveIds = await findInactiveCandidates(prisma, automation);
-      const inactivated = inactiveIds.length ? unwrap6(
+      const inactivated = inactiveIds.length ? unwrap7(
         await prisma.animal.updateMany({
           where: { id: { in: inactiveIds }, inactiveAt: null },
           data: { inactiveAt: /* @__PURE__ */ new Date() }
@@ -40464,7 +40934,7 @@ var resolver42 = {
     }
   }
 };
-var sendAnimalFollowUps_default = { typeDefs: typeDefs45, definition: definition42, resolver: resolver42 };
+var sendAnimalFollowUps_default = { typeDefs: typeDefs46, definition: definition42, resolver: resolver42 };
 
 // graphql/customs/mutations/pet/adoptionApplications.ts
 var import_graphql6 = require("graphql");
@@ -40747,7 +41217,7 @@ async function transferPetToOwner(context, pet, newOwnerId, { reportNote } = {})
 }
 
 // graphql/customs/mutations/pet/adoptionApplications.ts
-var typeDefs46 = `
+var typeDefs47 = `
   input AdoptionApplicationInput {
     phone: String!
     "Por qu\xE9 quiere adoptarlo (20 a 1000 caracteres)"
@@ -40888,17 +41358,17 @@ var REVIEW_COPY = {
 };
 var resolver43 = {
   submitAdoptionApplication: async (_root, { animalId, input }, context) => {
-    const fail18 = (message) => ({ success: false, message, application: null });
+    const fail19 = (message) => ({ success: false, message, application: null });
     try {
       const userId = getSessionUserId(context.session);
-      if (!userId) return fail18("Inicia sesi\xF3n para enviar tu solicitud.");
+      if (!userId) return fail19("Inicia sesi\xF3n para enviar tu solicitud.");
       const sudo = context.sudo();
       const animal = await sudo.query.Animal.findOne({ where: { id: animalId }, query: ANIMAL_FIELDS });
-      if (!animal) return fail18("No encontramos ese animal.");
-      if (animal.duplicateOf) return fail18("Este reporte se uni\xF3 a otro: solicita desde el reporte principal.");
+      if (!animal) return fail19("No encontramos ese animal.");
+      if (animal.duplicateOf) return fail19("Este reporte se uni\xF3 a otro: solicita desde el reporte principal.");
       const last = await lastReportLog(context, animal.id);
-      if (last?.status !== "in_adoption") return fail18(`${animalLabel(animal)} ya no est\xE1 en adopci\xF3n.`);
-      if (await canReview(context, animal, userId)) return fail18("Es un animal que t\xFA (o tu equipo) publicaste.");
+      if (last?.status !== "in_adoption") return fail19(`${animalLabel(animal)} ya no est\xE1 en adopci\xF3n.`);
+      if (await canReview(context, animal, userId)) return fail19("Es un animal que t\xFA (o tu equipo) publicaste.");
       const open = await sudo.query.AdoptionApplication.count({
         where: {
           animal: { id: { equals: animal.id } },
@@ -40906,9 +41376,9 @@ var resolver43 = {
           status: { in: ADOPTION_APPLICATION_ACTIVE_STATUSES }
         }
       });
-      if (open > 0) return fail18(`Ya enviaste una solicitud para ${animalLabel(animal)}. Te avisaremos cuando respondan.`);
+      if (open > 0) return fail19(`Ya enviaste una solicitud para ${animalLabel(animal)}. Te avisaremos cuando respondan.`);
       const checked = validateInput(input);
-      if (!checked.ok) return fail18(checked.message);
+      if (!checked.ok) return fail19(checked.message);
       const applicant = await sudo.query.User.findOne({
         where: { id: userId },
         query: "name lastName email"
@@ -40953,23 +41423,23 @@ var resolver43 = {
       };
     } catch (error) {
       console.error("[submitAdoptionApplication]", error);
-      return fail18(errorMessage(error, "No pudimos enviar tu solicitud. Intenta de nuevo."));
+      return fail19(errorMessage(error, "No pudimos enviar tu solicitud. Intenta de nuevo."));
     }
   },
   reviewAdoptionApplication: async (_root, { applicationId, status, note }, context) => {
-    const fail18 = (message) => ({ success: false, message, application: null });
+    const fail19 = (message) => ({ success: false, message, application: null });
     try {
       const userId = getSessionUserId(context.session);
-      if (!userId) return fail18("Inicia sesi\xF3n para continuar.");
-      if (!ADOPTION_APPLICATION_REVIEW_STATUSES.includes(status)) return fail18("Elige qu\xE9 hacer con la solicitud.");
+      if (!userId) return fail19("Inicia sesi\xF3n para continuar.");
+      if (!ADOPTION_APPLICATION_REVIEW_STATUSES.includes(status)) return fail19("Elige qu\xE9 hacer con la solicitud.");
       const application = await loadApplication(context, applicationId);
       const animal = application.animal;
-      if (!await canReview(context, animal, userId)) return fail18("Solo quien atiende a este animal revisa sus solicitudes.");
-      if (!ADOPTION_APPLICATION_ACTIVE_STATUSES.includes(application.status)) return fail18("Esta solicitud ya est\xE1 cerrada.");
-      if (application.status === status) return fail18("La solicitud ya est\xE1 as\xED.");
+      if (!await canReview(context, animal, userId)) return fail19("Solo quien atiende a este animal revisa sus solicitudes.");
+      if (!ADOPTION_APPLICATION_ACTIVE_STATUSES.includes(application.status)) return fail19("Esta solicitud ya est\xE1 cerrada.");
+      if (application.status === status) return fail19("La solicitud ya est\xE1 as\xED.");
       const clean6 = (note ?? "").trim();
       if (clean6.length > ADOPTION_APPLICATION_LIMITS.NOTE_MAX) {
-        return fail18(`El mensaje puede tener hasta ${ADOPTION_APPLICATION_LIMITS.NOTE_MAX} caracteres.`);
+        return fail19(`El mensaje puede tener hasta ${ADOPTION_APPLICATION_LIMITS.NOTE_MAX} caracteres.`);
       }
       const updated = await prismaOf10(context).adoptionApplication.update({
         where: { id: application.id },
@@ -41011,24 +41481,24 @@ var resolver43 = {
       };
     } catch (error) {
       console.error("[reviewAdoptionApplication]", error);
-      return fail18(errorMessage(error, "No pudimos actualizar la solicitud. Intenta de nuevo."));
+      return fail19(errorMessage(error, "No pudimos actualizar la solicitud. Intenta de nuevo."));
     }
   },
   editAdoptionApplication: async (_root, { applicationId, input }, context) => {
-    const fail18 = (message) => ({ success: false, message, application: null });
+    const fail19 = (message) => ({ success: false, message, application: null });
     try {
       const userId = getSessionUserId(context.session);
       const application = await loadApplication(context, applicationId);
-      if (!userId || application.applicant?.id !== userId) return fail18("Solo quien envi\xF3 la solicitud puede editarla.");
+      if (!userId || application.applicant?.id !== userId) return fail19("Solo quien envi\xF3 la solicitud puede editarla.");
       const animal = application.animal;
       const name = animalLabel(animal);
       if (application.status !== ADOPTION_APPLICATION_STATUS.SUBMITTED) {
-        return fail18(
+        return fail19(
           ADOPTION_APPLICATION_ACTIVE_STATUSES.includes(application.status) ? `Quien cuida a ${name} ya la est\xE1 revisando, as\xED que ya no se puede editar. Si algo cambi\xF3, cu\xE9ntaselo cuando te contacte.` : "Esta solicitud ya est\xE1 cerrada."
         );
       }
       const checked = validateInput(input);
-      if (!checked.ok) return fail18(checked.message);
+      if (!checked.ok) return fail19(checked.message);
       const updated = await prismaOf10(context).adoptionApplication.update({
         where: { id: application.id },
         data: { phone: checked.phone, message: input.message.trim(), answers: answersFrom(input) }
@@ -41059,16 +41529,16 @@ var resolver43 = {
       };
     } catch (error) {
       console.error("[editAdoptionApplication]", error);
-      return fail18(errorMessage(error, "No pudimos guardar los cambios. Intenta de nuevo."));
+      return fail19(errorMessage(error, "No pudimos guardar los cambios. Intenta de nuevo."));
     }
   },
   withdrawAdoptionApplication: async (_root, { applicationId }, context) => {
-    const fail18 = (message) => ({ success: false, message, application: null });
+    const fail19 = (message) => ({ success: false, message, application: null });
     try {
       const userId = getSessionUserId(context.session);
       const application = await loadApplication(context, applicationId);
-      if (!userId || application.applicant?.id !== userId) return fail18("Solo quien envi\xF3 la solicitud puede retirarla.");
-      if (!ADOPTION_APPLICATION_ACTIVE_STATUSES.includes(application.status)) return fail18("Esta solicitud ya est\xE1 cerrada.");
+      if (!userId || application.applicant?.id !== userId) return fail19("Solo quien envi\xF3 la solicitud puede retirarla.");
+      if (!ADOPTION_APPLICATION_ACTIVE_STATUSES.includes(application.status)) return fail19("Esta solicitud ya est\xE1 cerrada.");
       const updated = await prismaOf10(context).adoptionApplication.update({
         where: { id: application.id },
         data: { status: ADOPTION_APPLICATION_STATUS.WITHDRAWN, decidedAt: /* @__PURE__ */ new Date() }
@@ -41087,40 +41557,40 @@ var resolver43 = {
       };
     } catch (error) {
       console.error("[withdrawAdoptionApplication]", error);
-      return fail18(errorMessage(error, "No pudimos retirar la solicitud. Intenta de nuevo."));
+      return fail19(errorMessage(error, "No pudimos retirar la solicitud. Intenta de nuevo."));
     }
   },
   completeAdoptionApplication: async (_root, { applicationId }, context) => {
-    const fail18 = (message) => ({ success: false, message, petId: null });
+    const fail19 = (message) => ({ success: false, message, petId: null });
     try {
       const userId = getSessionUserId(context.session);
-      if (!userId) return fail18("Inicia sesi\xF3n para continuar.");
+      if (!userId) return fail19("Inicia sesi\xF3n para continuar.");
       const application = await loadApplication(context, applicationId);
       const animalRow = application.animal;
-      if (application.status !== ADOPTION_APPLICATION_STATUS.APPROVED) return fail18("Primero aprueba la solicitud.");
+      if (application.status !== ADOPTION_APPLICATION_STATUS.APPROVED) return fail19("Primero aprueba la solicitud.");
       if (!await canComplete(context, animalRow, userId)) {
-        return fail18(
+        return fail19(
           animalRow.organization ? "La adopci\xF3n la completan admin y coordinaci\xF3n del espacio." : "La adopci\xF3n la completa quien public\xF3 al animal."
         );
       }
       const adopterId = application.applicant?.id;
-      if (!adopterId) return fail18("La cuenta de quien pidi\xF3 adoptarlo ya no existe.");
+      if (!adopterId) return fail19("La cuenta de quien pidi\xF3 adoptarlo ya no existe.");
       const report = await context.sudo().query.Animal.findOne({
         where: { id: animalRow.id },
         query: REPORT_FOR_PET_QUERY
       });
-      if (!report) return fail18("No encontramos ese animal.");
+      if (!report) return fail19("No encontramos ese animal.");
       const name = animalLabel(report);
       const giverName = report.organization?.name ?? null;
       const reportNote = giverName ? `Adoptado con ${giverName} en KADESH.` : "Adoptado con KADESH.";
       let petId;
       if (report.pet) {
         const pet = await loadTransferablePet(context, report.pet.id);
-        if (!pet) return fail18("No encontramos su cartilla.");
+        if (!pet) return fail19("No encontramos su cartilla.");
         if (pet.organizationId) {
-          if (pet.organizationId !== report.organization?.id) return fail18("Su ficha es de otro espacio de rescate.");
+          if (pet.organizationId !== report.organization?.id) return fail19("Su ficha es de otro espacio de rescate.");
         } else if (!report.user?.id || await findPetOwnerRole(context, pet.id, report.user.id) !== PET_OWNER_ROLE.PRINCIPAL) {
-          return fail18("Este animal tiene la cartilla de otra persona: p\xEDdele que te la pase con un c\xF3digo.");
+          return fail19("Este animal tiene la cartilla de otra persona: p\xEDdele que te la pase con un c\xF3digo.");
         }
         await transferPetToOwner(context, pet, adopterId);
         await cancelPendingTransfers(context, pet.id);
@@ -41156,15 +41626,15 @@ var resolver43 = {
       };
     } catch (error) {
       console.error("[completeAdoptionApplication]", error);
-      return fail18(errorMessage(error, "No pudimos completar la adopci\xF3n. Intenta de nuevo."));
+      return fail19(errorMessage(error, "No pudimos completar la adopci\xF3n. Intenta de nuevo."));
     }
   }
 };
-var adoptionApplications_default = { typeDefs: typeDefs46, definition: definition43, resolver: resolver43 };
+var adoptionApplications_default = { typeDefs: typeDefs47, definition: definition43, resolver: resolver43 };
 
 // graphql/customs/mutations/pet/card/markPetAsLost.ts
 var import_graphql7 = require("graphql");
-var typeDefs47 = `
+var typeDefs48 = `
   input PetLastSeenLocationInput {
     lat: String!
     lng: String!
@@ -41261,12 +41731,12 @@ var resolver44 = {
     }
   }
 };
-var markPetAsLost_default = { typeDefs: typeDefs47, definition: definition44, resolver: resolver44 };
+var markPetAsLost_default = { typeDefs: typeDefs48, definition: definition44, resolver: resolver44 };
 
 // graphql/customs/mutations/pet/card/markPetAsFound.ts
 var import_graphql8 = require("graphql");
 var BACK_HOME_STATUS = "in_family";
-var typeDefs48 = `
+var typeDefs49 = `
   type MarkPetAsFoundResult {
     petId: ID!
     reportId: ID
@@ -41332,12 +41802,12 @@ var resolver45 = {
     }
   }
 };
-var markPetAsFound_default = { typeDefs: typeDefs48, definition: definition45, resolver: resolver45 };
+var markPetAsFound_default = { typeDefs: typeDefs49, definition: definition45, resolver: resolver45 };
 
 // graphql/customs/mutations/pet/card/addPetFamilyMember.ts
 var import_graphql9 = require("graphql");
 var PET_FAMILY_USER_NOT_FOUND = "PET_FAMILY_USER_NOT_FOUND";
-var typeDefs49 = `
+var typeDefs50 = `
   type PetFamilyMemberResult {
     id: ID!
     role: String!
@@ -41388,13 +41858,13 @@ var resolver46 = {
     }
   }
 };
-var addPetFamilyMember_default = { typeDefs: typeDefs49, definition: definition46, resolver: resolver46 };
+var addPetFamilyMember_default = { typeDefs: typeDefs50, definition: definition46, resolver: resolver46 };
 
 // graphql/customs/mutations/pet/card/registerPetFamilyMember.ts
 var import_graphql10 = require("graphql");
 var EMAIL_PATTERN5 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var MIN_PASSWORD_LENGTH = 8;
-var typeDefs50 = `
+var typeDefs51 = `
   input RegisterPetFamilyMemberInput {
     name: String!
     lastName: String
@@ -41497,7 +41967,7 @@ var resolver47 = {
     }
   }
 };
-var registerPetFamilyMember_default = { typeDefs: typeDefs50, definition: definition47, resolver: resolver47 };
+var registerPetFamilyMember_default = { typeDefs: typeDefs51, definition: definition47, resolver: resolver47 };
 
 // utils/pet/petReminders.ts
 function reminderUrl(reminder) {
@@ -41657,7 +42127,7 @@ async function sendReminderNotification(context, reminder) {
 
 // graphql/customs/mutations/pet/card/sendDuePetReminders.ts
 var MAX_PER_RUN = 500;
-var typeDefs51 = `
+var typeDefs52 = `
   type SendDuePetRemindersResult {
     success: Boolean!
     message: String!
@@ -41736,12 +42206,12 @@ var resolver48 = {
     }
   }
 };
-var sendDuePetReminders_default = { typeDefs: typeDefs51, definition: definition48, resolver: resolver48 };
+var sendDuePetReminders_default = { typeDefs: typeDefs52, definition: definition48, resolver: resolver48 };
 
 // graphql/customs/mutations/pet/card/petTransfer.ts
 var import_crypto8 = require("crypto");
 var import_graphql11 = require("graphql");
-var typeDefs52 = `
+var typeDefs53 = `
   type PetTransferCodeResult {
     success: Boolean!
     message: String!
@@ -41851,17 +42321,17 @@ function displayName3(user) {
 }
 var resolver49 = {
   createPetTransferCode: async (_root, { petId, message }, context) => {
-    const fail18 = (text108) => ({ success: false, message: text108, transfer: null });
+    const fail19 = (text108) => ({ success: false, message: text108, transfer: null });
     try {
       const { userId, pet, organization } = await requireGiver(context, petId);
       if (pet.status !== PET_STATUS.ACTIVE) {
-        return fail18(
+        return fail19(
           pet.status === PET_STATUS.LOST ? "Primero cierra su reporte de perdida con \xABYa regres\xF3 a casa\xBB." : "Solo se traspasa una mascota activa."
         );
       }
       const note = (message ?? "").trim();
       if (note.length > PET_TRANSFER_MESSAGE_MAX) {
-        return fail18(`El mensaje puede tener hasta ${PET_TRANSFER_MESSAGE_MAX} caracteres.`);
+        return fail19(`El mensaje puede tener hasta ${PET_TRANSFER_MESSAGE_MAX} caracteres.`);
       }
       await cancelPendingTransfers(context, pet.id);
       const prisma = prismaOf11(context);
@@ -41871,7 +42341,7 @@ var resolver49 = {
         const taken = await prisma.petTransfer.findUnique({ where: { code: candidate }, select: { id: true } });
         if (!taken) code = candidate;
       }
-      if (!code) return fail18("No pudimos generar el c\xF3digo. Intenta de nuevo.");
+      if (!code) return fail19("No pudimos generar el c\xF3digo. Intenta de nuevo.");
       const created = await prisma.petTransfer.create({
         data: {
           petId: pet.id,
@@ -41899,18 +42369,18 @@ var resolver49 = {
       };
     } catch (error) {
       console.error("[createPetTransferCode]", error);
-      return fail18(errorMessage2(error, "No pudimos generar el c\xF3digo. Intenta de nuevo."));
+      return fail19(errorMessage2(error, "No pudimos generar el c\xF3digo. Intenta de nuevo."));
     }
   },
   cancelPetTransferCode: async (_root, { transferId }, context) => {
-    const fail18 = (text108) => ({ success: false, message: text108, transfer: null });
+    const fail19 = (text108) => ({ success: false, message: text108, transfer: null });
     try {
       const prisma = prismaOf11(context);
       const transfer = await prisma.petTransfer.findUnique({ where: { id: transferId } });
-      if (!transfer?.petId) return fail18("No encontramos ese c\xF3digo.");
+      if (!transfer?.petId) return fail19("No encontramos ese c\xF3digo.");
       const userId = getSessionUserId(context.session);
       if (transfer.createdById !== userId) await requireGiver(context, transfer.petId);
-      if (transfer.status !== PET_TRANSFER_STATUS.PENDING) return fail18("Ese c\xF3digo ya no est\xE1 activo.");
+      if (transfer.status !== PET_TRANSFER_STATUS.PENDING) return fail19("Ese c\xF3digo ya no est\xE1 activo.");
       const updated = await prisma.petTransfer.update({
         where: { id: transfer.id },
         data: { status: PET_TRANSFER_STATUS.CANCELLED }
@@ -41930,7 +42400,7 @@ var resolver49 = {
       };
     } catch (error) {
       console.error("[cancelPetTransferCode]", error);
-      return fail18(errorMessage2(error, "No pudimos cancelar el c\xF3digo. Intenta de nuevo."));
+      return fail19(errorMessage2(error, "No pudimos cancelar el c\xF3digo. Intenta de nuevo."));
     }
   },
   previewPetTransferCode: async (_root, { code }, context) => {
@@ -41979,12 +42449,12 @@ var resolver49 = {
     }
   },
   redeemPetTransferCode: async (_root, { code }, context) => {
-    const fail18 = (text108) => ({ success: false, message: text108, petId: null });
+    const fail19 = (text108) => ({ success: false, message: text108, petId: null });
     try {
       const userId = getSessionUserId(context.session);
-      if (!userId) return fail18("Inicia sesi\xF3n para recibir a la mascota.");
+      if (!userId) return fail19("Inicia sesi\xF3n para recibir a la mascota.");
       const found = await loadRedeemable(context, code, userId);
-      if (!found.ok) return fail18(found.message);
+      if (!found.ok) return fail19(found.message);
       const { transfer } = found;
       const prisma = prismaOf11(context);
       const claimed = await prisma.petTransfer.updateMany({
@@ -41992,7 +42462,7 @@ var resolver49 = {
         data: { status: PET_TRANSFER_STATUS.REDEEMED, redeemedById: userId, redeemedAt: /* @__PURE__ */ new Date() }
       });
       if (claimed instanceof Error) throw claimed;
-      if (claimed.count !== 1) return fail18("Ese c\xF3digo ya se us\xF3.");
+      if (claimed.count !== 1) return fail19("Ese c\xF3digo ya se us\xF3.");
       const pet = await loadTransferablePet(context, transfer.petId);
       const organization = transfer.fromOrganizationId ? await context.sudo().query.RescueOrganization.findOne({
         where: { id: transfer.fromOrganizationId },
@@ -42048,11 +42518,11 @@ var resolver49 = {
       return { success: true, message: `${pet.name} ya est\xE1 en tu cartilla.`, petId: pet.id };
     } catch (error) {
       console.error("[redeemPetTransferCode]", error);
-      return fail18(errorMessage2(error, "No pudimos recibir a la mascota. Intenta de nuevo."));
+      return fail19(errorMessage2(error, "No pudimos recibir a la mascota. Intenta de nuevo."));
     }
   }
 };
-var petTransfer_default = { typeDefs: typeDefs52, definition: definition49, resolver: resolver49 };
+var petTransfer_default = { typeDefs: typeDefs53, definition: definition49, resolver: resolver49 };
 
 // graphql/customs/mutations/pet/card/index.ts
 var petCardMutations = {
@@ -42424,7 +42894,7 @@ async function sendZoneAlertsIfDue(context, eventId, now = /* @__PURE__ */ new D
 }
 
 // graphql/customs/mutations/pet/events/submitPetEvent.ts
-var typeDefs53 = ``;
+var typeDefs54 = ``;
 var definition50 = `
   submitPetEvent(input: PetEventInput!): PetEventMutationResult!
 `;
@@ -42486,7 +42956,7 @@ var resolver50 = {
     }
   }
 };
-var submitPetEvent_default = { typeDefs: typeDefs53, definition: definition50, resolver: resolver50 };
+var submitPetEvent_default = { typeDefs: typeDefs54, definition: definition50, resolver: resolver50 };
 
 // utils/seo/indexNow.ts
 var DEFAULT_KEY = "6973631b0c498ed8f41a79e2d4c9211f";
@@ -42541,7 +43011,7 @@ async function submitPetEventToIndexNow(context, eventId) {
 }
 
 // graphql/customs/mutations/pet/events/updateMyPetEvent.ts
-var typeDefs54 = ``;
+var typeDefs55 = ``;
 var definition51 = `
   updateMyPetEvent(id: ID!, input: PetEventInput!): PetEventMutationResult!
 `;
@@ -42654,10 +43124,10 @@ var resolver51 = {
     }
   }
 };
-var updateMyPetEvent_default = { typeDefs: typeDefs54, definition: definition51, resolver: resolver51 };
+var updateMyPetEvent_default = { typeDefs: typeDefs55, definition: definition51, resolver: resolver51 };
 
 // graphql/customs/mutations/pet/events/cancelPetEvent.ts
-var typeDefs55 = ``;
+var typeDefs56 = ``;
 var definition52 = `
   cancelPetEvent(id: ID!, reason: String): PetEventMutationResult!
 `;
@@ -42709,10 +43179,10 @@ var resolver52 = {
     }
   }
 };
-var cancelPetEvent_default = { typeDefs: typeDefs55, definition: definition52, resolver: resolver52 };
+var cancelPetEvent_default = { typeDefs: typeDefs56, definition: definition52, resolver: resolver52 };
 
 // graphql/customs/mutations/pet/events/setPetEventInterest.ts
-var typeDefs56 = `
+var typeDefs57 = `
   type PetEventInterestResult {
     success: Boolean!
     message: String!
@@ -42803,10 +43273,10 @@ var resolver53 = {
     }
   }
 };
-var setPetEventInterest_default = { typeDefs: typeDefs56, definition: definition53, resolver: resolver53 };
+var setPetEventInterest_default = { typeDefs: typeDefs57, definition: definition53, resolver: resolver53 };
 
 // graphql/customs/mutations/pet/events/recordPetEventView.ts
-var typeDefs57 = `
+var typeDefs58 = `
   type PetEventViewResult {
     "Si esta visita sum\xF3. No suman quien lo public\xF3, los admins, los bots ni repetir en 30 min."
     counted: Boolean!
@@ -42857,10 +43327,10 @@ var resolver54 = {
     }
   }
 };
-var recordPetEventView_default = { typeDefs: typeDefs57, definition: definition54, resolver: resolver54 };
+var recordPetEventView_default = { typeDefs: typeDefs58, definition: definition54, resolver: resolver54 };
 
 // graphql/customs/mutations/pet/events/reviewPetEvent.ts
-var typeDefs58 = ``;
+var typeDefs59 = ``;
 var definition55 = `
   reviewPetEvent(id: ID!, approved: Boolean!, note: String): PetEventMutationResult!
 `;
@@ -42962,14 +43432,14 @@ var resolver55 = {
     }
   }
 };
-var reviewPetEvent_default = { typeDefs: typeDefs58, definition: definition55, resolver: resolver55 };
+var reviewPetEvent_default = { typeDefs: typeDefs59, definition: definition55, resolver: resolver55 };
 
 // graphql/customs/mutations/pet/events/sendPetEventNotifications.ts
 var MAX_REMINDERS_PER_RUN2 = 500;
 var MAX_ZONE_EVENTS_PER_RUN = 50;
 var HOUR_MS2 = 60 * 60 * 1e3;
 var DAY_MS8 = 24 * HOUR_MS2;
-var typeDefs59 = `
+var typeDefs60 = `
   type SendPetEventNotificationsResult {
     success: Boolean!
     message: String!
@@ -43100,13 +43570,13 @@ var resolver56 = {
     }
   }
 };
-var sendPetEventNotifications_default = { typeDefs: typeDefs59, definition: definition56, resolver: resolver56 };
+var sendPetEventNotifications_default = { typeDefs: typeDefs60, definition: definition56, resolver: resolver56 };
 
 // graphql/customs/mutations/pet/events/backfillAlertRegions.ts
 var NOMINATIM_GAP_MS = 1100;
 var DEFAULT_LIMIT = 40;
 var MAX_LIMIT = 100;
-var typeDefs60 = `
+var typeDefs61 = `
   type BackfillAlertRegionsResult {
     success: Boolean!
     message: String!
@@ -43168,7 +43638,7 @@ var resolver57 = {
     }
   }
 };
-var backfillAlertRegions_default = { typeDefs: typeDefs60, definition: definition57, resolver: resolver57 };
+var backfillAlertRegions_default = { typeDefs: typeDefs61, definition: definition57, resolver: resolver57 };
 
 // graphql/customs/mutations/pet/events/index.ts
 var petEventMutations = {
@@ -43209,7 +43679,7 @@ var events_default = petEventMutations;
 // graphql/customs/mutations/pet/ads/recordAdEvents.ts
 var import_client2 = require("@prisma/client");
 var import_node_crypto = require("node:crypto");
-var typeDefs61 = `
+var typeDefs62 = `
   enum AdEventType {
     IMPRESSION
     CLICK
@@ -43292,10 +43762,10 @@ var resolver58 = {
     }
   }
 };
-var recordAdEvents_default = { typeDefs: typeDefs61, definition: definition58, resolver: resolver58 };
+var recordAdEvents_default = { typeDefs: typeDefs62, definition: definition58, resolver: resolver58 };
 
 // graphql/customs/mutations/pet/ads/expireAds.ts
-var typeDefs62 = `
+var typeDefs63 = `
   type ExpireAdsResult {
     success: Boolean!
     message: String!
@@ -43330,7 +43800,7 @@ var resolver59 = {
     return { success: true, message: `Terminados: ${result5.count}.`, ended: result5.count };
   }
 };
-var expireAds_default = { typeDefs: typeDefs62, definition: definition59, resolver: resolver59 };
+var expireAds_default = { typeDefs: typeDefs63, definition: definition59, resolver: resolver59 };
 
 // graphql/customs/mutations/pet/ads/index.ts
 var adMutations = {
@@ -43350,7 +43820,7 @@ var adMutations = {
 var ads_default = adMutations;
 
 // graphql/customs/mutations/pet/rescue/activateRescueOrganization.ts
-var typeDefs63 = ``;
+var typeDefs64 = ``;
 var definition60 = `
   activateRescueOrganization(input: RescueOrganizationCreateInput!): RescueOrganizationResult!
 `;
@@ -43436,7 +43906,7 @@ var resolver60 = {
     }
   }
 };
-var activateRescueOrganization_default = { typeDefs: typeDefs63, definition: definition60, resolver: resolver60 };
+var activateRescueOrganization_default = { typeDefs: typeDefs64, definition: definition60, resolver: resolver60 };
 
 // graphql/customs/mutations/pet/rescue/rescueMembers.ts
 var import_graphql12 = require("graphql");
@@ -43496,7 +43966,7 @@ async function countRescueAdmins(context, organizationId) {
 }
 
 // graphql/customs/mutations/pet/rescue/rescueMembers.ts
-var typeDefs64 = ``;
+var typeDefs65 = ``;
 var definition61 = `
   addRescueOrganizationMember(organizationId: ID!, email: String!, role: String!): RescueMemberResult!
   setRescueOrganizationMemberRole(memberId: ID!, role: String!): RescueMemberResult!
@@ -43652,7 +44122,7 @@ var resolver61 = {
     }
   }
 };
-var rescueMembers_default = { typeDefs: typeDefs64, definition: definition61, resolver: resolver61 };
+var rescueMembers_default = { typeDefs: typeDefs65, definition: definition61, resolver: resolver61 };
 
 // graphql/customs/mutations/pet/rescue/rescuePets.ts
 var import_graphql13 = require("graphql");
@@ -43662,7 +44132,7 @@ var STATUS_LABEL2 = {
   rescued: "Rescatado"
 };
 var RESCUE_ADOPTER_NOT_FOUND = "RESCUE_ADOPTER_NOT_FOUND";
-var typeDefs65 = `
+var typeDefs66 = `
   type RescuePetResult {
     success: Boolean!
     message: String!
@@ -43714,33 +44184,33 @@ async function loadRescuePet(context, petId) {
 }
 var resolver62 = {
   convertAnimalToPet: async (_root, { animalId, organizationId }, context) => {
-    const fail18 = (message) => ({ success: false, message, petId: null, organizationId: null });
+    const fail19 = (message) => ({ success: false, message, petId: null, organizationId: null });
     try {
       const userId = getSessionUserId(context.session);
-      if (!userId) return fail18("Inicia sesi\xF3n para continuar.");
+      if (!userId) return fail19("Inicia sesi\xF3n para continuar.");
       const animal = await context.sudo().query.Animal.findOne({
         where: { id: animalId },
         query: REPORT_FOR_PET_QUERY
       });
-      if (!animal) return fail18("No encontramos ese reporte.");
-      if (animal.duplicateOf) return fail18("Este reporte est\xE1 unido a otro: hazlo desde el reporte principal.");
-      if (animal.pet) return fail18("Este animal ya tiene cartilla.");
+      if (!animal) return fail19("No encontramos ese reporte.");
+      if (animal.duplicateOf) return fail19("Este reporte est\xE1 unido a otro: hazlo desde el reporte principal.");
+      if (animal.pet) return fail19("Este animal ya tiene cartilla.");
       const canEdit = isPlatformAdmin(context.session) || await canEditAnimalAs(
         context,
         { userId: animal.user?.id ?? null, organizationId: animal.organization?.id ?? null },
         userId
       );
-      if (!canEdit) return fail18("Solo quien public\xF3 el reporte (o el equipo de su espacio) puede hacer esto.");
+      if (!canEdit) return fail19("Solo quien public\xF3 el reporte (o el equipo de su espacio) puede hacer esto.");
       let organization = null;
       if (organizationId) {
         const { organization: org } = await requireRescueRole(context, organizationId, RESCUE_ANIMAL_EDITOR_ROLES);
-        if (!RESCUE_ORG_ACTIVE_STATUSES.includes(org.status)) return fail18("Este espacio de rescate no est\xE1 activo.");
+        if (!RESCUE_ORG_ACTIVE_STATUSES.includes(org.status)) return fail19("Este espacio de rescate no est\xE1 activo.");
         if (animal.organization && animal.organization.id !== org.id) {
-          return fail18("Este reporte es de otro espacio de rescate.");
+          return fail19("Este reporte es de otro espacio de rescate.");
         }
         organization = org;
       } else if (animal.organization) {
-        return fail18("Este reporte es de un espacio de rescate: crea su ficha desde el panel del espacio.");
+        return fail19("Este reporte es de un espacio de rescate: crea su ficha desde el panel del espacio.");
       }
       const last = await lastReportLog(context, animal.id);
       const petId = organization ? await createPetFromReport(context, animal, {
@@ -43776,11 +44246,11 @@ var resolver62 = {
       return { success: true, message: `${name} ya est\xE1 en tu cartilla.`, petId, organizationId: null };
     } catch (error) {
       console.error("[convertAnimalToPet]", error);
-      return fail18(errorMessage4(error, "No pudimos crear la cartilla. Intenta de nuevo."));
+      return fail19(errorMessage4(error, "No pudimos crear la cartilla. Intenta de nuevo."));
     }
   },
   publishRescuePet: async (_root, args, context) => {
-    const fail18 = (message) => ({
+    const fail19 = (message) => ({
       success: false,
       message,
       reportId: null,
@@ -43790,14 +44260,14 @@ var resolver62 = {
     });
     try {
       if (!PUBLISHABLE_STATUSES.includes(args.status)) {
-        return fail18("Elige si lo publicas en adopci\xF3n o como rescatado.");
+        return fail19("Elige si lo publicas en adopci\xF3n o como rescatado.");
       }
       const status = args.status;
       const pet = await loadRescuePet(context, args.petId);
       const org = pet.organization;
       const { userId } = await requireRescueRole(context, org.id, RESCUE_ANIMAL_EDITOR_ROLES);
-      if (!RESCUE_ORG_ACTIVE_STATUSES.includes(org.status)) return fail18("Este espacio de rescate no est\xE1 activo.");
-      if (pet.status !== PET_STATUS.ACTIVE) return fail18("Solo se publica una ficha activa.");
+      if (!RESCUE_ORG_ACTIVE_STATUSES.includes(org.status)) return fail19("Este espacio de rescate no est\xE1 activo.");
+      if (pet.status !== PET_STATUS.ACTIVE) return fail19("Solo se publica una ficha activa.");
       const notes = args.notes?.trim() ?? "";
       const prisma = prismaOf14(context);
       let reportId;
@@ -43807,11 +44277,11 @@ var resolver62 = {
         reportId = pet.publicReport.id;
         slug = pet.publicReport.slug || pet.publicReport.id;
         const last = await lastReportLog(context, reportId);
-        if (last?.status === status) return fail18(`Ya est\xE1 publicado como \xAB${STATUS_LABEL2[status]}\xBB.`);
+        if (last?.status === status) return fail19(`Ya est\xE1 publicado como \xAB${STATUS_LABEL2[status]}\xBB.`);
         await addReportLog(context, reportId, status, notes, last, args.location);
       } else {
-        if (!args.location?.lat || !args.location?.lng) return fail18("Marca en el mapa d\xF3nde est\xE1 el animal.");
-        if (!pet.animal_type?.id) return fail18("Elige la especie en la ficha antes de publicarla.");
+        if (!args.location?.lat || !args.location?.lng) return fail19("Marca en el mapa d\xF3nde est\xE1 el animal.");
+        if (!pet.animal_type?.id) return fail19("Elige la especie en la ficha antes de publicarla.");
         let phone = org.whatsapp?.trim() || "";
         if (!phone) {
           const user = await context.sudo().query.User.findOne({
@@ -43820,7 +44290,7 @@ var resolver62 = {
           });
           phone = user?.phone?.trim() || "";
         }
-        if (!phone) return fail18("Agrega el WhatsApp del espacio en su perfil p\xFAblico para publicar.");
+        if (!phone) return fail19("Agrega el WhatsApp del espacio en su perfil p\xFAblico para publicar.");
         const report = await createAnimalReport_default.resolver.createAnimalReport(
           null,
           {
@@ -43881,11 +44351,11 @@ var resolver62 = {
       };
     } catch (error) {
       console.error("[publishRescuePet]", error);
-      return fail18(errorMessage4(error, "No pudimos publicar la ficha. Intenta de nuevo."));
+      return fail19(errorMessage4(error, "No pudimos publicar la ficha. Intenta de nuevo."));
     }
   },
   completeRescueAdoption: async (_root, { petId, email }, context) => {
-    const fail18 = (message, code = null) => ({
+    const fail19 = (message, code = null) => ({
       success: false,
       message,
       code,
@@ -43896,22 +44366,22 @@ var resolver62 = {
       const pet = await loadRescuePet(context, petId);
       const org = pet.organization;
       await requireRescueRole(context, org.id, RESCUE_ANIMAL_MANAGER_ROLES);
-      if (pet.status !== PET_STATUS.ACTIVE) return fail18("Solo se adopta una ficha activa.");
+      if (pet.status !== PET_STATUS.ACTIVE) return fail19("Solo se adopta una ficha activa.");
       const clean6 = (email ?? "").trim().toLowerCase();
-      if (!clean6) return fail18("Escribe el correo de quien adopta.");
+      if (!clean6) return fail19("Escribe el correo de quien adopta.");
       const [adopter] = await context.sudo().query.User.findMany({
         where: { email: { equals: clean6, mode: "insensitive" } },
         query: "id name lastName",
         take: 1
       });
       if (!adopter) {
-        return fail18(
+        return fail19(
           "No encontramos una cuenta de KADESH con ese correo. P\xEDdele que se registre (es gratis) y vuelve a intentarlo.",
           RESCUE_ADOPTER_NOT_FOUND
         );
       }
       const transferable = await loadTransferablePet(context, pet.id);
-      if (!transferable) return fail18("No encontramos esta ficha.");
+      if (!transferable) return fail19("No encontramos esta ficha.");
       await transferPetToOwner(context, transferable, adopter.id, {
         reportNote: `Adoptado con ${org.name} en KADESH.`
       });
@@ -43956,11 +44426,11 @@ var resolver62 = {
       };
     } catch (error) {
       console.error("[completeRescueAdoption]", error);
-      return fail18(errorMessage4(error, "No pudimos completar la adopci\xF3n. Intenta de nuevo."));
+      return fail19(errorMessage4(error, "No pudimos completar la adopci\xF3n. Intenta de nuevo."));
     }
   }
 };
-var rescuePets_default = { typeDefs: typeDefs65, definition: definition62, resolver: resolver62 };
+var rescuePets_default = { typeDefs: typeDefs66, definition: definition62, resolver: resolver62 };
 
 // graphql/customs/mutations/pet/rescue/index.ts
 var rescueMutations = {
@@ -43984,7 +44454,7 @@ var rescueMutations = {
 var rescue_default = rescueMutations;
 
 // graphql/customs/mutations/unsubscribeBlog.ts
-var typeDefs66 = `
+var typeDefs67 = `
   type UnsubscribeBlogResult {
     success: Boolean!
     message: String!
@@ -44048,10 +44518,10 @@ var resolver63 = {
     }
   }
 };
-var unsubscribeBlog_default = { typeDefs: typeDefs66, definition: definition63, resolver: resolver63 };
+var unsubscribeBlog_default = { typeDefs: typeDefs67, definition: definition63, resolver: resolver63 };
 
 // graphql/customs/mutations/publishScheduledPosts.ts
-var typeDefs67 = `
+var typeDefs68 = `
   type PublishScheduledPostsResult {
     success: Boolean!
     message: String!
@@ -44114,10 +44584,10 @@ var resolver64 = {
     }
   }
 };
-var publishScheduledPosts_default = { typeDefs: typeDefs67, definition: definition64, resolver: resolver64 };
+var publishScheduledPosts_default = { typeDefs: typeDefs68, definition: definition64, resolver: resolver64 };
 
 // graphql/customs/mutations/upsertDraftSystemRelease.ts
-var typeDefs68 = `
+var typeDefs69 = `
   type UpsertDraftSystemReleaseResult {
     success: Boolean!
     message: String!
@@ -44205,7 +44675,7 @@ var resolver65 = {
     }
   }
 };
-var upsertDraftSystemRelease_default = { typeDefs: typeDefs68, definition: definition65, resolver: resolver65 };
+var upsertDraftSystemRelease_default = { typeDefs: typeDefs69, definition: definition65, resolver: resolver65 };
 
 // utils/whatsapp/friendlyError.ts
 function cleanMessage2(raw) {
@@ -44300,7 +44770,7 @@ function denyCompanyWhatsappUseMessage(session2) {
 }
 
 // graphql/customs/mutations/whatsapp/updateCompanyWhatsappSettings.ts
-var typeDefs69 = `
+var typeDefs70 = `
   input UpdateCompanyWhatsappSettingsInput {
     companyId: ID!
     phoneNumberId: String
@@ -44444,7 +44914,7 @@ var resolver66 = {
     return toResult5(true, "Configuraci\xF3n de WhatsApp guardada", updated);
   }
 };
-var updateCompanyWhatsappSettings_default = { typeDefs: typeDefs69, definition: definition66, resolver: resolver66 };
+var updateCompanyWhatsappSettings_default = { typeDefs: typeDefs70, definition: definition66, resolver: resolver66 };
 
 // utils/whatsapp/templateStatus.ts
 var TEMPLATE_STATUS_MAP = {
@@ -44578,7 +45048,7 @@ async function ensureOutreachTemplate(company, context) {
 }
 
 // graphql/customs/mutations/whatsapp/testCompanyWhatsappConnection.ts
-var typeDefs70 = `
+var typeDefs71 = `
   type TestCompanyWhatsappConnectionResult {
     success: Boolean!
     message: String!
@@ -44640,32 +45110,7 @@ var resolver67 = {
     }
   }
 };
-var testCompanyWhatsappConnection_default = { typeDefs: typeDefs70, definition: definition67, resolver: resolver67 };
-
-// utils/whatsapp/matchPhone.ts
-function phoneTail(raw) {
-  return (raw ?? "").replace(/\D/g, "").slice(-10);
-}
-function phonesMatch(a, b) {
-  const x = phoneTail(a);
-  const y = phoneTail(b);
-  if (x.length < 8 || y.length < 8) return false;
-  return x.length >= y.length ? x.endsWith(y) : y.endsWith(x);
-}
-async function findByPhone(rawPhone, search) {
-  const tail = phoneTail(rawPhone);
-  if (tail.length < 8) return null;
-  const tiers = [
-    [tail.slice(-4), 100],
-    [tail.slice(-2), 1e3]
-  ];
-  for (const [fragment, take] of tiers) {
-    const candidates = await search(fragment, take);
-    const hit = candidates.find((c) => phonesMatch(c.phone, tail));
-    if (hit) return hit;
-  }
-  return null;
-}
+var testCompanyWhatsappConnection_default = { typeDefs: typeDefs71, definition: definition67, resolver: resolver67 };
 
 // graphql/customs/mutations/whatsapp/target.ts
 function normalizeWhatsAppDigits(raw) {
@@ -44778,7 +45223,7 @@ async function resolveWhatsAppTarget({ businessLeadId, teamMemberId, phone }, co
 }
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMessage.ts
-var typeDefs71 = `
+var typeDefs72 = `
   type SendWhatsAppMessageResult {
     success: Boolean!
     message: String!
@@ -44853,7 +45298,7 @@ var resolver68 = {
     }
   }
 };
-var sendWhatsAppMessage_default = { typeDefs: typeDefs71, definition: definition68, resolver: resolver68 };
+var sendWhatsAppMessage_default = { typeDefs: typeDefs72, definition: definition68, resolver: resolver68 };
 
 // utils/whatsapp/parseChatExport.ts
 var IOS_LINE = /^\[(\d{1,2})\/(\d{1,2})\/(\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp]\.?\s?[Mm]\.?)?)\]\s*([^:]+):\s?(.*)$/;
@@ -44942,7 +45387,7 @@ function distinctSenders(messages) {
 
 // graphql/customs/mutations/whatsapp/importWhatsAppChatExport.ts
 var DEDUPE_LOOKBACK = 5e3;
-var typeDefs72 = `
+var typeDefs73 = `
   type ImportWhatsAppChatExportResult {
     success: Boolean!
     message: String!
@@ -45056,10 +45501,10 @@ var resolver69 = {
     );
   }
 };
-var importWhatsAppChatExport_default = { typeDefs: typeDefs72, definition: definition69, resolver: resolver69 };
+var importWhatsAppChatExport_default = { typeDefs: typeDefs73, definition: definition69, resolver: resolver69 };
 
 // graphql/customs/mutations/whatsapp/startWhatsAppConversation.ts
-var typeDefs73 = `
+var typeDefs74 = `
   type StartWhatsAppConversationResult {
     success: Boolean!
     message: String!
@@ -45187,7 +45632,7 @@ var resolver70 = {
     }
   }
 };
-var startWhatsAppConversation_default = { typeDefs: typeDefs73, definition: definition70, resolver: resolver70 };
+var startWhatsAppConversation_default = { typeDefs: typeDefs74, definition: definition70, resolver: resolver70 };
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMediaMessage.ts
 var import_crypto9 = __toESM(require("crypto"));
@@ -45261,7 +45706,7 @@ async function getSignedStorageUrl({
 }
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMediaMessage.ts
-var typeDefs74 = `
+var typeDefs75 = `
   type SendWhatsAppMediaMessageResult {
     success: Boolean!
     message: String!
@@ -45369,10 +45814,10 @@ var resolver71 = {
     }
   }
 };
-var sendWhatsAppMediaMessage_default = { typeDefs: typeDefs74, definition: definition71, resolver: resolver71 };
+var sendWhatsAppMediaMessage_default = { typeDefs: typeDefs75, definition: definition71, resolver: resolver71 };
 
 // graphql/customs/mutations/whatsapp/assignWhatsAppConversation.ts
-var typeDefs75 = `
+var typeDefs76 = `
   type AssignWhatsAppConversationResult {
     success: Boolean!
     message: String!
@@ -45445,10 +45890,10 @@ var resolver72 = {
     return toResult9(true, "Chat sin asignar. Solo lo ven los administradores.");
   }
 };
-var assignWhatsAppConversation_default = { typeDefs: typeDefs75, definition: definition72, resolver: resolver72 };
+var assignWhatsAppConversation_default = { typeDefs: typeDefs76, definition: definition72, resolver: resolver72 };
 
 // graphql/customs/mutations/whatsapp/linkWhatsAppContactToLead.ts
-var typeDefs76 = `
+var typeDefs77 = `
   type LinkWhatsAppContactToLeadResult {
     success: Boolean!
     message: String!
@@ -45502,7 +45947,7 @@ var resolver73 = {
     return toResult10(true, "Conversaci\xF3n enlazada al cliente", count2);
   }
 };
-var linkWhatsAppContactToLead_default = { typeDefs: typeDefs76, definition: definition73, resolver: resolver73 };
+var linkWhatsAppContactToLead_default = { typeDefs: typeDefs77, definition: definition73, resolver: resolver73 };
 
 // utils/whatsapp/webhookConfig.ts
 function getWebhookConfig() {
@@ -45515,7 +45960,7 @@ function getWebhookConfig() {
 // graphql/customs/mutations/whatsapp/discoverWhatsappAccount.ts
 var REQUIRED_SCOPES = ["whatsapp_business_messaging", "whatsapp_business_management"];
 var MIN_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1e3;
-var typeDefs77 = `
+var typeDefs78 = `
   input DiscoverWhatsappAccountInput {
     companyId: ID!
     appId: String!
@@ -45554,7 +45999,7 @@ var typeDefs77 = `
 var definition74 = `
   discoverWhatsappAccount(input: DiscoverWhatsappAccountInput!): DiscoverWhatsappAccountResult!
 `;
-function fail11(message, detail = null) {
+function fail12(message, detail = null) {
   return {
     success: false,
     message,
@@ -45578,53 +46023,53 @@ var resolver74 = {
   discoverWhatsappAccount: async (_root, { input }, context) => {
     const session2 = context.session;
     if (!canManageCompanyWhatsapp(session2, input.companyId)) {
-      return fail11(denyCompanyWhatsappAccessMessage(session2));
+      return fail12(denyCompanyWhatsappAccessMessage(session2));
     }
     const appId = input.appId.trim();
     const appSecret = input.appSecret.trim();
     const accessToken = input.accessToken.trim();
     if (!appId || !appSecret || !accessToken) {
-      return fail11("Faltan datos: pega el App ID, el App Secret y el token.");
+      return fail12("Faltan datos: pega el App ID, el App Secret y el token.");
     }
     const existing = await context.sudo().query.SaasCompany.findOne({
       where: { id: input.companyId },
       query: "id whatsappBusinessAccountId whatsappPhoneNumberId"
     });
-    if (!existing) return fail11("No se encontr\xF3 la empresa");
+    if (!existing) return fail12("No se encontr\xF3 la empresa");
     let wabaIds;
     try {
       const info = await debugWhatsAppToken({ appId, appSecret, accessToken });
       if (!info.isValid) {
-        return fail11(
+        return fail12(
           "El token no es v\xE1lido (expir\xF3 o fue revocado). Genera uno permanente en Configuraci\xF3n de la empresa \u2192 Usuarios del sistema.",
           info.invalidReason
         );
       }
       if (info.appId && info.appId !== appId) {
-        return fail11(
+        return fail12(
           `Ese token es de otra App de Meta (ID ${info.appId}), no de la App con ID ${appId}. Genera el token desde la misma App.`
         );
       }
       if (info.expiresAt !== 0 && info.expiresAt * 1e3 - Date.now() < MIN_TOKEN_LIFETIME_MS) {
-        return fail11(
+        return fail12(
           "Ese token es temporal y va a dejar de funcionar pronto. Genera uno permanente (sin fecha de expiraci\xF3n) con un usuario del sistema."
         );
       }
       const missing = REQUIRED_SCOPES.filter((s) => !info.scopes.includes(s));
       if (missing.length > 0) {
-        return fail11(
+        return fail12(
           `Al token le falta el permiso: ${missing.join(" y ")}. Genera uno nuevo con los dos permisos (whatsapp_business_messaging y whatsapp_business_management).`
         );
       }
       if (info.wabaIds.length === 0) {
-        return fail11(
+        return fail12(
           "El token no da acceso a ninguna cuenta de WhatsApp Business. Al generarlo, asigna la cuenta de WhatsApp Business al usuario del sistema."
         );
       }
       wabaIds = info.wabaIds;
     } catch (err) {
       const f = friendlyWhatsappError(err);
-      return fail11(f.message, f.detail);
+      return fail12(f.message, f.detail);
     }
     const options = [];
     let firstListError = null;
@@ -45639,9 +46084,9 @@ var resolver74 = {
     if (options.length === 0) {
       if (firstListError) {
         const f = friendlyWhatsappError(firstListError);
-        return fail11(f.message, f.detail);
+        return fail12(f.message, f.detail);
       }
-      return fail11(
+      return fail12(
         "Encontramos tu cuenta de WhatsApp Business pero no tiene ning\xFAn n\xFAmero. Agrega uno en WhatsApp \u2192 Configuraci\xF3n de la API y vuelve a intentar."
       );
     }
@@ -45649,12 +46094,12 @@ var resolver74 = {
     let chosen;
     if (wantedId) {
       chosen = options.find((o) => o.id === wantedId);
-      if (!chosen) return fail11("Ese n\xFAmero no est\xE1 entre los que da acceso el token.");
+      if (!chosen) return fail12("Ese n\xFAmero no est\xE1 entre los que da acceso el token.");
     } else if (options.length === 1) {
       chosen = options[0];
     } else {
       return {
-        ...fail11("Este token da acceso a varios n\xFAmeros. Elige cu\xE1l conectar."),
+        ...fail12("Este token da acceso a varios n\xFAmeros. Elige cu\xE1l conectar."),
         success: true,
         needsSelection: true,
         phoneOptions: options
@@ -45672,7 +46117,7 @@ var resolver74 = {
       take: 1
     });
     if (clash.length > 0) {
-      return fail11("Ese n\xFAmero o esa cuenta de WhatsApp Business ya est\xE1 conectado a otra empresa.");
+      return fail12("Ese n\xFAmero o esa cuenta de WhatsApp Business ya est\xE1 conectado a otra empresa.");
     }
     const changedAccount = existing.whatsappBusinessAccountId !== chosen.wabaId || existing.whatsappPhoneNumberId !== chosen.id;
     try {
@@ -45697,7 +46142,7 @@ var resolver74 = {
       });
     } catch (err) {
       const f = friendlyWhatsappError(err);
-      return fail11(f.message, f.detail);
+      return fail12(f.message, f.detail);
     }
     let webhookConfigured = false;
     let webhookError = null;
@@ -45742,7 +46187,7 @@ var resolver74 = {
     };
   }
 };
-var discoverWhatsappAccount_default = { typeDefs: typeDefs77, definition: definition74, resolver: resolver74 };
+var discoverWhatsappAccount_default = { typeDefs: typeDefs78, definition: definition74, resolver: resolver74 };
 
 // utils/googleCalendar/state.ts
 var import_jsonwebtoken = __toESM(require("jsonwebtoken"));
@@ -45809,7 +46254,7 @@ function denyGoogleCalendarAccessMessage(session2) {
 }
 
 // graphql/customs/mutations/googleCalendar/getGoogleCalendarAuthUrl.ts
-var typeDefs78 = `
+var typeDefs79 = `
   type GoogleCalendarAuthUrlResult {
     success: Boolean!
     message: String
@@ -45823,24 +46268,24 @@ var typeDefs78 = `
 var definition75 = `
   getGoogleCalendarAuthUrl(scopeType: String!, companyId: ID): GoogleCalendarAuthUrlResult!
 `;
-var fail12 = (message) => ({ success: false, message, url: null });
+var fail13 = (message) => ({ success: false, message, url: null });
 var resolver75 = {
   getGoogleCalendarAuthUrl: async (_root, { scopeType, companyId }, context) => {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
-    if (!userId) return fail12(denyGoogleCalendarAccessMessage(session2));
+    if (!userId) return fail13(denyGoogleCalendarAccessMessage(session2));
     if (scopeType !== "personal" /* PERSONAL */ && scopeType !== "company" /* COMPANY */) {
-      return fail12("Tipo de cuenta inv\xE1lido (personal o company)");
+      return fail13("Tipo de cuenta inv\xE1lido (personal o company)");
     }
     const targetCompanyId = isPlatformAdmin(session2) && companyId || getSessionCompanyId(session2);
-    if (!targetCompanyId) return fail12("Tu usuario no tiene una empresa asignada");
+    if (!targetCompanyId) return fail13("Tu usuario no tiene una empresa asignada");
     if (!canConnectGoogleCalendar(session2, scopeType, targetCompanyId)) {
-      return fail12(
+      return fail13(
         scopeType === "company" /* COMPANY */ ? "Solo el administrador de la empresa puede conectar la cuenta compartida" : denyGoogleCalendarAccessMessage(session2)
       );
     }
     if (!await companyHasCalendarFeature(context, targetCompanyId)) {
-      return fail12(CALENDAR_FEATURE_DENIED_MESSAGE);
+      return fail13(CALENDAR_FEATURE_DENIED_MESSAGE);
     }
     try {
       const state = signGoogleCalendarState({
@@ -45850,11 +46295,11 @@ var resolver75 = {
       });
       return { success: true, message: null, url: buildGoogleAuthUrl(state) };
     } catch (err) {
-      return fail12(friendlyGoogleCalendarError(err));
+      return fail13(friendlyGoogleCalendarError(err));
     }
   }
 };
-var getGoogleCalendarAuthUrl_default = { typeDefs: typeDefs78, definition: definition75, resolver: resolver75 };
+var getGoogleCalendarAuthUrl_default = { typeDefs: typeDefs79, definition: definition75, resolver: resolver75 };
 
 // utils/googleCalendar/calendars.ts
 async function syncCalendarList(context, accountId, calendars) {
@@ -45909,7 +46354,7 @@ async function deleteSelections(context, selectionIds) {
 }
 
 // graphql/customs/mutations/googleCalendar/connectGoogleCalendarAccount.ts
-var typeDefs79 = `
+var typeDefs80 = `
   type ConnectGoogleCalendarResult {
     success: Boolean!
     message: String!
@@ -45925,7 +46370,7 @@ var typeDefs79 = `
 var definition76 = `
   connectGoogleCalendarAccount(code: String!, state: String!): ConnectGoogleCalendarResult!
 `;
-var fail13 = (message) => ({
+var fail14 = (message) => ({
   success: false,
   message,
   accountId: null,
@@ -45936,23 +46381,23 @@ var resolver76 = {
   connectGoogleCalendarAccount: async (_root, { code, state }, context) => {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
-    if (!userId) return fail13(denyGoogleCalendarAccessMessage(session2));
+    if (!userId) return fail14(denyGoogleCalendarAccessMessage(session2));
     const payload = verifyGoogleCalendarState(state);
     if (!payload || payload.uid !== userId) {
-      return fail13("La solicitud de conexi\xF3n no es v\xE1lida o expir\xF3. Int\xE9ntalo de nuevo.");
+      return fail14("La solicitud de conexi\xF3n no es v\xE1lida o expir\xF3. Int\xE9ntalo de nuevo.");
     }
     const { cid: companyId, st: scopeType } = payload;
     if (!canConnectGoogleCalendar(session2, scopeType, companyId)) {
-      return fail13(denyGoogleCalendarAccessMessage(session2));
+      return fail14(denyGoogleCalendarAccessMessage(session2));
     }
     if (!await companyHasCalendarFeature(context, companyId)) {
-      return fail13(CALENDAR_FEATURE_DENIED_MESSAGE);
+      return fail14(CALENDAR_FEATURE_DENIED_MESSAGE);
     }
     try {
       const tokens = await exchangeCodeForTokens(code);
       const calendars = await listCalendarList(tokens.accessToken);
       const email = calendars.find((c) => c.primary)?.id;
-      if (!email) return fail13("No se pudo identificar la cuenta de Google conectada");
+      if (!email) return fail14("No se pudo identificar la cuenta de Google conectada");
       const sudo = context.sudo();
       const ownerWhere = scopeType === "personal" /* PERSONAL */ ? { user: { id: { equals: userId } } } : { company: { id: { equals: companyId } } };
       const [existing] = await sudo.query.GoogleCalendarAccount.findMany({
@@ -45966,7 +46411,7 @@ var resolver76 = {
       });
       const refreshToken = tokens.refreshToken ?? (existing?.refreshTokenEncrypted ? decrypt(existing.refreshTokenEncrypted) : null);
       if (!refreshToken) {
-        return fail13(
+        return fail14(
           "Google no entreg\xF3 acceso permanente. Revoca el acceso de Kadesh en tu cuenta de Google y vuelve a conectar."
         );
       }
@@ -46017,14 +46462,14 @@ var resolver76 = {
       };
     } catch (err) {
       console.error("connectGoogleCalendarAccount:", err);
-      return fail13(friendlyGoogleCalendarError(err));
+      return fail14(friendlyGoogleCalendarError(err));
     }
   }
 };
-var connectGoogleCalendarAccount_default = { typeDefs: typeDefs79, definition: definition76, resolver: resolver76 };
+var connectGoogleCalendarAccount_default = { typeDefs: typeDefs80, definition: definition76, resolver: resolver76 };
 
 // graphql/customs/mutations/googleCalendar/disconnectGoogleCalendarAccount.ts
-var typeDefs80 = `
+var typeDefs81 = `
   type GoogleCalendarActionResult {
     success: Boolean!
     message: String!
@@ -46073,10 +46518,10 @@ var resolver77 = {
     }
   }
 };
-var disconnectGoogleCalendarAccount_default = { typeDefs: typeDefs80, definition: definition77, resolver: resolver77 };
+var disconnectGoogleCalendarAccount_default = { typeDefs: typeDefs81, definition: definition77, resolver: resolver77 };
 
 // graphql/customs/mutations/googleCalendar/refreshGoogleCalendarList.ts
-var typeDefs81 = `
+var typeDefs82 = `
   type RefreshGoogleCalendarListResult {
     success: Boolean!
     message: String!
@@ -46136,10 +46581,10 @@ var resolver78 = {
     }
   }
 };
-var refreshGoogleCalendarList_default = { typeDefs: typeDefs81, definition: definition78, resolver: resolver78 };
+var refreshGoogleCalendarList_default = { typeDefs: typeDefs82, definition: definition78, resolver: resolver78 };
 
 // graphql/customs/mutations/googleCalendar/toggleGoogleCalendarSelection.ts
-var typeDefs82 = `
+var typeDefs83 = `
   type ToggleGoogleCalendarSelectionResult {
     success: Boolean!
     message: String!
@@ -46188,10 +46633,10 @@ var resolver79 = {
     };
   }
 };
-var toggleGoogleCalendarSelection_default = { typeDefs: typeDefs82, definition: definition79, resolver: resolver79 };
+var toggleGoogleCalendarSelection_default = { typeDefs: typeDefs83, definition: definition79, resolver: resolver79 };
 
 // graphql/customs/mutations/googleCalendar/setGoogleCalendarPushSettings.ts
-var typeDefs83 = `
+var typeDefs84 = `
   input GoogleCalendarPushSettingsInput {
     pushActivities: Boolean
     pushProposals: Boolean
@@ -46217,7 +46662,7 @@ var definition80 = `
   setGoogleCalendarPushSettings(selectionId: ID!, settings: GoogleCalendarPushSettingsInput!): SetGoogleCalendarPushSettingsResult!
 `;
 var FLAGS = ["pushActivities", "pushProposals", "pushFollowUps", "pushTasks"];
-var fail14 = (message) => ({
+var fail15 = (message) => ({
   success: false,
   message,
   selectionId: null,
@@ -46232,13 +46677,13 @@ var resolver80 = {
       where: { id: selectionId },
       query: `id account { ${ACCOUNT_SCOPE_QUERY} }`
     });
-    if (!selection?.account) return fail14("Calendario no encontrado");
+    if (!selection?.account) return fail15("Calendario no encontrado");
     if (!canManageGoogleCalendarAccount(context.session, selection.account)) {
-      return fail14(denyGoogleCalendarAccessMessage(context.session));
+      return fail15(denyGoogleCalendarAccessMessage(context.session));
     }
     const companyId = accountCompanyId(selection.account);
     if (companyId && !await companyHasCalendarFeature(context, companyId)) {
-      return fail14(CALENDAR_FEATURE_DENIED_MESSAGE);
+      return fail15(CALENDAR_FEATURE_DENIED_MESSAGE);
     }
     const data = {};
     for (const flag of FLAGS) {
@@ -46261,10 +46706,10 @@ var resolver80 = {
     };
   }
 };
-var setGoogleCalendarPushSettings_default = { typeDefs: typeDefs83, definition: definition80, resolver: resolver80 };
+var setGoogleCalendarPushSettings_default = { typeDefs: typeDefs84, definition: definition80, resolver: resolver80 };
 
 // graphql/customs/mutations/activity/trackEvents.ts
-var typeDefs84 = `
+var typeDefs85 = `
   input TrackEventInput {
     """ui.section_viewed, ui.feature_locked_viewed, ui.upgrade_clicked, ui.tour_completed, ui.tour_skipped, lead.exported, auth.logout, auth.heartbeat, app.client_error (tambi\xE9n sin sesi\xF3n), admin.viewed_company, admin.viewed_person, admin.viewed_ai_prompt"""
     type: String!
@@ -46567,10 +47012,10 @@ var resolver81 = {
     return { accepted, rejected: list123.length - accepted };
   }
 };
-var trackEvents_default = { typeDefs: typeDefs84, definition: definition81, resolver: resolver81 };
+var trackEvents_default = { typeDefs: typeDefs85, definition: definition81, resolver: resolver81 };
 
 // graphql/customs/mutations/admin/companyOps.ts
-var typeDefs85 = `
+var typeDefs86 = `
   type AdminOpsActionResult {
     success: Boolean!
     message: String!
@@ -46725,7 +47170,7 @@ var resolver82 = {
     return result(true, to ? `Ahora la cuenta es de ${to}.` : "La cuenta qued\xF3 sin due\xF1o.");
   }
 };
-var companyOps_default = { typeDefs: typeDefs85, definition: definition82, resolver: resolver82 };
+var companyOps_default = { typeDefs: typeDefs86, definition: definition82, resolver: resolver82 };
 
 // graphql/customs/queries/admin/shared.ts
 var adminSharedTypeDefs = `
@@ -46966,7 +47411,7 @@ function latestDate(...dates) {
 }
 
 // graphql/customs/mutations/admin/accountControl.ts
-var typeDefs86 = `
+var typeDefs87 = `
   type AdminControlResult {
     success: Boolean!
     message: String!
@@ -47582,10 +48027,10 @@ var resolver83 = {
     return result2(true, "Cuenta anonimizada: se borraron sus datos personales y ya no puede entrar.");
   }
 };
-var accountControl_default = { typeDefs: typeDefs86, definition: definition83, resolver: resolver83 };
+var accountControl_default = { typeDefs: typeDefs87, definition: definition83, resolver: resolver83 };
 
 // graphql/customs/mutations/admin/animals.ts
-var typeDefs87 = `
+var typeDefs88 = `
   type Mutation {
     adminPublishAnimalToFacebook(animalId: ID!, force: Boolean): AdminOpsActionResult!
     adminPurgeAnimalViews(animalId: ID!, onlyAnonymous: Boolean): AdminOpsActionResult!
@@ -47642,12 +48087,12 @@ var resolver84 = {
     };
   }
 };
-var animals_default = { typeDefs: typeDefs87, definition: definition84, resolver: resolver84 };
+var animals_default = { typeDefs: typeDefs88, definition: definition84, resolver: resolver84 };
 
 // graphql/customs/mutations/admin/paws.ts
 var REASON_MIN = 5;
 var REASON_MAX = 300;
-var typeDefs88 = ``;
+var typeDefs89 = ``;
 var definition85 = `
   adminAdjustPaws(userId: ID!, amount: Int!, reason: String!): AdminOpsActionResult!
 `;
@@ -47685,10 +48130,10 @@ var resolver85 = {
     }
   }
 };
-var paws_default2 = { typeDefs: typeDefs88, definition: definition85, resolver: resolver85 };
+var paws_default2 = { typeDefs: typeDefs89, definition: definition85, resolver: resolver85 };
 
 // graphql/customs/mutations/admin/storeOrders.ts
-var typeDefs89 = `
+var typeDefs90 = `
   type AdminStoreActionResult {
     success: Boolean!
     message: String!
@@ -47868,10 +48313,10 @@ var resolver86 = {
     return updated.count === 1 ? { success: true, message: "Nota guardada." } : { success: false, message: "No encontramos el pedido." };
   }
 };
-var storeOrders_default = { typeDefs: typeDefs89, definition: definition86, resolver: resolver86 };
+var storeOrders_default = { typeDefs: typeDefs90, definition: definition86, resolver: resolver86 };
 
 // graphql/customs/mutations/admin/zoneAlerts.ts
-var typeDefs90 = `
+var typeDefs91 = `
   type Mutation {
     adminUpdateZoneAlerts(
       userId: ID!
@@ -47966,11 +48411,11 @@ var resolver87 = {
     return result3(true, changes.length ? `Listo: ${changes.join(", ")}.` : "Guardado.");
   }
 };
-var adminZoneAlerts = { typeDefs: typeDefs90, definition: definition87, resolver: resolver87 };
+var adminZoneAlerts = { typeDefs: typeDefs91, definition: definition87, resolver: resolver87 };
 var zoneAlerts_default = adminZoneAlerts;
 
 // graphql/customs/mutations/admin/errorIssues.ts
-var typeDefs91 = `
+var typeDefs92 = `
   type Mutation {
     """status: open | resolved | ignored"""
     adminSetErrorIssueStatus(fingerprint: ID!, status: String!, note: String): AdminOpsActionResult!
@@ -48032,10 +48477,10 @@ var resolver88 = {
     return result4(true, "Listo.");
   }
 };
-var errorIssues_default = { typeDefs: typeDefs91, definition: definition88, resolver: resolver88 };
+var errorIssues_default = { typeDefs: typeDefs92, definition: definition88, resolver: resolver88 };
 
 // graphql/customs/mutations/admin/security.ts
-var typeDefs92 = `
+var typeDefs93 = `
   type AdminBlockIpResult {
     success: Boolean!
     message: String!
@@ -48142,10 +48587,10 @@ var resolver89 = {
     return { success: true, message: "IP desbloqueada." };
   }
 };
-var security_default = { typeDefs: typeDefs92, definition: definition89, resolver: resolver89 };
+var security_default = { typeDefs: typeDefs93, definition: definition89, resolver: resolver89 };
 
 // graphql/customs/mutations/rollupDailyUsage.ts
-var typeDefs93 = `
+var typeDefs94 = `
   type RollupDailyUsageDay {
     day: String!
     companies: Int!
@@ -48199,10 +48644,10 @@ var resolver90 = {
     }
   }
 };
-var rollupDailyUsage_default = { typeDefs: typeDefs93, definition: definition90, resolver: resolver90 };
+var rollupDailyUsage_default = { typeDefs: typeDefs94, definition: definition90, resolver: resolver90 };
 
 // graphql/customs/mutations/notifications/markAllNotificationsRead.ts
-var typeDefs94 = `
+var typeDefs95 = `
   type Mutation {
     markAllNotificationsRead(product: String): Int!
   }
@@ -48232,10 +48677,10 @@ var resolver91 = {
     return result5?.count ?? 0;
   }
 };
-var markAllNotificationsRead_default = { typeDefs: typeDefs94, definition: definition91, resolver: resolver91 };
+var markAllNotificationsRead_default = { typeDefs: typeDefs95, definition: definition91, resolver: resolver91 };
 
 // graphql/customs/mutations/notifications/pushTokens.ts
-var typeDefs95 = `
+var typeDefs96 = `
   type Mutation {
     registerPushToken(token: String!, platform: String!, deviceId: String): Boolean!
     unregisterPushToken(token: String!): Boolean!
@@ -48250,7 +48695,7 @@ var PLATFORMS = new Set(Object.values(PUSH_PLATFORM));
 function prismaOf16(context) {
   return context.sudo().prisma;
 }
-function unwrap7(value) {
+function unwrap8(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -48268,7 +48713,7 @@ var resolver92 = {
     if (!PLATFORMS.has(platform)) throw new Error("Plataforma no v\xE1lida.");
     const cleanDevice = deviceId?.trim().slice(0, 200) || null;
     const prisma = prismaOf16(context);
-    const existing = unwrap7(
+    const existing = unwrap8(
       await prisma.tokenNotification.findMany({ where: { token: cleanToken }, select: { id: true } })
     );
     const data = {
@@ -48280,15 +48725,15 @@ var resolver92 = {
     };
     const [keep, ...duplicates] = existing;
     if (keep) {
-      unwrap7(await prisma.tokenNotification.update({ where: { id: keep.id }, data }));
+      unwrap8(await prisma.tokenNotification.update({ where: { id: keep.id }, data }));
       if (duplicates.length) {
-        unwrap7(await prisma.tokenNotification.deleteMany({ where: { id: { in: duplicates.map((row) => row.id) } } }));
+        unwrap8(await prisma.tokenNotification.deleteMany({ where: { id: { in: duplicates.map((row) => row.id) } } }));
       }
     } else {
-      unwrap7(await prisma.tokenNotification.create({ data }));
+      unwrap8(await prisma.tokenNotification.create({ data }));
     }
     if (cleanDevice) {
-      unwrap7(
+      unwrap8(
         await prisma.tokenNotification.deleteMany({
           where: { userId, deviceId: cleanDevice, token: { not: cleanToken } }
         })
@@ -48300,13 +48745,13 @@ var resolver92 = {
   unregisterPushToken: async (_root, { token }, context) => {
     const userId = getSessionUserId(context.session);
     if (!userId) return false;
-    const result5 = unwrap7(
+    const result5 = unwrap8(
       await prismaOf16(context).tokenNotification.deleteMany({ where: { token: token.trim(), userId } })
     );
     return result5.count > 0;
   }
 };
-var pushTokens_default = { typeDefs: typeDefs95, definition: definition92, resolver: resolver92 };
+var pushTokens_default = { typeDefs: typeDefs96, definition: definition92, resolver: resolver92 };
 
 // graphql/customs/mutations/index.ts
 var customMutation = {
@@ -48621,7 +49066,7 @@ async function queryNearbyAnimals(prisma, filters, page) {
 // graphql/customs/queries/nearbyAnimals.ts
 var MAX_LIST_LIMIT = 500;
 var MAX_PINS = 1e3;
-var typeDefs96 = `
+var typeDefs97 = `
   type AnimalMultimediaImage {
     id: ID!
     url: String
@@ -48894,10 +49339,10 @@ var resolver93 = {
     };
   }
 };
-var nearbyAnimals_default = { typeDefs: typeDefs96, definition: definition93, resolver: resolver93 };
+var nearbyAnimals_default = { typeDefs: typeDefs97, definition: definition93, resolver: resolver93 };
 
 // graphql/customs/queries/findAnimalReportDuplicates.ts
-var typeDefs97 = `
+var typeDefs98 = `
   type AnimalReportDuplicate {
     id: ID!
     """Nombre real; vac\xEDo si no se sabe."""
@@ -48973,7 +49418,7 @@ var resolver94 = {
     }));
   }
 };
-var findAnimalReportDuplicates = { typeDefs: typeDefs97, definition: definition94, resolver: resolver94 };
+var findAnimalReportDuplicates = { typeDefs: typeDefs98, definition: definition94, resolver: resolver94 };
 var findAnimalReportDuplicates_default = findAnimalReportDuplicates;
 
 // utils/helpers/nearby_petplaces.ts
@@ -49255,8 +49700,8 @@ async function ensureAreaSearchedOnGoogle(context, { lat, lng, type, radiusKm })
   if (!isPetPlacesGoogleSyncEnabled()) return false;
   const key = areaKey(type, lat, lng);
   const radius = Math.min(radiusKm, GOOGLE_MAX_RADIUS_KM);
-  const inFlight2 = inFlightAreaSearches.get(key);
-  if (inFlight2) return inFlight2;
+  const inFlight3 = inFlightAreaSearches.get(key);
+  if (inFlight3) return inFlight3;
   const run4 = (async () => {
     const area = await context.sudo().query.PetPlaceSearchArea.findOne({
       where: { key },
@@ -49355,7 +49800,7 @@ async function getPetPlacesHelper(context, whereClause) {
 }
 
 // graphql/customs/queries/nearbyPetPlaces.ts
-var typeDefs98 = `
+var typeDefs99 = `
   type PetPlaceType {
     id: ID!
     label: String
@@ -49472,8 +49917,8 @@ var resolver95 = {
       };
     }
     const searchType = type || "veterinary";
-    const query = { lat, lng, radiusKm: radius, type: searchType };
-    let places = await findPetPlacesNear(context, query);
+    const query2 = { lat, lng, radiusKm: radius, type: searchType };
+    let places = await findPetPlacesNear(context, query2);
     if (places.length < MIN_DB_RESULTS) {
       try {
         const searched = await ensureAreaSearchedOnGoogle(context, {
@@ -49482,7 +49927,7 @@ var resolver95 = {
           type: searchType,
           radiusKm: radius
         });
-        if (searched) places = await findPetPlacesNear(context, query);
+        if (searched) places = await findPetPlacesNear(context, query2);
       } catch (err) {
         console.error("Error alimentando BD desde Google (Caso C):", err);
       }
@@ -49498,10 +49943,10 @@ var resolver95 = {
     };
   }
 };
-var nearbyPetPlaces_default = { typeDefs: typeDefs98, definition: definition95, resolver: resolver95 };
+var nearbyPetPlaces_default = { typeDefs: typeDefs99, definition: definition95, resolver: resolver95 };
 
 // graphql/customs/queries/saas/stripePaymentMethods.ts
-var typeDefs99 = `
+var typeDefs100 = `
   type StripeCard {
     brand: String
     country: String
@@ -49574,10 +50019,10 @@ var resolver96 = {
     }
   }
 };
-var stripePaymentMethods_default = { typeDefs: typeDefs99, definition: definition96, resolver: resolver96 };
+var stripePaymentMethods_default = { typeDefs: typeDefs100, definition: definition96, resolver: resolver96 };
 
 // graphql/customs/queries/saas/stripePlanCheck.ts
-var typeDefs100 = `
+var typeDefs101 = `
   input StripePlanCheckInput {
     planId: ID!
     """Price ID a revisar. Si no se manda, se usa el guardado en el plan."""
@@ -49624,7 +50069,7 @@ var INTERVAL_BY_FREQUENCY = {
   [PLAN_FREQUENCY.ANNUAL]: "year",
   [PLAN_FREQUENCY.ONCE]: null
 };
-function fail15(message) {
+function fail16(message) {
   return { success: false, message, allMatch: false, fields: [] };
 }
 function toMinorUnits(amount) {
@@ -49638,16 +50083,16 @@ function formatAmount(minorUnits, currency) {
 var resolver97 = {
   stripePlanCheck: async (_root, { input }, context) => {
     if (!isPlatformAdmin(context.session)) {
-      return fail15("Solo operaciones puede verificar planes con Stripe.");
+      return fail16("Solo operaciones puede verificar planes con Stripe.");
     }
     const plan = await context.sudo().query.SaasPlan.findOne({
       where: { id: input.planId },
       query: "id name cost currency frequency stripePriceId stripeProductId active"
     });
-    if (!plan) return fail15("No encontramos ese plan.");
+    if (!plan) return fail16("No encontramos ese plan.");
     const priceId = (input.stripePriceId ?? plan.stripePriceId ?? "").trim();
     if (!priceId) {
-      return fail15(
+      return fail16(
         "Este plan no tiene un precio de Stripe ligado. Pega el ID del precio para poder verificarlo."
       );
     }
@@ -49660,7 +50105,7 @@ var resolver97 = {
       price = await stripe_default.prices.retrieve(priceId, { expand: ["product"] });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      return fail15(`Stripe no reconoci\xF3 ese precio: ${message}`);
+      return fail16(`Stripe no reconoci\xF3 ese precio: ${message}`);
     }
     const product = price.product && typeof price.product === "object" ? price.product : null;
     const stripeProductId = product?.id ?? (typeof price.product === "string" ? price.product : null);
@@ -49736,7 +50181,7 @@ var resolver97 = {
     };
   }
 };
-var stripePlanCheck_default = { typeDefs: typeDefs100, definition: definition97, resolver: resolver97 };
+var stripePlanCheck_default = { typeDefs: typeDefs101, definition: definition97, resolver: resolver97 };
 
 // utils/saas/stripeSubscription.ts
 var STRIPE_SECRET = process.env.STRIPE_SECRET_KEY;
@@ -49874,7 +50319,7 @@ function daysUntil(dateStr) {
   const days = Math.ceil(diffMs / (24 * 60 * 60 * 1e3));
   return days < 0 ? 0 : days;
 }
-var typeDefs101 = `
+var typeDefs102 = `
   type SubscriptionData {
     id: ID
     activatedAt: String
@@ -50023,11 +50468,11 @@ var resolver98 = {
     };
   }
 };
-var subscriptionStatus_default = { typeDefs: typeDefs101, definition: definition98, resolver: resolver98 };
+var subscriptionStatus_default = { typeDefs: typeDefs102, definition: definition98, resolver: resolver98 };
 
 // graphql/customs/queries/whatsapp/previewWhatsAppChatExport.ts
 var MAX_SENDERS_FOR_1TO1 = 5;
-var typeDefs102 = `
+var typeDefs103 = `
   type PreviewWhatsAppChatExportResult {
     success: Boolean!
     message: String!
@@ -50075,10 +50520,10 @@ var resolver99 = {
     }
   }
 };
-var previewWhatsAppChatExport_default = { typeDefs: typeDefs102, definition: definition99, resolver: resolver99 };
+var previewWhatsAppChatExport_default = { typeDefs: typeDefs103, definition: definition99, resolver: resolver99 };
 
 // graphql/customs/queries/whatsapp/companyWhatsappWebhookInfo.ts
-var typeDefs103 = `
+var typeDefs104 = `
   type CompanyWhatsappWebhookInfoResult {
     success: Boolean!
     message: String!
@@ -50115,11 +50560,11 @@ var resolver100 = {
     };
   }
 };
-var companyWhatsappWebhookInfo_default = { typeDefs: typeDefs103, definition: definition100, resolver: resolver100 };
+var companyWhatsappWebhookInfo_default = { typeDefs: typeDefs104, definition: definition100, resolver: resolver100 };
 
 // graphql/customs/queries/whatsapp/whatsappConversations.ts
 var MAX_MESSAGES_SCANNED = 500;
-var typeDefs104 = `
+var typeDefs105 = `
   type WhatsAppConversationSummary {
     """Id del lead (conversaci\xF3n con un cliente) \u2014 vac\xEDo en las conversaciones internas."""
     leadId: ID
@@ -50136,6 +50581,10 @@ var typeDefs104 = `
     lastMessageBody: String!
     lastMessageAt: String!
     lastMessageDirection: String!
+    """Kadesh Pet vet invited to claim its listing (vet invitation conversations)."""
+    petPlaceId: ID
+    """The vet answered \xABNo me interesa\xBB (tag \xABNo le interesa\xBB). Admins only."""
+    petPlaceDeclined: Boolean
   }
 
   type WhatsAppConversationsResult {
@@ -50169,11 +50618,12 @@ var resolver101 = {
       where: { company: { id: { equals: companyId } } },
       orderBy: [{ createdAt: "desc" }],
       take: MAX_MESSAGES_SCANNED,
-      query: "id body direction createdAt fromPhone toPhone senderLabel businessLead { id businessName phone salesPerson { id name lastName } } teamMember { id name lastName phone }"
+      query: "id body direction createdAt fromPhone toPhone senderLabel businessLead { id businessName phone salesPerson { id name lastName } } teamMember { id name lastName phone } petPlace { id name whatsappInvitationDeclinedAt }"
     });
     const seenKeys = /* @__PURE__ */ new Set();
     const conversations = [];
     const phoneNames = /* @__PURE__ */ new Map();
+    const petPlaceByKey = /* @__PURE__ */ new Map();
     for (const msg of messages) {
       if (!msg.createdAt) continue;
       const leadId = msg.businessLead?.id ?? null;
@@ -50184,6 +50634,7 @@ var resolver101 = {
       if (phoneKey && msg.senderLabel && !phoneNames.has(phoneKey)) {
         phoneNames.set(phoneKey, msg.senderLabel);
       }
+      if (msg.petPlace && !petPlaceByKey.has(key)) petPlaceByKey.set(key, msg.petPlace);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
       const assigned = msg.businessLead?.salesPerson?.[0] ?? null;
@@ -50200,22 +50651,27 @@ var resolver101 = {
         assignedToName: assigned ? fullName3(assigned) || null : null,
         lastMessageBody: msg.body || "",
         lastMessageAt: msg.createdAt,
-        lastMessageDirection: msg.direction || "unknown"
+        lastMessageDirection: msg.direction || "unknown",
+        conversationKey: key
       });
     }
     for (const c of conversations) {
+      const place = petPlaceByKey.get(c.conversationKey) ?? null;
+      delete c.conversationKey;
+      c.petPlaceId = place?.id ?? null;
+      c.petPlaceDeclined = place ? Boolean(place.whatsappInvitationDeclinedAt) : null;
       if (c.kind === "phone") {
-        c.name = phoneNames.get(c.phoneKey) || c.phone || "N\xFAmero sin nombre";
+        c.name = (place?.name ? `${place.name.trim()} \xB7 Kadesh Pet` : null) || phoneNames.get(c.phoneKey) || c.phone || "N\xFAmero sin nombre";
       }
     }
     return { success: true, message: "OK", conversations };
   }
 };
-var whatsappConversations_default = { typeDefs: typeDefs104, definition: definition101, resolver: resolver101 };
+var whatsappConversations_default = { typeDefs: typeDefs105, definition: definition101, resolver: resolver101 };
 
 // graphql/customs/queries/whatsapp/businessLeadWhatsappStatus.ts
 var REPLY_WINDOW_MS = 24 * 60 * 60 * 1e3;
-var typeDefs105 = `
+var typeDefs106 = `
   type BusinessLeadWhatsappStatusResult {
     success: Boolean!
     message: String!
@@ -50271,10 +50727,10 @@ var resolver102 = {
     };
   }
 };
-var businessLeadWhatsappStatus_default = { typeDefs: typeDefs105, definition: definition102, resolver: resolver102 };
+var businessLeadWhatsappStatus_default = { typeDefs: typeDefs106, definition: definition102, resolver: resolver102 };
 
 // graphql/customs/queries/whatsapp/companyWhatsappTeam.ts
-var typeDefs106 = `
+var typeDefs107 = `
   type WhatsAppTeamMember {
     id: ID!
     name: String!
@@ -50321,10 +50777,10 @@ var resolver103 = {
     return { success: true, message: "OK", members };
   }
 };
-var companyWhatsappTeam_default = { typeDefs: typeDefs106, definition: definition103, resolver: resolver103 };
+var companyWhatsappTeam_default = { typeDefs: typeDefs107, definition: definition103, resolver: resolver103 };
 
 // graphql/customs/queries/whatsapp/companyWhatsappTemplates.ts
-var typeDefs107 = `
+var typeDefs108 = `
   type WhatsappTemplateOption {
     name: String!
     language: String!
@@ -50353,7 +50809,7 @@ var typeDefs107 = `
 var definition104 = `
   companyWhatsappTemplates(companyId: ID, businessLeadId: ID, teamMemberId: ID, phone: String): CompanyWhatsappTemplatesResult!
 `;
-function fail16(message) {
+function fail17(message) {
   return { success: false, message, templates: [], recipientName: null, companyName: null };
 }
 var resolver104 = {
@@ -50371,23 +50827,23 @@ var resolver104 = {
         context
       );
       if (!target && !resolvedCompanyId) {
-        return fail16(error ?? "No se pudo resolver la conversaci\xF3n");
+        return fail17(error ?? "No se pudo resolver la conversaci\xF3n");
       }
       if (target) {
         resolvedCompanyId = resolvedCompanyId ?? target.companyId;
         recipientName = target.displayName;
       }
     }
-    if (!resolvedCompanyId) return fail16("Falta indicar la empresa o la conversaci\xF3n");
+    if (!resolvedCompanyId) return fail17("Falta indicar la empresa o la conversaci\xF3n");
     if (!canUseCompanyWhatsapp(context.session, resolvedCompanyId)) {
-      return fail16("No tienes acceso al WhatsApp de esta empresa");
+      return fail17("No tienes acceso al WhatsApp de esta empresa");
     }
     const company = await context.sudo().query.SaasCompany.findOne({
       where: { id: resolvedCompanyId },
       query: "id name whatsappBusinessAccountId whatsappAccessTokenEncrypted"
     });
     if (!company?.whatsappBusinessAccountId || !company?.whatsappAccessTokenEncrypted) {
-      return fail16("WhatsApp no est\xE1 conectado para esta empresa");
+      return fail17("WhatsApp no est\xE1 conectado para esta empresa");
     }
     try {
       const templates = await listWhatsAppTemplates({
@@ -50407,17 +50863,17 @@ var resolver104 = {
         `[whatsapp] No se pudieron listar las plantillas de la empresa ${resolvedCompanyId}:`,
         err
       );
-      return fail16(
+      return fail17(
         err instanceof Error ? err.message.replace(/^\[whatsapp\] Graph API error[^:]*:\s*/, "") : "No se pudieron leer las plantillas de Meta"
       );
     }
   }
 };
-var companyWhatsappTemplates_default = { typeDefs: typeDefs107, definition: definition104, resolver: resolver104 };
+var companyWhatsappTemplates_default = { typeDefs: typeDefs108, definition: definition104, resolver: resolver104 };
 
 // graphql/customs/queries/googleCalendar/syncGoogleCalendarNow.ts
 var MAX_SELECTIONS = 25;
-var typeDefs108 = `
+var typeDefs109 = `
   type GoogleCalendarPulledEvent {
     id: String!
     selectionId: ID!
@@ -50454,16 +50910,16 @@ var resolver105 = {
     timeMin,
     timeMax
   }, context) => {
-    const fail18 = (message) => ({ success: false, message, events: [] });
-    if (!context.session?.data?.id) return fail18(denyGoogleCalendarAccessMessage(context.session));
+    const fail19 = (message) => ({ success: false, message, events: [] });
+    if (!context.session?.data?.id) return fail19(denyGoogleCalendarAccessMessage(context.session));
     if (selectionIds.length === 0) return { success: true, message: null, events: [] };
     if (selectionIds.length > MAX_SELECTIONS) {
-      return fail18(`M\xE1ximo ${MAX_SELECTIONS} calendarios por consulta`);
+      return fail19(`M\xE1ximo ${MAX_SELECTIONS} calendarios por consulta`);
     }
     const min = new Date(timeMin);
     const max = new Date(timeMax);
     if (Number.isNaN(min.getTime()) || Number.isNaN(max.getTime()) || max <= min) {
-      return fail18("Rango de fechas inv\xE1lido");
+      return fail19("Rango de fechas inv\xE1lido");
     }
     const selections = await context.sudo().query.GoogleCalendarSelection.findMany({
       where: { id: { in: selectionIds } },
@@ -50480,7 +50936,7 @@ var resolver105 = {
         if (!featureByCompany.has(companyId)) {
           featureByCompany.set(companyId, await companyHasCalendarFeature(context, companyId));
         }
-        if (!featureByCompany.get(companyId)) return fail18(CALENDAR_FEATURE_DENIED_MESSAGE);
+        if (!featureByCompany.get(companyId)) return fail19(CALENDAR_FEATURE_DENIED_MESSAGE);
       }
       try {
         events.push(
@@ -50500,7 +50956,7 @@ var resolver105 = {
     };
   }
 };
-var syncGoogleCalendarNow_default = { typeDefs: typeDefs108, definition: definition105, resolver: resolver105 };
+var syncGoogleCalendarNow_default = { typeDefs: typeDefs109, definition: definition105, resolver: resolver105 };
 
 // utils/analytics/health.ts
 var HEALTH_WINDOW_DAYS = 28;
@@ -50800,7 +51256,7 @@ var LIVE_STATUSES = [
   SUBSCRIPTION_STATUS.UNPAID
 ];
 var SORTS = ["risk", "best", "drop", "name"];
-var typeDefs109 = `
+var typeDefs110 = `
   input AdminHealthInput {
     search: String
     """live (por defecto: activas, en prueba y con pago pendiente) | all | active | trialing | past_due | unpaid | cancelled | none"""
@@ -51002,12 +51458,12 @@ var resolver106 = {
     };
   }
 };
-var adminHealth_default = { typeDefs: typeDefs109, definition: definition106, resolver: resolver106 };
+var adminHealth_default = { typeDefs: typeDefs110, definition: definition106, resolver: resolver106 };
 
 // graphql/customs/queries/admin/adminCompanies.ts
 var STATUS_NONE = "none";
 var SORTS2 = ["recent", "name", "activity", "health"];
-var typeDefs110 = `
+var typeDefs111 = `
   input AdminCompaniesInput {
     """Nombre de la empresa, correo de contacto o nombre/correo de cualquier integrante."""
     search: String
@@ -51208,14 +51664,14 @@ var resolver107 = {
     return { items, total, statusCounts };
   }
 };
-var adminCompanies_default = { typeDefs: typeDefs110, definition: definition107, resolver: resolver107 };
+var adminCompanies_default = { typeDefs: typeDefs111, definition: definition107, resolver: resolver107 };
 
 // graphql/customs/queries/admin/adminOpsSummary.ts
 var ATTENTION_LIMIT = 25;
 var TRIAL_SOON_DAYS = 3;
 var INACTIVE_DAYS = 14;
 var APP_ERRORS_THRESHOLD = 3;
-var typeDefs111 = `
+var typeDefs112 = `
   type AdminMoney {
     currency: String!
     amount: Float!
@@ -51576,14 +52032,14 @@ var resolver108 = {
     };
   }
 };
-var adminOpsSummary_default = { typeDefs: typeDefs111, definition: definition108, resolver: resolver108 };
+var adminOpsSummary_default = { typeDefs: typeDefs112, definition: definition108, resolver: resolver108 };
 
 // graphql/customs/queries/admin/adminCompanyInsights.ts
 var FOLLOW_UP_PENDING = "Pendiente";
 var WHATSAPP_OUTBOUND = "outbound";
 var WHATSAPP_INBOUND = "inbound";
 var WHATSAPP_FAILED = "failed";
-var typeDefs112 = `
+var typeDefs113 = `
   type AdminTeamMemberStats {
     userId: ID!
     """Accesos correctos en la ventana (login, alta)."""
@@ -52159,10 +52615,10 @@ var resolver109 = {
     };
   }
 };
-var adminCompanyInsights_default = { typeDefs: typeDefs112, definition: definition109, resolver: resolver109 };
+var adminCompanyInsights_default = { typeDefs: typeDefs113, definition: definition109, resolver: resolver109 };
 
 // graphql/customs/queries/admin/adminCompanyTrends.ts
-var typeDefs113 = `
+var typeDefs114 = `
   type AdminUsageWeek {
     """Primer d\xEDa de la semana (YYYY-MM-DD); las semanas terminan ayer."""
     weekStart: String!
@@ -52315,7 +52771,7 @@ var resolver110 = {
     }, EMPTY6);
   }
 };
-var adminCompanyTrends_default = { typeDefs: typeDefs113, definition: definition110, resolver: resolver110 };
+var adminCompanyTrends_default = { typeDefs: typeDefs114, definition: definition110, resolver: resolver110 };
 
 // graphql/customs/queries/admin/adminActivityFeed.ts
 var FEED_TYPES = [
@@ -52335,7 +52791,7 @@ var FEED_TYPES = [
   "security"
 ];
 var DEFAULT_FEED_TYPES = FEED_TYPES.filter((type) => type !== "product");
-var typeDefs114 = `
+var typeDefs115 = `
   input AdminActivityFeedInput {
     companyId: ID
     userId: ID
@@ -53295,10 +53751,10 @@ var resolver111 = {
     };
   }
 };
-var adminActivityFeed_default = { typeDefs: typeDefs114, definition: definition111, resolver: resolver111 };
+var adminActivityFeed_default = { typeDefs: typeDefs115, definition: definition111, resolver: resolver111 };
 
 // graphql/customs/queries/admin/adminErrorIssues.ts
-var typeDefs115 = `
+var typeDefs116 = `
   input AdminErrorIssuesInput {
     """pet-web | business-web | pet-mobile"""
     app: String
@@ -53520,10 +53976,10 @@ var resolver112 = {
     return countOpenErrorIssues(adminPrisma(context), daysAgo2(1));
   }
 };
-var adminErrorIssues_default = { typeDefs: typeDefs115, definition: definition112, resolver: resolver112 };
+var adminErrorIssues_default = { typeDefs: typeDefs116, definition: definition112, resolver: resolver112 };
 
 // graphql/customs/queries/admin/adminPersonDevices.ts
-var typeDefs116 = `
+var typeDefs117 = `
   type AdminPersonDevice {
     ip: String
     userAgent: String
@@ -53683,10 +54139,10 @@ function toDeviceOutput(device) {
     sources: [...device.sources]
   };
 }
-var adminPersonDevices_default = { typeDefs: typeDefs116, definition: definition113, resolver: resolver113 };
+var adminPersonDevices_default = { typeDefs: typeDefs117, definition: definition113, resolver: resolver113 };
 
 // graphql/customs/queries/admin/adminSecurity.ts
-var typeDefs117 = `
+var typeDefs118 = `
   type AdminRateLimitHit {
     ip: String
     rule: String!
@@ -53834,7 +54290,7 @@ var resolver114 = {
     }));
   }
 };
-var adminSecurity_default = { typeDefs: typeDefs117, definition: definition114, resolver: resolver114 };
+var adminSecurity_default = { typeDefs: typeDefs118, definition: definition114, resolver: resolver114 };
 
 // graphql/customs/queries/admin/milestones.ts
 function earliest(map, companyId, at) {
@@ -53940,7 +54396,7 @@ async function loadCompanyMilestones(prisma, companyIds) {
 }
 
 // graphql/customs/queries/admin/adminActivationFunnel.ts
-var typeDefs118 = `
+var typeDefs119 = `
   input AdminActivationInput {
     """Empresas registradas en los \xFAltimos N d\xEDas (30\u2013365, por defecto 90)."""
     days: Int
@@ -54069,10 +54525,10 @@ var resolver115 = {
     };
   }
 };
-var adminActivationFunnel_default = { typeDefs: typeDefs118, definition: definition115, resolver: resolver115 };
+var adminActivationFunnel_default = { typeDefs: typeDefs119, definition: definition115, resolver: resolver115 };
 
 // graphql/customs/queries/admin/adminCohorts.ts
-var typeDefs119 = `
+var typeDefs120 = `
   input AdminCohortsInput {
     """Meses de registro a mostrar, contando el actual (3\u201312, por defecto 6)."""
     months: Int
@@ -54177,7 +54633,7 @@ var resolver116 = {
     return { rows: rows2 };
   }
 };
-var adminCohorts_default = { typeDefs: typeDefs119, definition: definition116, resolver: resolver116 };
+var adminCohorts_default = { typeDefs: typeDefs120, definition: definition116, resolver: resolver116 };
 
 // graphql/customs/queries/admin/adminEngagement.ts
 var MAU_DAYS = 30;
@@ -54190,7 +54646,7 @@ var MODULES = [
   { key: "whatsapp", field: "whatsappSent" },
   { key: "ai", field: "aiCalls" }
 ];
-var typeDefs120 = `
+var typeDefs121 = `
   input AdminEngagementInput {
     """D\xEDas de la serie diaria (14\u201390, por defecto 30)."""
     days: Int
@@ -54379,12 +54835,12 @@ var resolver117 = {
     };
   }
 };
-var adminEngagement_default = { typeDefs: typeDefs120, definition: definition117, resolver: resolver117 };
+var adminEngagement_default = { typeDefs: typeDefs121, definition: definition117, resolver: resolver117 };
 
 // graphql/customs/queries/admin/adminDemandGaps.ts
 var ZONE_STEP = 0.1;
 var LIST_LIMIT = 25;
-var typeDefs121 = `
+var typeDefs122 = `
   input AdminDemandGapsInput {
     """\xDAltimos N d\xEDas (7\u2013365, por defecto 90)."""
     days: Int
@@ -54540,12 +54996,12 @@ var resolver118 = {
     };
   }
 };
-var adminDemandGaps_default = { typeDefs: typeDefs121, definition: definition118, resolver: resolver118 };
+var adminDemandGaps_default = { typeDefs: typeDefs122, definition: definition118, resolver: resolver118 };
 
 // graphql/customs/queries/admin/adminAcquisition.ts
 var LIST_LIMIT2 = 10;
 var REFERRAL = "Referido";
-var typeDefs122 = `
+var typeDefs123 = `
   input AdminAcquisitionInput {
     """Empresas registradas en los \xFAltimos N d\xEDas (7\u2013365, por defecto 90)."""
     days: Int
@@ -54637,7 +55093,7 @@ var resolver119 = {
     };
   }
 };
-var adminAcquisition_default = { typeDefs: typeDefs122, definition: definition119, resolver: resolver119 };
+var adminAcquisition_default = { typeDefs: typeDefs123, definition: definition119, resolver: resolver119 };
 
 // utils/analytics/salesVelocity.ts
 var DAY_MS10 = 24 * 60 * 60 * 1e3;
@@ -54965,7 +55421,7 @@ async function computeSalesVelocity(prisma, options) {
 
 // graphql/customs/queries/admin/adminSalesVelocity.ts
 var COMPANY_LIMIT = 25;
-var typeDefs123 = `
+var typeDefs124 = `
   input AdminSalesVelocityInput {
     """\xDAltimos N d\xEDas (30\u2013365, por defecto 90)."""
     days: Int
@@ -55064,10 +55520,10 @@ var resolver120 = {
     return { ...totals, dataSince: toIso(dataSince), companies };
   }
 };
-var adminSalesVelocity_default = { typeDefs: typeDefs123, definition: definition120, resolver: resolver120 };
+var adminSalesVelocity_default = { typeDefs: typeDefs124, definition: definition120, resolver: resolver120 };
 
 // graphql/customs/queries/admin/adminAnimals.ts
-var typeDefs124 = `
+var typeDefs125 = `
   type AdminAnimalRow {
     id: ID!
     name: String!
@@ -55359,10 +55815,10 @@ var resolver121 = {
     };
   }
 };
-var adminAnimals_default = { typeDefs: typeDefs124, definition: definition121, resolver: resolver121 };
+var adminAnimals_default = { typeDefs: typeDefs125, definition: definition121, resolver: resolver121 };
 
 // graphql/customs/queries/admin/adminAnimalChannelPost.ts
-var typeDefs125 = `
+var typeDefs126 = `
   type AdminAnimalChannelPost {
     text: String!
     shortUrl: String!
@@ -55389,10 +55845,10 @@ var resolver122 = {
     };
   }
 };
-var adminAnimalChannelPost_default = { typeDefs: typeDefs125, definition: definition122, resolver: resolver122 };
+var adminAnimalChannelPost_default = { typeDefs: typeDefs126, definition: definition122, resolver: resolver122 };
 
 // graphql/customs/queries/admin/adminPet.ts
-var typeDefs126 = `
+var typeDefs127 = `
   type AdminPetTopAnimal {
     id: ID!
     name: String!
@@ -56004,10 +56460,10 @@ var resolver123 = {
     return { metric, granularity, breakdown, from, to: lastBucket, total, points };
   }
 };
-var adminPet_default = { typeDefs: typeDefs126, definition: definition123, resolver: resolver123 };
+var adminPet_default = { typeDefs: typeDefs127, definition: definition123, resolver: resolver123 };
 
 // graphql/customs/queries/admin/adminNotifications.ts
-var typeDefs127 = `
+var typeDefs128 = `
   type AdminNotificationRow {
     id: ID!
     createdAt: String
@@ -56364,13 +56820,13 @@ var resolver124 = {
     };
   }
 };
-var adminNotifications = { typeDefs: typeDefs127, definition: definition124, resolver: resolver124 };
+var adminNotifications = { typeDefs: typeDefs128, definition: definition124, resolver: resolver124 };
 var adminNotifications_default = adminNotifications;
 
 // graphql/customs/queries/analytics/companyAnalytics.ts
 var import_graphql14 = require("graphql");
 var STALLED_LIMIT = 50;
-var typeDefs128 = `
+var typeDefs129 = `
   input CompanyAnalyticsInput {
     """\xDAltimos N d\xEDas (30\u2013365, por defecto 90)."""
     days: Int
@@ -56449,7 +56905,7 @@ var typeDefs128 = `
 var definition125 = `
   companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
 `;
-var fail17 = (message, code) => new import_graphql14.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
+var fail18 = (message, code) => new import_graphql14.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
 var clampDays = (value) => typeof value === "number" && Number.isFinite(value) ? Math.min(365, Math.max(30, Math.floor(value))) : 90;
 var fullName4 = (user) => [user?.name, user?.lastName].filter(Boolean).join(" ").trim() || "Sin nombre";
 var resolver125 = {
@@ -56457,13 +56913,13 @@ var resolver125 = {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
     const companyId = getSessionCompanyId(session2);
-    if (!userId) throw fail17("Inicia sesi\xF3n para ver la anal\xEDtica.", "UNAUTHENTICATED");
-    if (!companyId) throw fail17("Tu cuenta no tiene empresa.", "NO_COMPANY");
+    if (!userId) throw fail18("Inicia sesi\xF3n para ver la anal\xEDtica.", "UNAUTHENTICATED");
+    if (!companyId) throw fail18("Tu cuenta no tiene empresa.", "NO_COMPANY");
     if (!hasPermission(session2, PERMISSION_KEYS.ANALITICA_VER, () => true)) {
-      throw fail17("No tienes permiso para ver la anal\xEDtica. P\xEDdeselo al administrador de tu empresa.", "FORBIDDEN");
+      throw fail18("No tienes permiso para ver la anal\xEDtica. P\xEDdeselo al administrador de tu empresa.", "FORBIDDEN");
     }
     if (!isPlatformAdmin(session2) && !await companyHasPlanFeature(context, companyId, PLAN_FEATURE.ANALYTICS)) {
-      throw fail17("Tu plan no incluye Anal\xEDtica. Mejora tu plan para verla.", "FEATURE_LOCKED");
+      throw fail18("Tu plan no incluye Anal\xEDtica. Mejora tu plan para verla.", "FEATURE_LOCKED");
     }
     const seesTeam = hasPermission(
       session2,
@@ -56535,12 +56991,12 @@ var resolver125 = {
     };
   }
 };
-var companyAnalytics_default = { typeDefs: typeDefs128, definition: definition125, resolver: resolver125 };
+var companyAnalytics_default = { typeDefs: typeDefs129, definition: definition125, resolver: resolver125 };
 
 // graphql/customs/queries/landingStats.ts
 var CACHE_MS = 6 * 60 * 60 * 1e3;
 var cache4 = null;
-var typeDefs129 = `
+var typeDefs130 = `
   type LandingStats {
     leadsTotal: Int!
     leadsWithPhone: Int!
@@ -56551,7 +57007,7 @@ var typeDefs129 = `
   }
 `;
 var definition126 = `landingStats: LandingStats!`;
-function unwrap8(value) {
+function unwrap9(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -56567,12 +57023,12 @@ async function computeLandingStats(context) {
     analyticsExcludedCompanyIds(prisma)
   ]);
   return {
-    leadsTotal: unwrap8(leadsTotal),
-    leadsWithPhone: unwrap8(leadsWithPhone),
-    categories: unwrap8(categoryGroups).length,
-    cities: unwrap8(cityGroups).length,
+    leadsTotal: unwrap9(leadsTotal),
+    leadsWithPhone: unwrap9(leadsWithPhone),
+    categories: unwrap9(categoryGroups).length,
+    cities: unwrap9(cityGroups).length,
     // Sin cuentas de prueba ni empresas del equipo de Kadesh (misma regla que la Analítica).
-    companies: Math.max(0, unwrap8(companiesTotal) - excluded.size),
+    companies: Math.max(0, unwrap9(companiesTotal) - excluded.size),
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
@@ -56584,13 +57040,13 @@ var resolver126 = {
     return value;
   }
 };
-var landingStats_default = { typeDefs: typeDefs129, definition: definition126, resolver: resolver126 };
+var landingStats_default = { typeDefs: typeDefs130, definition: definition126, resolver: resolver126 };
 
 // graphql/customs/queries/petLandingStats.ts
 var CACHE_MS2 = 60 * 60 * 1e3;
 var HOME_STATUSES2 = ["in_family", "adopted"];
 var cache5 = null;
-var typeDefs130 = `
+var typeDefs131 = `
   type PetLandingStats {
     animals: Int!
     animalsLost: Int!
@@ -56607,7 +57063,7 @@ var typeDefs130 = `
   }
 `;
 var definition127 = `petLandingStats: PetLandingStats!`;
-function unwrap9(value) {
+function unwrap10(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -56648,28 +57104,28 @@ async function computePetLandingStats(context) {
       GROUP BY outcome, "helpedByKadesh"
     `
   ]);
-  const outcomes = unwrap9(outcomeRows);
+  const outcomes = unwrap10(outcomeRows);
   const countOutcome = (outcome) => outcomes.filter((row) => row.outcome === outcome).reduce((total, row) => total + row.n, 0);
   const helpedByKadesh = outcomes.filter((row) => row.helped === "yes" && HOME_OUTCOMES.includes(row.outcome)).reduce((total, row) => total + row.n, 0);
   const byStatus = new Map(
-    unwrap9(statusRows).map((row) => [
+    unwrap10(statusRows).map((row) => [
       row.status ?? "",
       row.n
     ])
   );
   const count2 = (statuses) => statuses.reduce((total, status) => total + (byStatus.get(status) ?? 0), 0);
   return {
-    animals: unwrap9(animals),
+    animals: unwrap10(animals),
     animalsLost: count2(["lost"]),
     animalsHome: count2(HOME_STATUSES2),
     animalsInAdoption: count2(["in_adoption"]),
     reunions: countOutcome(ANIMAL_OUTCOME.REUNITED),
     adoptions: countOutcome(ANIMAL_OUTCOME.ADOPTED),
     helpedByKadesh,
-    veterinaries: unwrap9(veterinaries),
-    veterinariesVerified: unwrap9(veterinariesVerified),
-    rescueOrganizations: unwrap9(rescueOrganizations),
-    cities: unwrap9(cityRows)[0]?.n ?? 0,
+    veterinaries: unwrap10(veterinaries),
+    veterinariesVerified: unwrap10(veterinariesVerified),
+    rescueOrganizations: unwrap10(rescueOrganizations),
+    cities: unwrap10(cityRows)[0]?.n ?? 0,
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
@@ -56681,14 +57137,14 @@ var resolver127 = {
     return value;
   }
 };
-var petLandingStats_default = { typeDefs: typeDefs130, definition: definition127, resolver: resolver127 };
+var petLandingStats_default = { typeDefs: typeDefs131, definition: definition127, resolver: resolver127 };
 
 // graphql/customs/queries/petReunionStories.ts
 var CACHE_MS3 = 10 * 60 * 1e3;
 var DEFAULT_TAKE = 6;
 var MAX_TAKE = 12;
 var STORY_MAX = 280;
-var typeDefs131 = `
+var typeDefs132 = `
   type PetReunionStory {
     id: ID!
     slug: String
@@ -56763,13 +57219,13 @@ var resolver128 = {
     }
   }
 };
-var petReunionStories_default = { typeDefs: typeDefs131, definition: definition128, resolver: resolver128 };
+var petReunionStories_default = { typeDefs: typeDefs132, definition: definition128, resolver: resolver128 };
 
 // graphql/customs/queries/petEvents.ts
 var MAX_TAKE2 = 48;
 var DAY_MS11 = 24 * 60 * 60 * 1e3;
 var MAX_DATE = /* @__PURE__ */ new Date("9999-12-31T00:00:00.000Z");
-var typeDefs132 = `
+var typeDefs133 = `
   input PetEventsFeedInput {
     "Clave INEGI (16) o slug (michoacan)"
     state: String
@@ -56968,11 +57424,11 @@ var resolver129 = {
     };
   }
 };
-var petEvents_default = { typeDefs: typeDefs132, definition: definition129, resolver: resolver129 };
+var petEvents_default = { typeDefs: typeDefs133, definition: definition129, resolver: resolver129 };
 
 // graphql/customs/queries/rescueAllies.ts
 var MAX_TAKE3 = 300;
-var typeDefs133 = `
+var typeDefs134 = `
   type RescueAlly {
     id: ID!
     name: String!
@@ -57030,13 +57486,13 @@ var resolver130 = {
     return { total: allies.length, allies: allies.slice(0, limit) };
   }
 };
-var rescueAllies_default = { typeDefs: typeDefs133, definition: definition130, resolver: resolver130 };
+var rescueAllies_default = { typeDefs: typeDefs134, definition: definition130, resolver: resolver130 };
 
 // graphql/customs/queries/blog/mostViewedPosts.ts
 var CACHE_MS4 = 10 * 60 * 1e3;
 var DEFAULT_TAKE2 = 5;
 var MAX_TAKE4 = 20;
-var typeDefs134 = ``;
+var typeDefs135 = ``;
 var definition131 = `
   "Art\xEDculos publicados con m\xE1s vistas. \`products\`: pet, saas o all (los del blog de cada app)."
   mostViewedPosts(products: [String!]!, take: Int): [Post!]!
@@ -57076,10 +57532,10 @@ var resolver131 = {
     return ids.map((id) => byId.get(id)).filter(Boolean);
   }
 };
-var mostViewedPosts_default = { typeDefs: typeDefs134, definition: definition131, resolver: resolver131 };
+var mostViewedPosts_default = { typeDefs: typeDefs135, definition: definition131, resolver: resolver131 };
 
 // graphql/customs/queries/pet/myActiveReportsCount.ts
-var typeDefs135 = ``;
+var typeDefs136 = ``;
 var definition132 = `
   "Reportes propios cuyo \xFAltimo estado es de caso abierto."
   myActiveReportsCount: Int!
@@ -57105,11 +57561,11 @@ var resolver132 = {
     return Number(rows2[0]?.count) || 0;
   }
 };
-var myActiveReportsCount_default = { typeDefs: typeDefs135, definition: definition132, resolver: resolver132 };
+var myActiveReportsCount_default = { typeDefs: typeDefs136, definition: definition132, resolver: resolver132 };
 
 // graphql/customs/queries/myPaws.ts
 var HISTORY_MAX_TAKE = 50;
-var typeDefs136 = `
+var typeDefs137 = `
   type PawHistoryEntry {
     id: ID!
     "report_published | sighting | case_closed | reunion_helped | adoption_completed | event_approved | comment | review | first_pet | first_health_record | rescue_verified | place_verified | referral | purchase | product_review | streak_bonus | admin_adjust"
@@ -57231,13 +57687,13 @@ var resolver133 = {
     }
   }
 };
-var myPaws_default = { typeDefs: typeDefs136, definition: definition133, resolver: resolver133 };
+var myPaws_default = { typeDefs: typeDefs137, definition: definition133, resolver: resolver133 };
 
 // graphql/customs/queries/publicProfile.ts
 var PROFILE_REPORTS_TAKE = 12;
 var PROFILE_EVENTS_TAKE = 6;
 var REPORTS_MAX_TAKE = 24;
-var typeDefs137 = `
+var typeDefs138 = `
   type PublicUserCard {
     "For the /u/<username> link; null when the person turned their public profile off."
     username: String
@@ -57320,7 +57776,7 @@ var definition134 = `
 function prismaOf20(context) {
   return context.sudo().prisma;
 }
-function unwrap10(value) {
+function unwrap11(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -57342,7 +57798,7 @@ async function loadProfileUser(context, username) {
   return row;
 }
 async function loadReports(context, userId, take, skip) {
-  const rows2 = unwrap10(
+  const rows2 = unwrap11(
     await prismaOf20(context).$queryRaw`
       SELECT a.id, a.slug, a.name, a.sex, a.color, t.name AS "typeName", a.outcome, a."createdAt",
              last.status, last.city
@@ -57372,7 +57828,7 @@ async function loadReports(context, userId, take, skip) {
   }));
 }
 async function countReports(context, userId) {
-  const rows2 = unwrap10(
+  const rows2 = unwrap11(
     await prismaOf20(context).$queryRaw`
       SELECT count(*)::int AS n FROM "Animal" a
       WHERE a."user" = ${userId} AND a."duplicateOf" IS NULL
@@ -57393,9 +57849,9 @@ async function loadEvents(context, userId) {
     }),
     prisma.petEvent.count({ where })
   ]);
-  const events = unwrap10(rows2);
+  const events = unwrap11(rows2);
   return {
-    count: unwrap10(count2),
+    count: unwrap11(count2),
     events: events.map((event) => ({
       ...event,
       city: event.city || null,
@@ -57425,7 +57881,7 @@ async function loadRescueOrgs(context, userId) {
   }));
 }
 async function loadClinics(context, userId) {
-  const rows2 = unwrap10(
+  const rows2 = unwrap11(
     await prismaOf20(context).petPlace.findMany({
       where: { userId, verified: true },
       orderBy: [{ name: "asc" }],
@@ -57438,7 +57894,7 @@ async function loadClinics(context, userId) {
 var resolver134 = {
   animalAuthor: async (_root, { animalId }, context) => {
     try {
-      const animal = unwrap10(
+      const animal = unwrap11(
         await prismaOf20(context).animal.findUnique({ where: { id: animalId }, select: { userId: true } })
       );
       const userId = animal?.userId;
@@ -57466,7 +57922,7 @@ var resolver134 = {
       loadRescueOrgs(context, user.id),
       loadClinics(context, user.id)
     ]);
-    const paws = unwrap10(account);
+    const paws = unwrap11(account);
     return {
       username: user.username,
       displayName: publicDisplayName(user.name, user.lastName),
@@ -57495,7 +57951,7 @@ var resolver134 = {
     return loadReports(context, user.id, take, skip);
   }
 };
-var publicProfile_default = { typeDefs: typeDefs137, definition: definition134, resolver: resolver134 };
+var publicProfile_default = { typeDefs: typeDefs138, definition: definition134, resolver: resolver134 };
 
 // utils/helpers/escapeLike.ts
 function escapeLike2(value) {
@@ -57503,7 +57959,7 @@ function escapeLike2(value) {
 }
 
 // graphql/customs/queries/store/storeCatalog.ts
-var typeDefs138 = `
+var typeDefs139 = `
   input StoreCatalogInput {
     search: String
     categorySlug: String
@@ -57672,7 +58128,7 @@ var definition135 = `
   storeCatalogFacets: StoreCatalogFacets!
   storeCatalogReviews(productId: ID!, take: Int, skip: Int): StoreCatalogReviewsResult!
 `;
-function unwrap11(value) {
+function unwrap12(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -57717,7 +58173,7 @@ async function buildWhere(prisma, input) {
   }
   const categorySlug = (input.categorySlug ?? "").trim();
   if (categorySlug) {
-    const categories = unwrap11(
+    const categories = unwrap12(
       await prisma.storeCategory.findMany({
         where: { isActive: true, OR: [{ slug: categorySlug }, { parent: { slug: categorySlug } }] },
         select: { id: true }
@@ -57785,16 +58241,16 @@ async function computeFacets(context) {
     })
   ]);
   const categoryCounts = /* @__PURE__ */ new Map();
-  for (const row of unwrap11(byCategory)) {
+  for (const row of unwrap12(byCategory)) {
     if (row.categoryId) categoryCounts.set(row.categoryId, Number(row._count._all));
   }
   const brandCounts = /* @__PURE__ */ new Map();
-  for (const row of unwrap11(byBrand)) {
+  for (const row of unwrap12(byBrand)) {
     if (row.brandId) brandCounts.set(row.brandId, Number(row._count._all));
   }
-  const totals = unwrap11(prices);
+  const totals = unwrap12(prices);
   const categoryList = await Promise.all(
-    unwrap11(categories).filter((row) => row.slug).map(async (row) => ({
+    unwrap12(categories).filter((row) => row.slug).map(async (row) => ({
       id: row.id,
       slug: row.slug,
       name: row.name,
@@ -57808,7 +58264,7 @@ async function computeFacets(context) {
     }))
   );
   const brandList = await Promise.all(
-    unwrap11(brands).filter((row) => row.slug && brandCounts.has(row.id)).map(async (row) => ({
+    unwrap12(brands).filter((row) => row.slug && brandCounts.has(row.id)).map(async (row) => ({
       id: row.id,
       slug: row.slug,
       name: row.name,
@@ -57855,11 +58311,11 @@ var resolver135 = {
       prisma.storeProduct.findMany({ where, orderBy, take, skip, select: CATALOG_ITEM_SELECT }),
       prisma.storeProduct.count({ where })
     ]);
-    const products = unwrap11(rows2);
+    const products = unwrap12(rows2);
     const ids = products.map((product) => product.id);
     const [covers, saleVariants] = await Promise.all([loadStoreCovers(context, ids), loadStoreSaleVariants(context, ids)]);
     return {
-      total: Number(unwrap11(total)) || 0,
+      total: Number(unwrap12(total)) || 0,
       items: products.map((product) => toCatalogItem(product, covers.get(product.id), saleVariants.get(product.id)))
     };
   },
@@ -57870,7 +58326,7 @@ var resolver135 = {
     if (!cleanSlug) return null;
     const prisma = storePrisma(context);
     const visibility = isPlatformAdmin(context.session) ? {} : VISIBLE;
-    const product = unwrap11(
+    const product = unwrap12(
       await prisma.storeProduct.findFirst({
         where: { slug: cleanSlug, ...visibility },
         select: {
@@ -57917,17 +58373,17 @@ var resolver135 = {
         select: CATALOG_ITEM_SELECT
       }) : Promise.resolve([])
     ]);
-    const relatedRows = unwrap11(related);
+    const relatedRows = unwrap12(related);
     const [covers, saleVariants, settings] = await Promise.all([
       loadStoreCovers(context, [product.id, ...relatedRows.map((row) => row.id)]),
       loadStoreSaleVariants(context, [product.id, ...relatedRows.map((row) => row.id)]),
       getStoreSettings(context)
     ]);
     const imageList = (await Promise.all(
-      unwrap11(images).map(async (image15) => ({ url: await storeImageUrl(context, image15), alt: image15.alt || null }))
+      unwrap12(images).map(async (image15) => ({ url: await storeImageUrl(context, image15), alt: image15.alt || null }))
     )).filter((image15) => Boolean(image15.url));
     const ratingBreakdown = [0, 0, 0, 0, 0];
-    for (const row of unwrap11(breakdown)) {
+    for (const row of unwrap12(breakdown)) {
       const stars = Number(row.rating);
       if (stars >= 1 && stars <= 5) ratingBreakdown[stars - 1] = Number(row._count._all);
     }
@@ -57939,7 +58395,7 @@ var resolver135 = {
       metaTitle: product.metaTitle || null,
       metaDescription: product.metaDescription || null,
       images: imageList,
-      variants: unwrap11(variants).map((variant) => {
+      variants: unwrap12(variants).map((variant) => {
         const price = Number(variant.priceCents) || 0;
         const compare = Number(variant.compareAtPriceCents) || 0;
         return {
@@ -57996,9 +58452,9 @@ var resolver135 = {
       }) : Promise.resolve(null),
       prisma.storeProduct.findUnique({ where: { id: args.productId }, select: { ratingAverage: true, ratingCount: true } })
     ]);
-    const product = unwrap11(stars);
-    const reviews = unwrap11(rows2);
-    const mine = unwrap11(own);
+    const product = unwrap12(stars);
+    const reviews = unwrap12(rows2);
+    const mine = unwrap12(own);
     const cards = await getPublicUserCards(context, [...reviews.map((review) => review.userId), mine?.userId]);
     const toReview = (review) => {
       const card = review.userId ? cards.get(review.userId) : void 0;
@@ -58015,7 +58471,7 @@ var resolver135 = {
       };
     };
     return {
-      total: Number(unwrap11(total)) || 0,
+      total: Number(unwrap12(total)) || 0,
       items: reviews.map(toReview),
       mine: mine ? toReview(mine) : null,
       ratingAverage: Number(product?.ratingAverage) || 0,
@@ -58023,7 +58479,7 @@ var resolver135 = {
     };
   }
 };
-var storeCatalog_default = { typeDefs: typeDefs138, definition: definition135, resolver: resolver135 };
+var storeCatalog_default = { typeDefs: typeDefs139, definition: definition135, resolver: resolver135 };
 
 // graphql/customs/queries/store/myStoreWishlist.ts
 var definition136 = `
@@ -58080,7 +58536,7 @@ var resolver136 = {
 var myStoreWishlist_default = { typeDefs: "", definition: definition136, resolver: resolver136 };
 
 // graphql/customs/queries/store/storeOrders.ts
-var typeDefs139 = `
+var typeDefs140 = `
   type StoreOrderSummary {
     number: String!
     createdAt: String
@@ -58186,7 +58642,7 @@ var definition137 = `
   myStoreOrder(number: String!): StoreOrderDetail
   myStoreAddresses: [StoreShippingAddress!]!
 `;
-function unwrap12(value) {
+function unwrap13(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -58269,15 +58725,15 @@ var resolver137 = {
       prisma.storeOrder.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take, skip, select: SUMMARY_SELECT }),
       prisma.storeOrder.count({ where })
     ]);
-    const orders = unwrap12(rows2);
-    if (orders.length === 0) return { total: Number(unwrap12(total)) || 0, items: [] };
+    const orders = unwrap13(rows2);
+    if (orders.length === 0) return { total: Number(unwrap13(total)) || 0, items: [] };
     const firsts = await prisma.$queryRaw`
       SELECT DISTINCT ON (i."order") i."order" AS "orderId", i."name", i."product" AS "productId"
       FROM "StoreOrderItem" i
       WHERE i."order" = ANY(${orders.map((order) => order.id)}::text[])
       ORDER BY i."order", i."createdAt" ASC, i."id" ASC
     `;
-    const firstRows = unwrap12(firsts);
+    const firstRows = unwrap13(firsts);
     const covers = await loadStoreCovers(
       context,
       [...new Set(firstRows.map((row) => row.productId).filter((id) => Boolean(id)))]
@@ -58286,7 +58742,7 @@ var resolver137 = {
       firstRows.map((row) => [row.orderId, { name: row.name, coverUrl: row.productId ? covers.get(row.productId)?.url ?? null : null }])
     );
     return {
-      total: Number(unwrap12(total)) || 0,
+      total: Number(unwrap13(total)) || 0,
       items: orders.map((order) => toSummary(order, firstByOrder.get(order.id)))
     };
   },
@@ -58297,7 +58753,7 @@ var resolver137 = {
     const orderNumber = (number ?? "").trim().toUpperCase();
     if (!userId || !orderNumber) return null;
     const prisma = storePrisma(context);
-    const order = unwrap12(
+    const order = unwrap13(
       await prisma.storeOrder.findFirst({
         where: { number: orderNumber, userId },
         select: {
@@ -58368,13 +58824,13 @@ var resolver137 = {
         select: { status: true, errorMessage: true, transferProof_id: true }
       })
     ]);
-    const lines = unwrap12(items);
+    const lines = unwrap13(items);
     const covers = await loadStoreCovers(
       context,
       [...new Set(lines.map((line) => line.productId).filter((id) => Boolean(id)))]
     );
     const settings = await getStoreSettings(context);
-    const payment = unwrap12(payments)[0];
+    const payment = unwrap13(payments)[0];
     const open = order.status === STORE_ORDER_STATUS.OPEN;
     const unpaid = order.paymentStatus === STORE_PAYMENT_STATUS.PENDING || order.paymentStatus === STORE_PAYMENT_STATUS.FAILED;
     const transfer = order.paymentMethod === STORE_PAYMENT_METHOD.TRANSFER;
@@ -58405,7 +58861,7 @@ var resolver137 = {
         unitPriceCents: line.unitPriceCents,
         totalCents: line.totalCents
       })),
-      shipments: unwrap12(shipments).map((shipment) => ({
+      shipments: unwrap13(shipments).map((shipment) => ({
         id: shipment.id,
         status: PUBLIC_SHIPMENT_STATUS[shipment.status] ?? "preparing",
         statusLabel: SHIPMENT_PUBLIC_LABEL[shipment.status] ?? "Preparando tu paquete",
@@ -58416,7 +58872,7 @@ var resolver137 = {
         deliveredAt: iso4(shipment.deliveredAt),
         items: lines.filter((line) => line.shipmentId === shipment.id).map((line) => line.name)
       })),
-      timeline: unwrap12(events).map((event) => ({
+      timeline: unwrap13(events).map((event) => ({
         type: event.type,
         message: event.message ?? "",
         createdAt: iso4(event.createdAt)
@@ -58438,10 +58894,10 @@ var resolver137 = {
       orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
       take: 20
     });
-    return unwrap12(rows2).map((row) => toStoreAddress(row));
+    return unwrap13(rows2).map((row) => toStoreAddress(row));
   }
 };
-var storeOrders_default2 = { typeDefs: `${typeDefs139}
+var storeOrders_default2 = { typeDefs: `${typeDefs140}
 ${SUBSCRIPTION_REF_TYPEDEFS}`, definition: definition137, resolver: resolver137 };
 
 // graphql/customs/queries/store/index.ts
@@ -58469,7 +58925,7 @@ var store_default2 = storeQueries;
 
 // graphql/customs/queries/donations/index.ts
 var ANONYMOUS_NAME = "Alguien an\xF3nimo";
-var typeDefs140 = `
+var typeDefs141 = `
   type DonationWallEntry {
     id: ID!
     "\xABMarco C.\xBB or \xABAlguien an\xF3nimo\xBB."
@@ -58643,10 +59099,10 @@ var resolver138 = {
     return summaryCache?.value ?? { supporters: 0, units: 0, wallMessages: 0 };
   }
 };
-var donations_default = { typeDefs: typeDefs140, definition: definition138, resolver: resolver138 };
+var donations_default = { typeDefs: typeDefs141, definition: definition138, resolver: resolver138 };
 
 // graphql/customs/queries/admin/adminStore.ts
-var typeDefs141 = `
+var typeDefs142 = `
   type AdminStoreProductRow {
     id: ID!
     name: String!
@@ -58796,10 +59252,10 @@ var resolver139 = {
     };
   }
 };
-var adminStore_default = { typeDefs: typeDefs141, definition: definition139, resolver: resolver139 };
+var adminStore_default = { typeDefs: typeDefs142, definition: definition139, resolver: resolver139 };
 
 // graphql/customs/queries/admin/adminStoreOrders.ts
-var typeDefs142 = `
+var typeDefs143 = `
   type AdminStoreOrderRow {
     id: ID!
     number: String!
@@ -59205,11 +59661,11 @@ var resolver140 = {
     };
   }
 };
-var adminStoreOrders_default = { typeDefs: typeDefs142, definition: definition140, resolver: resolver140 };
+var adminStoreOrders_default = { typeDefs: typeDefs143, definition: definition140, resolver: resolver140 };
 
 // graphql/customs/queries/admin/adminStoreSummary.ts
 var import_client6 = require("@prisma/client");
-var typeDefs143 = `
+var typeDefs144 = `
   type AdminStoreSummaryPoint {
     "YYYY-MM-DD (seriesUnit day) or YYYY-MM (month)."
     key: String!
@@ -59474,11 +59930,11 @@ var resolver141 = {
     return value;
   }
 };
-var adminStoreSummary_default = { typeDefs: typeDefs143, definition: definition141, resolver: resolver141 };
+var adminStoreSummary_default = { typeDefs: typeDefs144, definition: definition141, resolver: resolver141 };
 
 // graphql/customs/queries/admin/adminAds.ts
 var import_client7 = require("@prisma/client");
-var typeDefs144 = `
+var typeDefs145 = `
   type AdminAdRow {
     id: ID!
     kind: String!
@@ -59800,10 +60256,10 @@ var resolver142 = {
     return [];
   }
 };
-var adminAds_default = { typeDefs: typeDefs144, definition: definition142, resolver: resolver142 };
+var adminAds_default = { typeDefs: typeDefs145, definition: definition142, resolver: resolver142 };
 
 // graphql/customs/queries/pet/activeAds.ts
-var typeDefs145 = `
+var typeDefs146 = `
   type PublicAd {
     id: ID!
     "house | store_product | pet_place | animal | brand"
@@ -59841,7 +60297,7 @@ var resolver143 = {
     }
   }
 };
-var activeAds_default = { typeDefs: typeDefs145, definition: definition143, resolver: resolver143 };
+var activeAds_default = { typeDefs: typeDefs146, definition: definition143, resolver: resolver143 };
 
 // graphql/customs/queries/index.ts
 var customQuery = {
@@ -59912,6 +60368,7 @@ var customQuery = {
     ${companyWhatsappWebhookInfo_default.definition}
     ${whatsappConversations_default.definition}
     ${businessLeadWhatsappStatus_default.definition}
+    ${petPlaceWhatsAppInvitation_default.query.definition}
     ${companyWhatsappTeam_default.definition}
     ${companyWhatsappTemplates_default.definition}
     ${syncGoogleCalendarNow_default.definition}
@@ -59967,6 +60424,7 @@ var customQuery = {
     ...companyWhatsappWebhookInfo_default.resolver,
     ...whatsappConversations_default.resolver,
     ...businessLeadWhatsappStatus_default.resolver,
+    ...petPlaceWhatsAppInvitation_default.query.resolver,
     ...companyWhatsappTeam_default.resolver,
     ...companyWhatsappTemplates_default.resolver,
     ...syncGoogleCalendarNow_default.resolver,
@@ -60193,7 +60651,7 @@ function extendGraphqlSchema(baseSchema) {
       },
       TechWhatsAppMessage: {
         mediaUrl: async (item) => {
-          if (!item?.mediaKey) return null;
+          if (!item?.mediaKey) return item?.mediaLink || null;
           return getSignedStorageUrl({ key: item.mediaKey });
         }
       },
@@ -60205,6 +60663,35 @@ function extendGraphqlSchema(baseSchema) {
 // webhooks/whatsapp.ts
 var import_express = __toESM(require("express"));
 var import_crypto11 = __toESM(require("crypto"));
+
+// utils/whatsapp/messageStatus.ts
+function messageStatusUpdate(status) {
+  if (!status.id) return null;
+  switch (status.status) {
+    case "delivered":
+      return { wamid: status.id, fromStatuses: ["sent"], data: { status: "delivered" } };
+    case "read":
+      return { wamid: status.id, fromStatuses: ["sent", "delivered"], data: { status: "read" } };
+    case "failed": {
+      const error = status.errors?.[0];
+      const graphLike = Object.assign(
+        new Error(
+          [error?.title || error?.message, error?.error_data?.details].filter(Boolean).join(": ") || "Meta no pudo entregar el mensaje"
+        ),
+        { graphCode: error?.code }
+      );
+      return {
+        wamid: status.id,
+        fromStatuses: ["sent", "delivered"],
+        data: { status: "failed", errorMessage: invitationErrorMessage(graphLike) }
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+// webhooks/whatsapp.ts
 var WEBHOOK_PATH = "/webhooks/whatsapp";
 function extToFilename(filename, mimeType) {
   if (filename) return filename;
@@ -60266,6 +60753,107 @@ async function handleTemplateStatusUpdate(companyId, value, context) {
     data: { whatsappTemplateStatus: status }
   });
 }
+async function updateMessageStatuses(companyId, statuses, context) {
+  const prisma = context.sudo().prisma;
+  for (const status of statuses ?? []) {
+    const update = messageStatusUpdate(status);
+    if (!update) continue;
+    const result5 = await prisma.techWhatsAppMessage.updateMany({
+      where: {
+        waMessageId: update.wamid,
+        companyId,
+        status: { in: update.fromStatuses }
+      },
+      data: update.data
+    }).catch((e) => e);
+    if (result5 instanceof Error) {
+      console.warn(`[whatsapp webhook] no se pudo actualizar el estado de ${update.wamid}`, result5);
+    }
+  }
+}
+async function revertFailedInvitations(companyId, statuses, context) {
+  const failed = (statuses ?? []).filter((s) => s.status === "failed" && s.id);
+  if (failed.length === 0) return;
+  const prisma = context.sudo().prisma;
+  const places = await prisma.petPlace.findMany({
+    where: { whatsappInvitationWamid: { in: failed.map((s) => s.id) } },
+    select: {
+      id: true,
+      name: true,
+      pipelineStatus: true,
+      whatsappInvitationPreviousPipeline: true,
+      whatsappInvitationWamid: true
+    }
+  }).catch((e) => e);
+  if (!Array.isArray(places)) return;
+  for (const place of places) {
+    const status = failed.find((s) => s.id === place.whatsappInvitationWamid);
+    const reason = status && messageStatusUpdate(status)?.data.errorMessage || "Meta no lo entreg\xF3";
+    const data = invitationFailureUpdate(place);
+    const result5 = await prisma.$transaction([
+      // Guard on the wamid: a newer invitation sent meanwhile is not touched.
+      prisma.petPlace.updateMany({
+        where: { id: place.id, whatsappInvitationWamid: place.whatsappInvitationWamid },
+        data
+      }),
+      prisma.activityEvent.create({
+        data: {
+          type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED,
+          category: categoryForType(ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED),
+          actorId: null,
+          companyId,
+          entityType: "PetPlace",
+          entityId: place.id,
+          summary: `La invitaci\xF3n de WhatsApp a \xAB${place.name}\xBB no se entreg\xF3: ${reason}`.slice(0, 500),
+          metadata: {
+            pipelineFrom: place.pipelineStatus,
+            pipelineStatus: data.pipelineStatus,
+            wamid: place.whatsappInvitationWamid
+          },
+          source: ACTIVITY_SOURCE.SYSTEM
+        }
+      })
+    ]).catch((e) => e);
+    if (result5 instanceof Error) {
+      console.error(
+        `[whatsapp webhook] no se pudo revertir la invitaci\xF3n fallida de la veterinaria ${place.id}`,
+        result5
+      );
+    }
+  }
+}
+async function findInvitedPetPlaceId(companyId, phone, context) {
+  const tail = phoneTail(phone);
+  if (tail.length < 8) return null;
+  const prisma = context.sudo().prisma;
+  const row = await prisma.techWhatsAppMessage.findFirst({
+    where: {
+      companyId,
+      petPlaceId: { not: null },
+      OR: [{ toPhone: { endsWith: tail } }, { fromPhone: { endsWith: tail } }]
+    },
+    orderBy: { createdAt: "desc" },
+    select: { petPlaceId: true }
+  }).catch((e) => e);
+  if (!row || row instanceof Error) return null;
+  return row.petPlaceId ?? null;
+}
+async function markInvitationDeclined(petPlaceId, companyId, context) {
+  const prisma = context.sudo().prisma;
+  const result5 = await prisma.petPlace.updateMany({
+    where: { id: petPlaceId, whatsappInvitationDeclinedAt: null },
+    data: { whatsappInvitationDeclinedAt: /* @__PURE__ */ new Date() }
+  }).catch((e) => e);
+  if (result5 instanceof Error || !result5?.count) return;
+  void logActivity(context, {
+    type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_DECLINED,
+    summary: "La veterinaria respondi\xF3 \xABNo me interesa\xBB a la invitaci\xF3n de WhatsApp",
+    actorId: null,
+    companyId,
+    entityType: "PetPlace",
+    entityId: petPlaceId
+  });
+}
 async function persistIncomingMessages(companyId, accessToken, messages, contacts, context) {
   for (const msg of messages) {
     if (!msg.id) continue;
@@ -60318,7 +60906,8 @@ async function persistIncomingMessages(companyId, accessToken, messages, contact
         }
       }
     }
-    if (!businessLeadId && !teamMemberId) {
+    const petPlaceId = fromDigits && !teamMemberId ? await findInvitedPetPlaceId(companyId, fromDigits, context) : null;
+    if (!businessLeadId && !teamMemberId && !petPlaceId) {
       console.warn(
         `[whatsapp webhook] mensaje entrante de un n\xFAmero que no es lead ni compa\xF1ero (\u2026${fromDigits.slice(-4)}): se guarda sin conversaci\xF3n`
       );
@@ -60329,6 +60918,10 @@ async function persistIncomingMessages(companyId, accessToken, messages, contact
     let mediaType = null;
     if (msg.type === "text" && msg.text?.body) {
       body = msg.text.body;
+    } else if (msg.type === "button" && (msg.button?.text || msg.button?.payload)) {
+      body = msg.button.text || msg.button.payload || "";
+    } else if (msg.type === "interactive" && msg.interactive?.button_reply?.title) {
+      body = msg.interactive.button_reply.title;
     } else if (msg.type === "image" && msg.image) {
       mediaType = "image";
       const result5 = await persistIncomingMedia({
@@ -60360,6 +60953,7 @@ async function persistIncomingMessages(companyId, accessToken, messages, contact
         ...businessLeadId ? { businessLead: { connect: { id: businessLeadId } } } : {},
         ...teamMemberId ? { teamMember: { connect: { id: teamMemberId } } } : {},
         ...internalInitiatorId ? { internalInitiator: { connect: { id: internalInitiatorId } } } : {},
+        ...petPlaceId ? { petPlace: { connect: { id: petPlaceId } } } : {},
         direction: "inbound",
         waMessageId: msg.id,
         fromPhone: msg.from || null,
@@ -60369,6 +60963,9 @@ async function persistIncomingMessages(companyId, accessToken, messages, contact
         status: "received"
       }
     });
+    if (petPlaceId && isDeclineReply(body)) {
+      await markInvitationDeclined(petPlaceId, companyId, context);
+    }
   }
 }
 async function handleIncoming(req, res, context) {
@@ -60424,6 +61021,8 @@ async function handleIncoming(req, res, context) {
     }
     logFailedStatuses(change.value?.statuses);
     await recordWhatsappStatuses(context.sudo().prisma, change.value?.statuses);
+    await updateMessageStatuses(company.id, change.value?.statuses, context);
+    await revertFailedInvitations(company.id, change.value?.statuses, context);
     const messages = change.value?.messages ?? [];
     if (messages.length === 0) {
       console.log(
@@ -60627,21 +61226,21 @@ async function readLimited(response, maxBytes) {
   }
   return Buffer.concat(chunks);
 }
-async function downloadImage(url, query, maxBytes) {
+async function downloadImage(url, query2, maxBytes) {
   try {
     const response = await fetchWithTimeout(url);
     if (!response.ok) {
-      console.error(`[pixabay] no se pudo descargar la foto (q="${query}", status=${response.status})`);
+      console.error(`[pixabay] no se pudo descargar la foto (q="${query2}", status=${response.status})`);
       return null;
     }
     return await readLimited(response, maxBytes);
   } catch (err) {
     const detail = err instanceof Error ? clip2(err.message) : "error de red";
-    console.error(`[pixabay] no se pudo descargar la foto (q="${query}"): ${detail}`);
+    console.error(`[pixabay] no se pudo descargar la foto (q="${query2}"): ${detail}`);
     return null;
   }
 }
-async function findPixabayPhoto(query, options) {
+async function findPixabayPhoto(query2, options) {
   const key = apiKey();
   if (!key) {
     console.warn("[pixabay] PIXABAY_API_KEY no configurado. No se busca foto.");
@@ -60649,7 +61248,7 @@ async function findPixabayPhoto(query, options) {
   }
   const params = new URLSearchParams({
     key,
-    q: query,
+    q: query2,
     image_type: "photo",
     orientation: "horizontal",
     safesearch: "true",
@@ -60664,7 +61263,7 @@ async function findPixabayPhoto(query, options) {
     const bodyText = await response.text();
     if (!response.ok) {
       console.error(
-        `[pixabay] b\xFAsqueda fall\xF3 (q="${query}", status=${response.status}): ${clip2(bodyText) || "sin detalle"}`
+        `[pixabay] b\xFAsqueda fall\xF3 (q="${query2}", status=${response.status}): ${clip2(bodyText) || "sin detalle"}`
       );
       return null;
     }
@@ -60672,7 +61271,7 @@ async function findPixabayPhoto(query, options) {
     hits = Array.isArray(parsed.hits) ? parsed.hits : [];
   } catch (err) {
     const detail = err instanceof Error ? clip2(err.message) : "error de red";
-    console.error(`[pixabay] b\xFAsqueda fall\xF3 (q="${query}"): ${detail}`);
+    console.error(`[pixabay] b\xFAsqueda fall\xF3 (q="${query2}"): ${detail}`);
     return null;
   }
   const hit = hits.find((item) => (item.imageWidth ?? 0) >= MIN_IMAGE_WIDTH);
@@ -60681,11 +61280,11 @@ async function findPixabayPhoto(query, options) {
     (hit?.webformatWidth ?? 0) >= MIN_WEBFORMAT_WIDTH ? hit?.webformatURL : void 0
   ].filter((url) => Boolean(url));
   if (!hit || urls.length === 0) {
-    console.error(`[pixabay] ning\xFAn resultado sirve (q="${query}")`);
+    console.error(`[pixabay] ning\xFAn resultado sirve (q="${query2}")`);
     return null;
   }
   for (const url of urls) {
-    const buffer = await downloadImage(url, query, options.maxBytes);
+    const buffer = await downloadImage(url, query2, options.maxBytes);
     if (!buffer || !options.accept(buffer)) continue;
     return {
       buffer,
@@ -60695,7 +61294,7 @@ async function findPixabayPhoto(query, options) {
       }
     };
   }
-  console.error(`[pixabay] no se pudo usar la foto (q="${query}")`);
+  console.error(`[pixabay] no se pudo usar la foto (q="${query2}")`);
   return null;
 }
 
@@ -60826,9 +61425,9 @@ async function resolvePostImage(task, context) {
     return { image: await imageFromAttachment(task, context), pixabayCredit: null };
   }
   const comments = await getTaskComments(task.id) ?? [];
-  const query = imageQueryFromComments(comments);
-  if (!query) throw new Error(NO_STOCK_IMAGE);
-  const photo = await findPixabayPhoto(query, {
+  const query2 = imageQueryFromComments(comments);
+  if (!query2) throw new Error(NO_STOCK_IMAGE);
+  const photo = await findPixabayPhoto(query2, {
     maxBytes: MAX_IMAGE_BYTES,
     accept: bufferIsUsableImage
   });
@@ -61857,10 +62456,10 @@ async function withConversionSlot(task) {
     waiting.shift()?.();
   }
 }
-var inFlight = /* @__PURE__ */ new Map();
+var inFlight2 = /* @__PURE__ */ new Map();
 async function getFeedJpeg(row) {
   const name = `${row.id}-${feedImageVersion(row)}.jpg`;
-  const pending2 = inFlight.get(name);
+  const pending2 = inFlight2.get(name);
   if (pending2) return pending2;
   const work = (async () => {
     const cached2 = await readCopy(name);
@@ -61877,11 +62476,11 @@ async function getFeedJpeg(row) {
     }
     return jpeg;
   })();
-  inFlight.set(name, work);
+  inFlight2.set(name, work);
   try {
     return await work;
   } finally {
-    inFlight.delete(name);
+    inFlight2.delete(name);
   }
 }
 
