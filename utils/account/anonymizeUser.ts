@@ -57,6 +57,14 @@ export async function anonymizeUserData(context: KeystoneContext, user: Anonymiz
         petAlertsEnabled: false,
         alertLat: null,
         alertLng: null,
+        alertCity: null,
+        alertCityKey: null,
+        alertStateCode: null,
+        // Perfil público: texto propio y visibilidad de contacto.
+        bio: "",
+        publicProfileEnabled: false,
+        showPhoneOnProfile: false,
+        showEmailOnProfile: false,
         sessionVersion: { increment: 1 },
         company: { disconnect: true },
         roles: { set: [] },
@@ -69,7 +77,7 @@ export async function anonymizeUserData(context: KeystoneContext, user: Anonymiz
     }),
     prisma.activityEvent.updateMany({
       where: { actorId: userId },
-      data: { ip: null, userAgent: null },
+      data: { ip: null, userAgent: null, page: null },
     }),
     prisma.blogSubscription.deleteMany({
       where: { OR: [{ userId }, ...(user.email ? [{ email: user.email }] : [])] },

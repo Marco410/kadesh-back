@@ -5,19 +5,37 @@ import AnimalFavorite from "./Pet/Animal/AnimalFavorite/AnimalFavorite";
 import AnimalLog from "./Pet/Animal/AnimalLog/AnimalLog";
 import AnimalView from "./Pet/Animal/AnimalView/AnimalView";
 import AnimalComment from "./Pet/Animal/AnimalComment/AnimalComment";
+import AnimalClaim from "./Pet/Animal/AnimalClaim/AnimalClaim";
+import AnimalSighting from "./Pet/Animal/AnimalSighting/AnimalSighting";
+import AdoptionApplication from "./Pet/Animal/AdoptionApplication/AdoptionApplication";
 import User from "./User/User";
 import UserAuthLog from "./User/UserAuthLog/UserAuthLog";
 import UserActivityDay from "./User/UserActivityDay/UserActivityDay";
 import ActivityEvent from "./ActivityEvent/ActivityEvent";
+import ErrorIssue from "./ErrorIssue/ErrorIssue";
+import BlockedIp from "./Security/BlockedIp/BlockedIp";
 import { withActivityHooks } from "../utils/activity/listActivityHooks";
 import AnimalBreed from "./Pet/Animal/AnimalBreed/AnimalBreed";
 import Pet from "./Pet/Pet";
 import PetMultimedia from "./Pet/PetMultimedia/PetMultimedia";
+import PetOwner from "./Pet/PetOwner/PetOwner";
+import PetHealthRecord from "./Pet/HealthRecord/PetHealthRecord";
+import PetHealthRecordAttachment from "./Pet/HealthRecord/PetHealthRecordAttachment/PetHealthRecordAttachment";
+import PetReminder from "./Pet/Reminder/PetReminder";
 import PetPlace from "./Pet/PetPlace/PetPlace";
+import RescueOrganization from "./Pet/RescueOrganization/RescueOrganization";
+import RescueOrganizationMember from "./Pet/RescueOrganization/RescueOrganizationMember/RescueOrganizationMember";
+import PetTransfer from "./Pet/PetTransfer/PetTransfer";
+import PawAccount from "./Pet/Paws/PawAccount";
+import PawTransaction from "./Pet/Paws/PawTransaction";
 import PetPlaceAppointment from "./Pet/PetPlace/PetPlaceAppointment/PetPlaceAppointment";
 import PetPlaceLike from "./Pet/PetPlace/PetPlaceLike/PetPlaceLike";
 import PetPlaceService from "./Pet/PetPlace/PetPlaceService/PetPlaceService";
 import PetPlaceSearchArea from "./Pet/PetPlace/PetPlaceSearchArea/PetPlaceSearchArea";
+import PetEvent from "./Pet/PetEvent/PetEvent";
+import PetEventSession from "./Pet/PetEvent/PetEventSession/PetEventSession";
+import PetEventMultimedia from "./Pet/PetEvent/PetEventMultimedia/PetEventMultimedia";
+import PetEventInterest from "./Pet/PetEvent/PetEventInterest/PetEventInterest";
 import Schedule from "./Pet/Schedule/Schedule";
 import SocialMedia from "./Pet/SocialMedia/SocialMedia";
 import SystemRelease from "./SystemRelease/SystemRelease";
@@ -28,11 +46,31 @@ import Cart from "./Pet/Store/Cart/Cart";
 import Order from "./Pet/Store/Order/Order";
 import Payment from "./Pet/Store/Payment/Payment";
 import PaymentMethod from "./Pet/Store/PaymentMethod/PaymentMethod";
+import StoreCategory from "./Pet/Store/StoreCategory/StoreCategory";
+import StoreCoupon from "./Pet/Store/StoreCoupon/StoreCoupon";
+import StoreCouponRedemption from "./Pet/Store/StoreCouponRedemption/StoreCouponRedemption";
+import StoreBrand from "./Pet/Store/StoreBrand/StoreBrand";
+import StoreProduct from "./Pet/Store/StoreProduct/StoreProduct";
+import StoreProductVariant from "./Pet/Store/StoreProductVariant/StoreProductVariant";
+import StoreProductImage from "./Pet/Store/StoreProductImage/StoreProductImage";
+import StoreProductReview from "./Pet/Store/StoreProductReview/StoreProductReview";
+import StoreWishlistItem from "./Pet/Store/StoreWishlistItem/StoreWishlistItem";
+import StoreAddress from "./Pet/Store/StoreAddress/StoreAddress";
+import StoreOrder from "./Pet/Store/StoreOrder/StoreOrder";
+import StoreOrderItem from "./Pet/Store/StoreOrderItem/StoreOrderItem";
+import StoreOrderEvent from "./Pet/Store/StoreOrderEvent/StoreOrderEvent";
+import StorePayment from "./Pet/Store/StorePayment/StorePayment";
+import Donation from "./Pet/Donation/Donation";
+import StoreShipment from "./Pet/Store/StoreShipment/StoreShipment";
+import StoreSettings from "./Pet/Store/StoreSettings/StoreSettings";
+import StoreSubscription from "./Pet/Store/StoreSubscription/StoreSubscription";
+import StoreSubscriptionItem from "./Pet/Store/StoreSubscriptionItem/StoreSubscriptionItem";
 import TokenNotification from "./TokenNotification/TokenNotification";
 import Notification from "./Notification/Notification";
 import ContentReport from "./Moderation/ContentReport/ContentReport";
 import UserBlock from "./Moderation/UserBlock/UserBlock";
 import Ad from "./Pet/Ad/Ad";
+import AdDailyStat from "./Pet/Ad/AdDailyStat/AdDailyStat";
 import Post from "./Blog/Post/Post";
 import PostComment from "./Blog/Post/PostComment/PostComment";
 import PostLike from "./Blog/Post/PostLike/PostLike";
@@ -89,38 +127,58 @@ import TechGoogleCalendarSyncLog from "./Saas/Tech/GoogleCalendarSyncLog/TechGoo
 // withActivityHooks agrega el registro de cambios (ActivityEvent) a las lists del CRM, equipo y planes.
 export default withActivityHooks({
   ActivityEvent,
+  ErrorIssue,
+  BlockedIp,
   Notification,
   Ad,
+  AdDailyStat,
   Animal,
   AnimalBreed,
+  AnimalClaim,
+  AdoptionApplication,
   AnimalComment,
   AnimalFavorite,
   AnimalLog,
   AnimalMultimedia,
+  AnimalSighting,
   AnimalType,
   AnimalView,
+  Donation,
   BlogSubscription,
   Cart,
   Category,
   ContactForm,
   MetaDataDeletionRequest,
   Order,
+  PawAccount,
+  PawTransaction,
   Payment,
   PaymentMethod,
   Pet,
   PetMultimedia,
+  PetOwner,
+  PetHealthRecord,
+  PetHealthRecordAttachment,
+  PetReminder,
   PetPlace,
   PetPlaceAppointment,
   PetPlaceLike,
   PetPlaceSearchArea,
   PetPlaceService,
   PetPlaceType,
+  PetEvent,
+  PetEventSession,
+  PetEventMultimedia,
+  PetEventInterest,
   Post,
   PostComment,
   PostFavorite,
   PostLike,
   PostView,
   Product,
+  RescueOrganization,
+  RescueOrganizationMember,
+  PetTransfer,
   Review,
   Role,
   SaasCompany,
@@ -143,6 +201,24 @@ export default withActivityHooks({
   SaasWorkspaceCrmStatus,
   Schedule,
   SocialMedia,
+  StoreAddress,
+  StoreBrand,
+  StoreCategory,
+  StoreCoupon,
+  StoreCouponRedemption,
+  StoreOrder,
+  StoreOrderEvent,
+  StoreOrderItem,
+  StorePayment,
+  StoreProduct,
+  StoreProductImage,
+  StoreProductReview,
+  StoreProductVariant,
+  StoreSettings,
+  StoreShipment,
+  StoreSubscription,
+  StoreSubscriptionItem,
+  StoreWishlistItem,
   SystemRelease,
   Tag,
   TechBusinessLead,

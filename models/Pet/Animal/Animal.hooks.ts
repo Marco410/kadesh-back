@@ -3,7 +3,9 @@ import { isPlatformAdmin } from "../../../utils/access/tenant";
 import { PRODUCT } from "../../../utils/constants/product";
 import { postToFacebookPage } from "../../../utils/intregrations/facebook";
 import { sendAdminNewAnimalEmail } from "../../../utils/helpers/sendgrid";
+import { loadAnimalFacebookMessage } from "./Animal.facebookPost";
 import { notifyNearbyAnimal } from "../../../utils/notifications/nearbyAnimalAlerts";
+import { notifyPossibleMatches } from "../../../utils/notifications/possibleMatchAlerts";
 import { adminNotificationEmailsEnabled, notify } from "../../../utils/notifications/notify";
 import { NOTIFICATION_TYPE } from "../../Notification/constants";
 import {
@@ -12,6 +14,8 @@ import {
   setAnimalFacebookPublisher,
   watchAnimalForFacebook,
 } from "./scheduleAnimalFacebookPost";
+import { watchAnimalForPublishedEmail } from "./Animal.publishedEmail";
+import { pawsOnReportPublished } from "../../../utils/pet/pawsTriggers";
 
 const EMOJI_RE =
   /[\u{1F300}-\u{1F9FF}]|[\u{1F600}-\u{1F64F}]|[\u{1F680}-\u{1F6FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]|[\u{1F900}-\u{1F9FF}]|[\u{1F1E0}-\u{1F1FF}]|[\u{1F191}-\u{1F251}]|[\u{2934}\u{2935}]|[\u{2190}-\u{21FF}]/gu;
@@ -186,7 +190,7 @@ function petFrontendBaseUrl(): string {
   ).replace(/\/$/, "");
 }
 
-function animalPublicUrl(slug: string): string {
+export function animalPublicUrl(slug: string): string {
   return `${petFrontendBaseUrl()}/animales/${slug}`;
 }
 
@@ -207,30 +211,24 @@ function sessionCreator(session: KeystoneContext["session"]): {
 /**
  * Publica el animal en la Página de Facebook de Pet y deja registro (`facebookPostId`,
  * `facebookPublishedAt`, `facebookPublishedBy`): así Operaciones sabe si ya salió y no lo repite.
+ * El texto lo arma `buildAnimalFacebookMessage` (Animal.facebookPost.ts) con todo lo del reporte.
  * Devuelve el id del post, o null si no se publicó (Página sin configurar, sin slug o error).
  */
 async function publishAnimalToFacebook(
-  animal: {
-    id: string;
-    name?: string | null;
-    physical_description?: string | null;
-    slug?: string | null;
-  },
+  animal: { id: string },
   context: KeystoneContext,
 ): Promise<string | null> {
-  if (!animal.slug) {
+  // Se relee aquí: el slug definitivo y el estatus/lugar salen del primer registro.
+  const post = await loadAnimalFacebookMessage(context, animal.id);
+  if (!post?.slug) {
     console.warn("[facebook] Animal sin slug; no se publica en Facebook.");
     return null;
   }
 
-  const message = animal.physical_description
-    ? `${animal.name}\n\n${animal.physical_description}`
-    : animal.name || "Nuevo animal en Kadesh";
-
   const result = await postToFacebookPage({
     product: PRODUCT.PET,
-    message,
-    link: animalPublicUrl(animal.slug),
+    message: post.message,
+    link: animalPublicUrl(post.slug),
   });
   if (!result?.id) return null;
 
@@ -252,23 +250,7 @@ export async function publishAnimalToFacebookById(
   animalId: string,
   context: KeystoneContext,
 ): Promise<string | null> {
-  const animal = await context.sudo().query.Animal.findOne({
-    where: { id: animalId },
-    query: "id name physical_description slug",
-  });
-  if (!animal?.slug) {
-    console.warn("[facebook] Animal sin slug; no se publica en Facebook.");
-    return null;
-  }
-  return publishAnimalToFacebook(
-    {
-      id: String(animal.id),
-      name: animal.name ?? null,
-      physical_description: animal.physical_description ?? null,
-      slug: animal.slug,
-    },
-    context,
-  );
+  return publishAnimalToFacebook({ id: animalId }, context);
 }
 
 setAnimalFacebookPublisher(publishAnimalToFacebookById);
@@ -419,6 +401,7 @@ export const animalSlugAfterOperation = animalCreateSideEffectsHook;
  * On the first log, enrich the slug with status and city. Later logs leave
  * it alone so WhatsApp/cartel links stay valid. If that first log is "lost"
  * or "found" with coordinates, alert the people whose alert zone includes it.
+ * With a session, the owner also gets the "report published" email once the photos land.
  */
 export const animalLogSlugAfterOperation = {
   afterOperation: async ({
@@ -470,9 +453,19 @@ export const animalLogSlugAfterOperation = {
     try {
       const animal = await context.sudo().query.Animal.findOne({
         where: { id: animalId },
-        query: "id name slug user { id } animal_type { name }",
+        query: "id name slug user { id } animal_type { name } multimedia { id }",
       });
       if (!animal) return;
+      // Huellitas por publicar: el primer registro es cuando el reporte de verdad sale.
+      void pawsOnReportPublished(context, {
+        animalId,
+        ownerId: animal.user?.id ?? null,
+        sessionUserId: (context.session?.data as { id?: string } | undefined)?.id ?? null,
+      });
+      // Correo al dueño con su reporte y lo que puede hacer. Sale cuando ya están las fotos.
+      watchAnimalForPublishedEmail(animalId, context, {
+        coverSeen: Array.isArray(animal.multimedia) && animal.multimedia.length > 0,
+      });
       // `placeLabel` ya trae colonia y ciudad; si no hay, se arma con las dos.
       const place =
         (item.placeLabel || "").trim() ||
@@ -489,6 +482,16 @@ export const animalLogSlugAfterOperation = {
         seenAt: item.date_status ?? null,
         slug: animal.slug ?? null,
         url: animal.slug ? animalPublicUrl(animal.slug) : null,
+      });
+      await notifyPossibleMatches(context, {
+        animalId,
+        ownerId: animal.user?.id ?? null,
+        slug: animal.slug ?? null,
+        url: animal.slug ? animalPublicUrl(animal.slug) : null,
+        status: item.status,
+        lat: Number.parseFloat(item.lat),
+        lng: Number.parseFloat(item.lng),
+        date: item.date_status ?? null,
       });
     } catch (error) {
       console.error("[alerts] Error al avisar a la zona:", error);

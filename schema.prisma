@@ -31,6 +31,9 @@ model ActivityEvent {
   errorMessage String?
   ip           String?
   userAgent    String?
+  app          String?
+  page         String?
+  fingerprint  String?
   createdAt    DateTime?      @default(now())
 
   @@index([type])
@@ -41,94 +44,199 @@ model ActivityEvent {
   @@index([entityType])
   @@index([entityId])
   @@index([source])
+  @@index([ip])
+  @@index([app])
+  @@index([fingerprint])
+  @@index([createdAt])
+}
+
+model ErrorIssue {
+  id           String    @id @default(cuid())
+  fingerprint  String    @unique @default("")
+  status       String    @default("open")
+  note         String    @default("")
+  resolvedAt   DateTime?
+  resolvedBy   User?     @relation("ErrorIssue_resolvedBy", fields: [resolvedById], references: [id])
+  resolvedById String?   @map("resolvedBy")
+  createdAt    DateTime? @default(now())
+  updatedAt    DateTime? @updatedAt
+
+  @@index([status])
+  @@index([resolvedById])
+}
+
+model BlockedIp {
+  id          String    @id @default(cuid())
+  ip          String    @unique @default("")
+  reason      String    @default("")
+  expiresAt   DateTime?
+  createdBy   User?     @relation("BlockedIp_createdBy", fields: [createdById], references: [id])
+  createdById String?   @map("createdBy")
+  createdAt   DateTime? @default(now())
+
+  @@index([createdById])
   @@index([createdAt])
 }
 
 model Notification {
-  id          String    @id @default(cuid())
-  recipient   User?     @relation("Notification_recipient", fields: [recipientId], references: [id])
-  recipientId String?   @map("recipient")
-  product     String?   @default("saas")
-  type        String    @default("")
-  title       String    @default("")
-  body        String    @default("")
-  entityType  String    @default("")
-  entityId    String    @default("")
-  url         String    @default("")
-  metadata    Json?
-  readAt      DateTime?
-  createdAt   DateTime? @default(now())
+  id                String    @id @default(cuid())
+  recipient         User?     @relation("Notification_recipient", fields: [recipientId], references: [id])
+  recipientId       String?   @map("recipient")
+  product           String?   @default("saas")
+  type              String    @default("")
+  title             String    @default("")
+  body              String    @default("")
+  entityType        String    @default("")
+  entityId          String    @default("")
+  url               String    @default("")
+  metadata          Json?
+  readAt            DateTime?
+  pushStatus        String?
+  pushDevices       Int?
+  whatsappStatus    String?
+  whatsappDetail    String    @default("")
+  whatsappMessageId String    @default("")
+  whatsappUpdatedAt DateTime?
+  createdAt         DateTime? @default(now())
 
   @@index([recipientId])
   @@index([product])
   @@index([type])
+  @@index([whatsappMessageId])
   @@index([createdAt])
 }
 
 model Ad {
-  id              String    @id @default(cuid())
-  title           String    @default("")
-  description     String    @default("")
-  active          Boolean   @default(false)
-  start_date      DateTime? @postgresql.Date
-  end_date        DateTime? @postgresql.Date
-  price           Int?
-  status          String?
-  type            String?
-  lat             String    @default("")
-  lng             String    @default("")
-  image_id        String?
-  image_filesize  Int?
-  image_width     Int?
-  image_height    Int?
-  image_extension String?
-  pet_place       PetPlace? @relation("Ad_pet_place", fields: [pet_placeId], references: [id])
-  pet_placeId     String?   @map("pet_place")
-  product         Product?  @relation("Ad_product", fields: [productId], references: [id])
-  productId       String?   @map("product")
-  user            User?     @relation("Ad_user", fields: [userId], references: [id])
-  userId          String?   @map("user")
-  createdAt       DateTime? @default(now())
+  id                  String        @id @default(cuid())
+  kind                String        @default("brand")
+  status              String        @default("draft")
+  title               String        @default("")
+  body                String        @default("")
+  brandLabel          String        @default("")
+  ctaLabel            String        @default("")
+  image_id            String?
+  image_filesize      Int?
+  image_width         Int?
+  image_height        Int?
+  image_extension     String?
+  tone                String        @default("orange")
+  url                 String        @default("")
+  storeProduct        StoreProduct? @relation("Ad_storeProduct", fields: [storeProductId], references: [id])
+  storeProductId      String?       @map("storeProduct")
+  petPlace            PetPlace?     @relation("Ad_petPlace", fields: [petPlaceId], references: [id])
+  petPlaceId          String?       @map("petPlace")
+  animal              Animal?       @relation("Ad_animal", fields: [animalId], references: [id])
+  animalId            String?       @map("animal")
+  placements          Json          @default("[]")
+  startDate           DateTime?     @postgresql.Date
+  endDate             DateTime?     @postgresql.Date
+  weight              Int           @default(5)
+  geoScope            String        @default("national")
+  lat                 Float?
+  lng                 Float?
+  radiusKm            Int?
+  zoneLabel           String        @default("")
+  advertiserName      String        @default("")
+  advertiserContact   String        @default("")
+  advertiserUser      User?         @relation("Ad_advertiserUser", fields: [advertiserUserId], references: [id])
+  advertiserUserId    String?       @map("advertiserUser")
+  priceCents          Int?          @default(0)
+  paymentStatus       String        @default("pending")
+  paymentMethod       String?
+  paymentNote         String        @default("")
+  createdAt           DateTime?     @default(now())
+  updatedAt           DateTime?     @updatedAt
+  from_AdDailyStat_ad AdDailyStat[] @relation("AdDailyStat_ad")
 
-  @@index([pet_placeId])
-  @@index([productId])
-  @@index([userId])
+  @@index([storeProductId])
+  @@index([petPlaceId])
+  @@index([animalId])
+  @@index([advertiserUserId])
+  @@index([status, endDate])
+}
+
+model AdDailyStat {
+  id          String   @id @default(cuid())
+  ad          Ad?      @relation("AdDailyStat_ad", fields: [adId], references: [id])
+  adId        String?  @map("ad")
+  day         DateTime @postgresql.Date
+  placement   String
+  impressions Int      @default(0)
+  clicks      Int      @default(0)
+
+  @@unique([adId, day, placement])
+  @@index([adId])
+  @@index([day])
 }
 
 model Animal {
-  id                         String             @id @default(cuid())
-  name                       String             @default("")
-  slug                       String?            @unique
-  physical_description       String             @default("")
-  age                        String             @default("")
-  sex                        String?            @default("male")
-  color                      String             @default("")
-  size                       String             @default("")
-  contactNumber              String             @default("")
-  contactNumber2             String             @default("")
-  sourceUrl                  String             @default("")
-  reportedBy                 String?            @default("owner")
-  animal_type                AnimalType?        @relation("Animal_animal_type", fields: [animal_typeId], references: [id])
-  animal_typeId              String?            @map("animal_type")
-  animal_breed               AnimalBreed?       @relation("Animal_animal_breed", fields: [animal_breedId], references: [id])
-  animal_breedId             String?            @map("animal_breed")
-  user                       User?              @relation("Animal_user", fields: [userId], references: [id])
-  userId                     String?            @map("user")
-  multimedia                 AnimalMultimedia[] @relation("AnimalMultimedia_animal")
-  logs                       AnimalLog[]        @relation("AnimalLog_animal")
-  animal_views               AnimalView[]       @relation("AnimalView_animal")
-  facebookPostId             String             @default("")
-  facebookPublishedAt        DateTime?
-  facebookPublishedBy        User?              @relation("Animal_facebookPublishedBy", fields: [facebookPublishedById], references: [id])
-  facebookPublishedById      String?            @map("facebookPublishedBy")
-  createdAt                  DateTime?          @default(now())
-  from_AnimalComment_animal  AnimalComment[]    @relation("AnimalComment_animal")
-  from_AnimalFavorite_animal AnimalFavorite[]   @relation("AnimalFavorite_animal")
+  id                              String                @id @default(cuid())
+  name                            String                @default("")
+  slug                            String?               @unique
+  folio                           Int                   @unique @default(autoincrement())
+  physical_description            String                @default("")
+  age                             String                @default("")
+  sex                             String?               @default("male")
+  color                           String                @default("")
+  size                            String                @default("")
+  contactNumber                   String                @default("")
+  contactNumber2                  String                @default("")
+  rewardOffered                   Boolean               @default(false)
+  rewardAmount                    Int?
+  sourceUrl                       String                @default("")
+  reportedBy                      String?               @default("owner")
+  animal_type                     AnimalType?           @relation("Animal_animal_type", fields: [animal_typeId], references: [id])
+  animal_typeId                   String?               @map("animal_type")
+  animal_breed                    AnimalBreed?          @relation("Animal_animal_breed", fields: [animal_breedId], references: [id])
+  animal_breedId                  String?               @map("animal_breed")
+  user                            User?                 @relation("Animal_user", fields: [userId], references: [id])
+  userId                          String?               @map("user")
+  organization                    RescueOrganization?   @relation("Animal_organization", fields: [organizationId], references: [id])
+  organizationId                  String?               @map("organization")
+  multimedia                      AnimalMultimedia[]    @relation("AnimalMultimedia_animal")
+  logs                            AnimalLog[]           @relation("AnimalLog_animal")
+  animal_views                    AnimalView[]          @relation("AnimalView_animal")
+  facebookPostId                  String                @default("")
+  facebookPublishedAt             DateTime?
+  facebookPublishedBy             User?                 @relation("Animal_facebookPublishedBy", fields: [facebookPublishedById], references: [id])
+  facebookPublishedById           String?               @map("facebookPublishedBy")
+  pet                             Pet?                  @relation("Animal_pet", fields: [petId], references: [id])
+  petId                           String?               @map("pet")
+  duplicateOf                     Animal?               @relation("Animal_duplicateOf", fields: [duplicateOfId], references: [id])
+  duplicateOfId                   String?               @map("duplicateOf")
+  duplicateCheck                  Json?
+  outcome                         String?
+  closedAt                        DateTime?
+  helpedByKadesh                  String?
+  outcomeChannel                  String?
+  outcomeStory                    String                @default("")
+  storyConsent                    Boolean               @default(false)
+  lastActivityAt                  DateTime?             @default(now())
+  followUpStage                   Int                   @default(0)
+  followUpSentAt                  DateTime?
+  inactiveAt                      DateTime?
+  createdAt                       DateTime?             @default(now())
+  from_Ad_animal                  Ad[]                  @relation("Ad_animal")
+  from_Animal_duplicateOf         Animal[]              @relation("Animal_duplicateOf")
+  from_AnimalClaim_animal         AnimalClaim[]         @relation("AnimalClaim_animal")
+  from_AdoptionApplication_animal AdoptionApplication[] @relation("AdoptionApplication_animal")
+  from_AnimalComment_animal       AnimalComment[]       @relation("AnimalComment_animal")
+  from_AnimalFavorite_animal      AnimalFavorite[]      @relation("AnimalFavorite_animal")
+  from_AnimalSighting_animal      AnimalSighting[]      @relation("AnimalSighting_animal")
+  from_Pet_lostReport             Pet[]                 @relation("Pet_lostReport")
+  from_Pet_publicReport           Pet[]                 @relation("Pet_publicReport")
 
   @@index([animal_typeId])
   @@index([animal_breedId])
   @@index([userId])
+  @@index([organizationId])
   @@index([facebookPublishedById])
+  @@index([petId])
+  @@index([duplicateOfId])
+  @@index([outcome])
+  @@index([closedAt])
+  @@index([lastActivityAt])
+  @@index([inactiveAt])
 }
 
 model AnimalBreed {
@@ -142,9 +250,67 @@ model AnimalBreed {
   @@index([animal_typeId])
 }
 
+model AnimalClaim {
+  id                 String    @id @default(cuid())
+  animal             Animal?   @relation("AnimalClaim_animal", fields: [animalId], references: [id])
+  animalId           String?   @map("animal")
+  claimant           User?     @relation("AnimalClaim_claimant", fields: [claimantId], references: [id])
+  claimantId         String?   @map("claimant")
+  claimantName       String    @default("")
+  previousUser       User?     @relation("AnimalClaim_previousUser", fields: [previousUserId], references: [id])
+  previousUserId     String?   @map("previousUser")
+  message            String    @default("")
+  phone              String    @default("")
+  petName            String    @default("")
+  evidence_id        String?
+  evidence_filesize  Int?
+  evidence_width     Int?
+  evidence_height    Int?
+  evidence_extension String?
+  status             String    @default("pending")
+  rejectReason       String    @default("")
+  resolvedBy         User?     @relation("AnimalClaim_resolvedBy", fields: [resolvedById], references: [id])
+  resolvedById       String?   @map("resolvedBy")
+  resolvedAt         DateTime?
+  createdAt          DateTime? @default(now())
+
+  @@index([animalId])
+  @@index([claimantId])
+  @@index([previousUserId])
+  @@index([resolvedById])
+}
+
+model AdoptionApplication {
+  id             String    @id @default(cuid())
+  animal         Animal?   @relation("AdoptionApplication_animal", fields: [animalId], references: [id])
+  animalId       String?   @map("animal")
+  applicant      User?     @relation("AdoptionApplication_applicant", fields: [applicantId], references: [id])
+  applicantId    String?   @map("applicant")
+  applicantName  String    @default("")
+  applicantEmail String    @default("")
+  phone          String    @default("")
+  message        String    @default("")
+  answers        Json?
+  status         String    @default("submitted")
+  decisionNote   String    @default("")
+  decidedBy      User?     @relation("AdoptionApplication_decidedBy", fields: [decidedById], references: [id])
+  decidedById    String?   @map("decidedBy")
+  decidedAt      DateTime?
+  pet            Pet?      @relation("AdoptionApplication_pet", fields: [petId], references: [id])
+  petId          String?   @map("pet")
+  createdAt      DateTime? @default(now())
+  updatedAt      DateTime? @default(now()) @updatedAt
+
+  @@index([animalId])
+  @@index([applicantId])
+  @@index([decidedById])
+  @@index([petId])
+}
+
 model AnimalComment {
   id        String    @id @default(cuid())
   comment   String    @default("")
+  kind      String    @default("comment")
   animal    Animal?   @relation("AnimalComment_animal", fields: [animalId], references: [id])
   animalId  String?   @map("animal")
   user      User?     @relation("AnimalComment_user", fields: [userId], references: [id])
@@ -168,23 +334,24 @@ model AnimalFavorite {
 }
 
 model AnimalLog {
-  id           String    @id @default(cuid())
-  animal       Animal?   @relation("AnimalLog_animal", fields: [animalId], references: [id])
-  animalId     String?   @map("animal")
-  status       String?   @default("Registrado")
-  date_status  DateTime? @default(now())
-  notes        String    @default("")
-  lat          String    @default("")
-  lng          String    @default("")
-  address      String    @default("")
-  city         String    @default("")
-  state        String    @default("")
-  country      String    @default("")
-  neighborhood String    @default("")
-  postalCode   String    @default("")
-  placeLabel   String    @default("")
-  last_seen    Boolean   @default(false)
-  createdAt    DateTime? @default(now())
+  id                String    @id @default(cuid())
+  animal            Animal?   @relation("AnimalLog_animal", fields: [animalId], references: [id])
+  animalId          String?   @map("animal")
+  status            String?   @default("Registrado")
+  date_status       DateTime? @default(now())
+  notes             String    @default("")
+  lat               String    @default("")
+  lng               String    @default("")
+  address           String    @default("")
+  city              String    @default("")
+  state             String    @default("")
+  country           String    @default("")
+  neighborhood      String    @default("")
+  postalCode        String    @default("")
+  placeLabel        String    @default("")
+  last_seen         Boolean   @default(false)
+  facebookCommentId String    @default("")
+  createdAt         DateTime? @default(now())
 
   @@index([animalId])
 }
@@ -204,13 +371,37 @@ model AnimalMultimedia {
   @@index([animalId])
 }
 
+model AnimalSighting {
+  id           String    @id @default(cuid())
+  animal       Animal?   @relation("AnimalSighting_animal", fields: [animalId], references: [id])
+  animalId     String?   @map("animal")
+  user         User?     @relation("AnimalSighting_user", fields: [userId], references: [id])
+  userId       String?   @map("user")
+  seenAt       DateTime
+  lat          String    @default("")
+  lng          String    @default("")
+  placeLabel   String    @default("")
+  city         String    @default("")
+  state        String    @default("")
+  notes        String    @default("")
+  contactName  String    @default("")
+  contactPhone String    @default("")
+  hidden       Boolean   @default(false)
+  ip           String    @default("")
+  createdAt    DateTime? @default(now())
+
+  @@index([animalId])
+  @@index([userId])
+}
+
 model AnimalType {
-  id                      String        @id @default(cuid())
-  name                    String        @unique @default("dog")
-  animal_breed            AnimalBreed[] @relation("AnimalBreed_animal_type")
-  order                   Int?
-  from_Animal_animal_type Animal[]      @relation("Animal_animal_type")
-  from_Pet_animal_type    Pet[]         @relation("Pet_animal_type")
+  id                            String         @id @default(cuid())
+  name                          String         @unique @default("dog")
+  animal_breed                  AnimalBreed[]  @relation("AnimalBreed_animal_type")
+  order                         Int?
+  from_Animal_animal_type       Animal[]       @relation("Animal_animal_type")
+  from_Pet_animal_type          Pet[]          @relation("Pet_animal_type")
+  from_StoreProduct_animalTypes StoreProduct[] @relation("StoreProduct_animalTypes")
 }
 
 model AnimalView {
@@ -223,6 +414,38 @@ model AnimalView {
 
   @@index([userId])
   @@index([animalId])
+}
+
+model Donation {
+  id                    String    @id @default(cuid())
+  unitCount             Int
+  amountCents           Int
+  currency              String    @default("mxn")
+  donorName             String    @default("")
+  donorEmail            String    @default("")
+  donorKey              String    @default("")
+  user                  User?     @relation("Donation_user", fields: [userId], references: [id])
+  userId                String?   @map("user")
+  message               String    @default("")
+  isAnonymous           Boolean   @default(false)
+  hideFromWall          Boolean   @default(false)
+  messageHidden         Boolean   @default(false)
+  status                String    @default("pending")
+  checkoutKey           String?   @unique
+  stripePaymentIntentId String?   @unique
+  stripeChargeId        String?
+  source                String?   @default("other")
+  sourceRef             String    @default("")
+  errorMessage          String    @default("")
+  paidAt                DateTime?
+  createdAt             DateTime? @default(now())
+  updatedAt             DateTime? @default(now()) @updatedAt
+
+  @@index([donorKey])
+  @@index([userId])
+  @@index([status])
+  @@index([paidAt])
+  @@index([status, paidAt])
 }
 
 model BlogSubscription {
@@ -307,6 +530,45 @@ model Order {
   @@index([userId])
 }
 
+model PawAccount {
+  id              String    @id @default(cuid())
+  user            User?     @relation("PawAccount_user", fields: [userId], references: [id])
+  userId          String?   @map("user")
+  balance         Int       @default(0)
+  lifetimeEarned  Int       @default(0)
+  streakWeeks     Int       @default(0)
+  bestStreakWeeks Int       @default(0)
+  streakWeekStart String    @default("")
+  rankingHidden   Boolean   @default(false)
+  createdAt       DateTime? @default(now())
+  updatedAt       DateTime? @updatedAt
+
+  @@unique([userId])
+  @@index([userId])
+  @@index([lifetimeEarned])
+}
+
+model PawTransaction {
+  id            String    @id @default(cuid())
+  user          User?     @relation("PawTransaction_user", fields: [userId], references: [id])
+  userId        String?   @map("user")
+  action        String
+  kind          String    @default("earn")
+  amount        Int
+  balanceAfter  Int?
+  key           String    @unique @default("")
+  sourceKey     String    @default("")
+  referenceType String    @default("")
+  referenceId   String    @default("")
+  metadata      Json?
+  createdAt     DateTime? @default(now())
+
+  @@index([userId])
+  @@index([sourceKey])
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
 model Payment {
   id                      String            @id @default(cuid())
   order_payment           Order?            @relation("Order_payment")
@@ -346,21 +608,53 @@ model PaymentMethod {
 }
 
 model Pet {
-  id             String          @id @default(cuid())
-  name           String          @default("")
-  birthday       DateTime        @postgresql.Date
-  animal_type    AnimalType?     @relation("Pet_animal_type", fields: [animal_typeId], references: [id])
-  animal_typeId  String?         @map("animal_type")
-  animal_breed   AnimalBreed?    @relation("Pet_animal_breed", fields: [animal_breedId], references: [id])
-  animal_breedId String?         @map("animal_breed")
-  user           User?           @relation("Pet_user", fields: [userId], references: [id])
-  userId         String?         @map("user")
-  multimedia     PetMultimedia[] @relation("PetMultimedia_pet")
-  createdAt      DateTime?       @default(now())
+  id                           String                    @id @default(cuid())
+  name                         String                    @default("")
+  birthday                     DateTime?                 @postgresql.Date
+  approximateAge               String                    @default("")
+  animal_type                  AnimalType?               @relation("Pet_animal_type", fields: [animal_typeId], references: [id])
+  animal_typeId                String?                   @map("animal_type")
+  animal_breed                 AnimalBreed?              @relation("Pet_animal_breed", fields: [animal_breedId], references: [id])
+  animal_breedId               String?                   @map("animal_breed")
+  sex                          String?                   @default("unknown")
+  color                        String                    @default("")
+  distinctiveMarks             String                    @default("")
+  weightKg                     Decimal?                  @postgresql.Decimal(6, 2)
+  sterilized                   String?                   @default("unknown")
+  microchipNumber              String                    @default("")
+  multimedia                   PetMultimedia[]           @relation("PetMultimedia_pet")
+  owners                       PetOwner[]                @relation("PetOwner_pet")
+  healthRecords                PetHealthRecord[]         @relation("PetHealthRecord_pet")
+  reminders                    PetReminder[]             @relation("PetReminder_pet")
+  status                       String                    @default("active")
+  lostReport                   Animal?                   @relation("Pet_lostReport", fields: [lostReportId], references: [id])
+  lostReportId                 String?                   @map("lostReport")
+  organization                 RescueOrganization?       @relation("Pet_organization", fields: [organizationId], references: [id])
+  organizationId               String?                   @map("organization")
+  stage                        String?
+  intakeDate                   DateTime?                 @postgresql.Date
+  fosterMember                 RescueOrganizationMember? @relation("Pet_fosterMember", fields: [fosterMemberId], references: [id])
+  fosterMemberId               String?                   @map("fosterMember")
+  publicReport                 Animal?                   @relation("Pet_publicReport", fields: [publicReportId], references: [id])
+  publicReportId               String?                   @map("publicReport")
+  adoptedFromOrganization      RescueOrganization?       @relation("Pet_adoptedFromOrganization", fields: [adoptedFromOrganizationId], references: [id])
+  adoptedFromOrganizationId    String?                   @map("adoptedFromOrganization")
+  adoptedAt                    DateTime?
+  createdAt                    DateTime?                 @default(now())
+  updatedAt                    DateTime?                 @default(now()) @updatedAt
+  from_Animal_pet              Animal[]                  @relation("Animal_pet")
+  from_AdoptionApplication_pet AdoptionApplication[]     @relation("AdoptionApplication_pet")
+  from_PetPlaceAppointment_pet PetPlaceAppointment[]     @relation("PetPlaceAppointment_pet")
+  from_PetTransfer_pet         PetTransfer[]             @relation("PetTransfer_pet")
+  from_StoreSubscription_pet   StoreSubscription[]       @relation("StoreSubscription_pet")
 
   @@index([animal_typeId])
   @@index([animal_breedId])
-  @@index([userId])
+  @@index([lostReportId])
+  @@index([organizationId])
+  @@index([fosterMemberId])
+  @@index([publicReportId])
+  @@index([adoptedFromOrganizationId])
 }
 
 model PetMultimedia {
@@ -372,58 +666,136 @@ model PetMultimedia {
   image_extension String?
   pet             Pet?      @relation("PetMultimedia_pet", fields: [petId], references: [id])
   petId           String?   @map("pet")
+  order           Int       @default(1)
   createdAt       DateTime? @default(now())
 
   @@index([petId])
 }
 
+model PetOwner {
+  id        String    @id @default(cuid())
+  pet       Pet?      @relation("PetOwner_pet", fields: [petId], references: [id])
+  petId     String?   @map("pet")
+  user      User?     @relation("PetOwner_user", fields: [userId], references: [id])
+  userId    String?   @map("user")
+  role      String    @default("family")
+  createdAt DateTime? @default(now())
+
+  @@index([petId])
+  @@index([userId])
+}
+
+model PetHealthRecord {
+  id            String                      @id @default(cuid())
+  pet           Pet?                        @relation("PetHealthRecord_pet", fields: [petId], references: [id])
+  petId         String?                     @map("pet")
+  type          String                      @default("vaccine")
+  name          String                      @default("")
+  appliedDate   DateTime                    @postgresql.Date
+  nextDueDate   DateTime?                   @postgresql.Date
+  veterinary    PetPlace?                   @relation("PetHealthRecord_veterinary", fields: [veterinaryId], references: [id])
+  veterinaryId  String?                     @map("veterinary")
+  notes         String                      @default("")
+  attachments   PetHealthRecordAttachment[] @relation("PetHealthRecordAttachment_healthRecord")
+  verifiedByVet Boolean                     @default(false)
+  createdBy     User?                       @relation("PetHealthRecord_createdBy", fields: [createdById], references: [id])
+  createdById   String?                     @map("createdBy")
+  reminder      PetReminder?                @relation("PetReminder_healthRecord")
+  createdAt     DateTime?                   @default(now())
+  updatedAt     DateTime?                   @default(now()) @updatedAt
+
+  @@index([petId])
+  @@index([veterinaryId])
+  @@index([createdById])
+}
+
+model PetHealthRecordAttachment {
+  id              String           @id @default(cuid())
+  image_id        String?
+  image_filesize  Int?
+  image_width     Int?
+  image_height    Int?
+  image_extension String?
+  healthRecord    PetHealthRecord? @relation("PetHealthRecordAttachment_healthRecord", fields: [healthRecordId], references: [id])
+  healthRecordId  String?          @map("healthRecord")
+  createdAt       DateTime?        @default(now())
+
+  @@index([healthRecordId])
+}
+
+model PetReminder {
+  id               String           @id @default(cuid())
+  pet              Pet?             @relation("PetReminder_pet", fields: [petId], references: [id])
+  petId            String?          @map("pet")
+  healthRecord     PetHealthRecord? @relation("PetReminder_healthRecord", fields: [healthRecordId], references: [id])
+  healthRecordId   String?          @unique @map("healthRecord")
+  title            String           @default("")
+  dueDate          DateTime         @postgresql.Date
+  notifyDaysBefore Int              @default(3)
+  channels         Json             @default("[\"push\",\"email\"]")
+  status           String           @default("pending")
+  sentAt           DateTime?
+  createdAt        DateTime?        @default(now())
+  updatedAt        DateTime?        @default(now()) @updatedAt
+
+  @@index([petId])
+}
+
 model PetPlace {
-  id                     String                @id @default(cuid())
-  name                   String                @default("")
-  slug                   String?               @unique
-  description            String                @default("")
-  phone                  String                @default("")
-  whatsapp               String                @default("")
-  website                String                @default("")
-  email                  String                @default("")
-  emergencies            Boolean               @default(false)
-  parking                Boolean               @default(false)
-  appointmentRequired    Boolean               @default(false)
-  street                 String                @default("")
-  municipality           String                @default("")
-  state                  String                @default("")
-  country                String                @default("")
-  cp                     String                @default("")
-  lat                    String                @default("")
-  lng                    String                @default("")
-  views                  Int?
-  types                  PetPlaceType[]        @relation("PetPlace_types")
-  services               PetPlaceService[]     @relation("PetPlace_services")
-  requested_services     PetPlaceService[]     @relation("PetPlaceService_requestedFor")
-  patients               User[]                @relation("PetPlace_patients")
-  user                   User?                 @relation("PetPlace_user", fields: [userId], references: [id])
-  userId                 String?               @map("user")
-  verified               Boolean               @default(false)
-  verifiedAt             DateTime?
-  claimStatus            String?               @default("unclaimed")
-  claimRole              String?
-  pipelineStatus         String?               @default("01 - Detectado")
-  claimPhone             String                @default("")
-  claimNotes             String                @default("")
-  claimedAt              DateTime?
-  pet_place_social_media SocialMedia[]         @relation("SocialMedia_pet_place")
-  pet_place_likes        PetPlaceLike[]        @relation("PetPlaceLike_pet_place")
-  pet_place_schedules    Schedule[]            @relation("Schedule_pet_place")
-  pet_place_appointments PetPlaceAppointment[] @relation("PetPlaceAppointment_pet_place")
-  pet_place_reviews      Review[]              @relation("Review_pet_place")
-  pet_place_ads          Ad[]                  @relation("Ad_pet_place")
-  address                String                @default("")
-  google_place_id        String?               @unique
-  google_opening_hours   String                @default("")
-  createdAt              DateTime?             @default(now())
+  id                                 String                @id @default(cuid())
+  name                               String                @default("")
+  slug                               String?               @unique
+  description                        String                @default("")
+  phone                              String                @default("")
+  whatsapp                           String                @default("")
+  website                            String                @default("")
+  email                              String                @default("")
+  emergencies                        Boolean               @default(false)
+  parking                            Boolean               @default(false)
+  appointmentRequired                Boolean               @default(false)
+  street                             String                @default("")
+  municipality                       String                @default("")
+  state                              String                @default("")
+  country                            String                @default("")
+  cp                                 String                @default("")
+  lat                                String                @default("")
+  lng                                String                @default("")
+  views                              Int?
+  types                              PetPlaceType[]        @relation("PetPlace_types")
+  services                           PetPlaceService[]     @relation("PetPlace_services")
+  requested_services                 PetPlaceService[]     @relation("PetPlaceService_requestedFor")
+  patients                           User[]                @relation("PetPlace_patients")
+  user                               User?                 @relation("PetPlace_user", fields: [userId], references: [id])
+  userId                             String?               @map("user")
+  verified                           Boolean               @default(false)
+  verifiedAt                         DateTime?
+  claimStatus                        String?               @default("unclaimed")
+  claimRole                          String?
+  pipelineStatus                     String?               @default("01 - Detectado")
+  whatsappInvitationSentAt           DateTime?
+  whatsappInvitationWamid            String?
+  whatsappInvitationPreviousPipeline String?
+  whatsappInvitationDeclinedAt       DateTime?
+  claimPhone                         String                @default("")
+  claimNotes                         String                @default("")
+  claimedAt                          DateTime?
+  pet_place_social_media             SocialMedia[]         @relation("SocialMedia_pet_place")
+  pet_place_likes                    PetPlaceLike[]        @relation("PetPlaceLike_pet_place")
+  pet_place_schedules                Schedule[]            @relation("Schedule_pet_place")
+  pet_place_appointments             PetPlaceAppointment[] @relation("PetPlaceAppointment_pet_place")
+  pet_place_reviews                  Review[]              @relation("Review_pet_place")
+  pet_place_ads                      Ad[]                  @relation("Ad_petPlace")
+  address                            String                @default("")
+  google_place_id                    String?               @unique
+  google_opening_hours               String                @default("")
+  createdAt                          DateTime?             @default(now())
+  from_PetHealthRecord_veterinary    PetHealthRecord[]     @relation("PetHealthRecord_veterinary")
+  from_PetEvent_petPlace             PetEvent[]            @relation("PetEvent_petPlace")
+  from_TechWhatsAppMessage_petPlace  TechWhatsAppMessage[] @relation("TechWhatsAppMessage_petPlace")
 
   @@index([userId])
   @@index([pipelineStatus])
+  @@index([whatsappInvitationWamid])
 }
 
 model PetPlaceAppointment {
@@ -437,6 +809,8 @@ model PetPlaceAppointment {
   startsAt     DateTime
   endsAt       DateTime
   status       String           @default("pending")
+  pet          Pet?             @relation("PetPlaceAppointment_pet", fields: [petId], references: [id])
+  petId        String?          @map("pet")
   petName      String           @default("")
   petSpecies   String           @default("")
   notes        String           @default("")
@@ -447,6 +821,7 @@ model PetPlaceAppointment {
   @@index([pet_placeId])
   @@index([customerId])
   @@index([serviceId])
+  @@index([petId])
 }
 
 model PetPlaceLike {
@@ -497,6 +872,117 @@ model PetPlaceType {
   label               String     @unique @default("")
   plural              String     @default("")
   from_PetPlace_types PetPlace[] @relation("PetPlace_types")
+}
+
+model PetEvent {
+  id                   String               @id @default(cuid())
+  title                String               @default("")
+  slug                 String?              @unique
+  category             String
+  species              Json                 @default("[]")
+  description          String               @default("")
+  requirements         String               @default("")
+  organizerName        String               @default("")
+  contactPhone         String               @default("")
+  petPlace             PetPlace?            @relation("PetEvent_petPlace", fields: [petPlaceId], references: [id])
+  petPlaceId           String?              @map("petPlace")
+  user                 User?                @relation("PetEvent_user", fields: [userId], references: [id])
+  userId               String?              @map("user")
+  lat                  Float
+  lng                  Float
+  placeLabel           String               @default("")
+  address              String               @default("")
+  neighborhood         String               @default("")
+  city                 String               @default("")
+  cityKey              String?
+  state                String               @default("")
+  stateCode            String?
+  timeZone             String               @default("America/Mexico_City")
+  scope                String               @default("zone")
+  reachKm              Int?                 @default(10)
+  isFree               Boolean              @default(true)
+  price                Int?
+  priceNote            String               @default("")
+  capacity             Int?
+  registrationUrl      String               @default("")
+  registrationWhatsapp String               @default("")
+  facebookUrl          String               @default("")
+  instagramUrl         String               @default("")
+  tiktokUrl            String               @default("")
+  xUrl                 String               @default("")
+  websiteUrl           String               @default("")
+  sessions             PetEventSession[]    @relation("PetEventSession_event")
+  firstStartsAt        DateTime?
+  lastEndsAt           DateTime?
+  multimedia           PetEventMultimedia[] @relation("PetEventMultimedia_event")
+  interests            PetEventInterest[]   @relation("PetEventInterest_event")
+  status               String               @default("pending")
+  reviewNote           String               @default("")
+  reviewedAt           DateTime?
+  reviewedBy           User?                @relation("PetEvent_reviewedBy", fields: [reviewedById], references: [id])
+  reviewedById         String?              @map("reviewedBy")
+  approvedAt           DateTime?
+  pendingChangeNotice  Boolean              @default(false)
+  zoneAlertsSentAt     DateTime?
+  zoneAlertsCount      Int?                 @default(0)
+  cancelledAt          DateTime?
+  cancelReason         String               @default("")
+  viewsCount           Int                  @default(0)
+  createdAt            DateTime?            @default(now())
+  updatedAt            DateTime?            @updatedAt
+
+  @@index([category])
+  @@index([petPlaceId])
+  @@index([userId])
+  @@index([cityKey])
+  @@index([stateCode])
+  @@index([firstStartsAt])
+  @@index([lastEndsAt])
+  @@index([status])
+  @@index([reviewedById])
+}
+
+model PetEventSession {
+  id       String    @id @default(cuid())
+  event    PetEvent? @relation("PetEventSession_event", fields: [eventId], references: [id])
+  eventId  String?   @map("event")
+  startsAt DateTime
+  endsAt   DateTime
+
+  @@index([eventId])
+  @@index([startsAt])
+  @@index([endsAt])
+}
+
+model PetEventMultimedia {
+  id              String    @id @default(cuid())
+  image_id        String?
+  image_filesize  Int?
+  image_width     Int?
+  image_height    Int?
+  image_extension String?
+  event           PetEvent? @relation("PetEventMultimedia_event", fields: [eventId], references: [id])
+  eventId         String?   @map("event")
+  order           Int       @default(1)
+  createdAt       DateTime? @default(now())
+
+  @@index([eventId])
+}
+
+model PetEventInterest {
+  id                    String    @id @default(cuid())
+  key                   String    @unique @default("")
+  event                 PetEvent? @relation("PetEventInterest_event", fields: [eventId], references: [id])
+  eventId               String?   @map("event")
+  user                  User?     @relation("PetEventInterest_user", fields: [userId], references: [id])
+  userId                String?   @map("user")
+  kind                  String    @default("interested")
+  lastRemindedSessionId String?
+  createdAt             DateTime? @default(now())
+
+  @@index([eventId])
+  @@index([userId])
+  @@index([kind])
 }
 
 model Post {
@@ -592,10 +1078,97 @@ model Product {
   brand                 String
   type                  String
   product_reviews       Review[]   @relation("Review_product")
-  product_ads           Ad[]       @relation("Ad_product")
   createdAt             DateTime?  @default(now())
   from_Cart_product     Cart[]     @relation("Cart_product")
   from_WishList_product WishList[] @relation("WishList_product")
+}
+
+model RescueOrganization {
+  id                                String                     @id @default(cuid())
+  name                              String                     @default("")
+  slug                              String?                    @unique
+  type                              String                     @default("independent")
+  description                       String                     @default("")
+  logo_id                           String?
+  logo_filesize                     Int?
+  logo_width                        Int?
+  logo_height                       Int?
+  logo_extension                    String?
+  cover_id                          String?
+  cover_filesize                    Int?
+  cover_width                       Int?
+  cover_height                      Int?
+  cover_extension                   String?
+  city                              String                     @default("")
+  state                             String                     @default("")
+  searchText                        String                     @default("")
+  species                           Json                       @default("[]")
+  capacity                          Int?
+  whatsapp                          String                     @default("")
+  email                             String                     @default("")
+  websiteUrl                        String                     @default("")
+  facebookUrl                       String                     @default("")
+  instagramUrl                      String                     @default("")
+  tiktokUrl                         String                     @default("")
+  donationUrl                       String                     @default("")
+  donationInfo                      String                     @default("")
+  needs                             String                     @default("")
+  status                            String                     @default("pending")
+  statusNote                        String                     @default("")
+  verifiedAt                        DateTime?
+  isAlly                            Boolean                    @default(false)
+  allySince                         DateTime?
+  allyOrder                         Int?
+  adminNotes                        String                     @default("")
+  createdBy                         User?                      @relation("RescueOrganization_createdBy", fields: [createdById], references: [id])
+  createdById                       String?                    @map("createdBy")
+  members                           RescueOrganizationMember[] @relation("RescueOrganizationMember_organization")
+  animals                           Animal[]                   @relation("Animal_organization")
+  pets                              Pet[]                      @relation("Pet_organization")
+  createdAt                         DateTime?                  @default(now())
+  updatedAt                         DateTime?                  @updatedAt
+  from_Pet_adoptedFromOrganization  Pet[]                      @relation("Pet_adoptedFromOrganization")
+  from_PetTransfer_fromOrganization PetTransfer[]              @relation("PetTransfer_fromOrganization")
+
+  @@index([status])
+  @@index([createdById])
+}
+
+model RescueOrganizationMember {
+  id                    String              @id @default(cuid())
+  organization          RescueOrganization? @relation("RescueOrganizationMember_organization", fields: [organizationId], references: [id])
+  organizationId        String?             @map("organization")
+  user                  User?               @relation("RescueOrganizationMember_user", fields: [userId], references: [id])
+  userId                String?             @map("user")
+  role                  String              @default("volunteer")
+  createdAt             DateTime?           @default(now())
+  from_Pet_fosterMember Pet[]               @relation("Pet_fosterMember")
+
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model PetTransfer {
+  id                 String              @id @default(cuid())
+  pet                Pet?                @relation("PetTransfer_pet", fields: [petId], references: [id])
+  petId              String?             @map("pet")
+  code               String              @unique @default("")
+  status             String              @default("pending")
+  expiresAt          DateTime
+  message            String              @default("")
+  fromOrganization   RescueOrganization? @relation("PetTransfer_fromOrganization", fields: [fromOrganizationId], references: [id])
+  fromOrganizationId String?             @map("fromOrganization")
+  createdBy          User?               @relation("PetTransfer_createdBy", fields: [createdById], references: [id])
+  createdById        String?             @map("createdBy")
+  redeemedBy         User?               @relation("PetTransfer_redeemedBy", fields: [redeemedById], references: [id])
+  redeemedById       String?             @map("redeemedBy")
+  redeemedAt         DateTime?
+  createdAt          DateTime?           @default(now())
+
+  @@index([petId])
+  @@index([fromOrganizationId])
+  @@index([createdById])
+  @@index([redeemedById])
 }
 
 model Review {
@@ -1133,6 +1706,481 @@ model SocialMedia {
   @@index([pet_placeId])
 }
 
+model StoreAddress {
+  id             String    @id @default(cuid())
+  user           User?     @relation("StoreAddress_user", fields: [userId], references: [id])
+  userId         String?   @map("user")
+  label          String    @default("")
+  recipientName  String    @default("")
+  phone          String    @default("")
+  street         String    @default("")
+  exteriorNumber String    @default("")
+  interiorNumber String    @default("")
+  neighborhood   String    @default("")
+  city           String    @default("")
+  stateCode      String    @default("")
+  postalCode     String    @default("")
+  references     String    @default("")
+  isDefault      Boolean   @default(false)
+  createdAt      DateTime? @default(now())
+
+  @@index([userId])
+}
+
+model StoreBrand {
+  id             String         @id @default(cuid())
+  name           String         @default("")
+  slug           String?        @unique
+  logo_id        String?
+  logo_filesize  Int?
+  logo_width     Int?
+  logo_height    Int?
+  logo_extension String?
+  isActive       Boolean        @default(true)
+  products       StoreProduct[] @relation("StoreProduct_brand")
+  createdAt      DateTime?      @default(now())
+}
+
+model StoreCategory {
+  id                          String          @id @default(cuid())
+  name                        String          @default("")
+  slug                        String?         @unique
+  parent                      StoreCategory?  @relation("StoreCategory_parent", fields: [parentId], references: [id])
+  parentId                    String?         @map("parent")
+  children                    StoreCategory[] @relation("StoreCategory_parent")
+  image_id                    String?
+  image_filesize              Int?
+  image_width                 Int?
+  image_height                Int?
+  image_extension             String?
+  order                       Int             @default(0)
+  isActive                    Boolean         @default(true)
+  products                    StoreProduct[]  @relation("StoreProduct_category")
+  createdAt                   DateTime?       @default(now())
+  from_StoreCoupon_categories StoreCoupon[]   @relation("StoreCoupon_categories")
+
+  @@index([parentId])
+}
+
+model StoreCoupon {
+  id                String                  @id @default(cuid())
+  code              String                  @unique @default("")
+  description       String                  @default("")
+  type              String                  @default("percent")
+  value             Int                     @default(0)
+  minSubtotalCents  Int?
+  maxDiscountCents  Int?
+  startsAt          DateTime?
+  endsAt            DateTime?
+  usageLimit        Int?
+  usageLimitPerUser Int?
+  usedCount         Int                     @default(0)
+  firstOrderOnly    Boolean                 @default(false)
+  isActive          Boolean                 @default(true)
+  categories        StoreCategory[]         @relation("StoreCoupon_categories")
+  products          StoreProduct[]          @relation("StoreCoupon_products")
+  redemptions       StoreCouponRedemption[] @relation("StoreCouponRedemption_coupon")
+  createdAt         DateTime?               @default(now())
+}
+
+model StoreCouponRedemption {
+  id            String       @id @default(cuid())
+  key           String       @unique @default("")
+  coupon        StoreCoupon? @relation("StoreCouponRedemption_coupon", fields: [couponId], references: [id])
+  couponId      String?      @map("coupon")
+  order         StoreOrder?  @relation("StoreCouponRedemption_order", fields: [orderId], references: [id])
+  orderId       String?      @map("order")
+  user          User?        @relation("StoreCouponRedemption_user", fields: [userId], references: [id])
+  userId        String?      @map("user")
+  discountCents Int          @default(0)
+  createdAt     DateTime?    @default(now())
+
+  @@index([couponId])
+  @@index([orderId])
+  @@index([userId])
+}
+
+model StoreOrder {
+  id                                  String                  @id @default(cuid())
+  number                              String                  @unique @default("")
+  checkoutKey                         String?                 @unique
+  user                                User?                   @relation("StoreOrder_user", fields: [userId], references: [id])
+  userId                              String?                 @map("user")
+  customerName                        String                  @default("")
+  email                               String                  @default("")
+  phone                               String                  @default("")
+  channel                             String?                 @default("web")
+  guestCheckout                       Boolean                 @default(false)
+  status                              String                  @default("open")
+  paymentStatus                       String                  @default("pending")
+  fulfillmentStatus                   String                  @default("unfulfilled")
+  unitsCount                          Int?                    @default(0)
+  subtotalCents                       Int                     @default(0)
+  couponCode                          String?
+  couponDiscountCents                 Int                     @default(0)
+  subscriptionDiscountCents           Int                     @default(0)
+  shippingCents                       Int                     @default(0)
+  totalCents                          Int                     @default(0)
+  costCents                           Int?                    @default(0)
+  paymentMethod                       String
+  stripePaymentIntentId               String?                 @unique
+  paidAt                              DateTime?
+  expiresAt                           DateTime?
+  cancelledAt                         DateTime?
+  cancelReason                        String                  @default("")
+  shipRecipientName                   String                  @default("")
+  shipPhone                           String                  @default("")
+  shipStreet                          String                  @default("")
+  shipExteriorNumber                  String                  @default("")
+  shipInteriorNumber                  String                  @default("")
+  shipNeighborhood                    String                  @default("")
+  shipCity                            String                  @default("")
+  shipStateCode                       String                  @default("")
+  shipPostalCode                      String                  @default("")
+  shipReferences                      String                  @default("")
+  customerNote                        String                  @default("")
+  adminNote                           String                  @default("")
+  searchText                          String                  @default("")
+  items                               StoreOrderItem[]        @relation("StoreOrderItem_order")
+  payments                            StorePayment[]          @relation("StorePayment_order")
+  shipments                           StoreShipment[]         @relation("StoreShipment_order")
+  events                              StoreOrderEvent[]       @relation("StoreOrderEvent_order")
+  subscription                        StoreSubscription?      @relation("StoreOrder_subscription", fields: [subscriptionId], references: [id])
+  subscriptionId                      String?                 @map("subscription")
+  createdAt                           DateTime?               @default(now())
+  updatedAt                           DateTime?               @default(now()) @updatedAt
+  from_StoreCouponRedemption_order    StoreCouponRedemption[] @relation("StoreCouponRedemption_order")
+  from_StoreSubscription_currentOrder StoreSubscription[]     @relation("StoreSubscription_currentOrder")
+
+  @@index([userId])
+  @@index([searchText])
+  @@index([subscriptionId])
+  @@index([userId, createdAt])
+  @@index([paymentStatus, createdAt])
+  @@index([fulfillmentStatus, createdAt])
+  @@index([status, expiresAt])
+  @@index([paidAt])
+}
+
+model StoreOrderEvent {
+  id         String      @id @default(cuid())
+  order      StoreOrder? @relation("StoreOrderEvent_order", fields: [orderId], references: [id])
+  orderId    String?     @map("order")
+  type       String      @default("")
+  fromStatus String      @default("")
+  toStatus   String      @default("")
+  actor      User?       @relation("StoreOrderEvent_actor", fields: [actorId], references: [id])
+  actorId    String?     @map("actor")
+  message    String      @default("")
+  isPublic   Boolean     @default(false)
+  metadata   Json?
+  createdAt  DateTime?   @default(now())
+
+  @@index([orderId])
+  @@index([actorId])
+  @@index([orderId, createdAt])
+}
+
+model StoreOrderItem {
+  id               String               @id @default(cuid())
+  order            StoreOrder?          @relation("StoreOrderItem_order", fields: [orderId], references: [id])
+  orderId          String?              @map("order")
+  product          StoreProduct?        @relation("StoreOrderItem_product", fields: [productId], references: [id])
+  productId        String?              @map("product")
+  variant          StoreProductVariant? @relation("StoreOrderItem_variant", fields: [variantId], references: [id])
+  variantId        String?              @map("variant")
+  shipment         StoreShipment?       @relation("StoreOrderItem_shipment", fields: [shipmentId], references: [id])
+  shipmentId       String?              @map("shipment")
+  name             String               @default("")
+  variantTitle     String               @default("")
+  sku              String               @default("")
+  source           String               @default("")
+  externalId       String?
+  dropiVariationId Int?
+  dropiSupplierId  Int?
+  unitPriceCents   Int
+  unitCostCents    Int?
+  quantity         Int
+  discountCents    Int                  @default(0)
+  totalCents       Int
+  reservedQuantity Int                  @default(0)
+  createdAt        DateTime?            @default(now())
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([variantId])
+  @@index([shipmentId])
+}
+
+model StorePayment {
+  id                      String      @id @default(cuid())
+  order                   StoreOrder? @relation("StorePayment_order", fields: [orderId], references: [id])
+  orderId                 String?     @map("order")
+  provider                String
+  amountCents             Int
+  status                  String      @default("pending")
+  stripePaymentIntentId   String?
+  stripeChargeId          String?     @unique
+  stripeRefundId          String?
+  refundedCents           Int?        @default(0)
+  transferProof_id        String?
+  transferProof_filesize  Int?
+  transferProof_width     Int?
+  transferProof_height    Int?
+  transferProof_extension String?
+  transferReference       String      @default("")
+  reviewedBy              User?       @relation("StorePayment_reviewedBy", fields: [reviewedById], references: [id])
+  reviewedById            String?     @map("reviewedBy")
+  reviewedAt              DateTime?
+  errorMessage            String      @default("")
+  createdAt               DateTime?   @default(now())
+  updatedAt               DateTime?   @default(now()) @updatedAt
+
+  @@index([orderId])
+  @@index([status])
+  @@index([stripePaymentIntentId])
+  @@index([reviewedById])
+}
+
+model StoreProduct {
+  id                             String                @id @default(cuid())
+  name                           String                @default("")
+  slug                           String?               @unique
+  nameSearch                     String                @default("")
+  shortDescription               String                @default("")
+  description                    String                @default("")
+  source                         String                @default("own")
+  status                         String                @default("draft")
+  isFeatured                     Boolean               @default(false)
+  publishedAt                    DateTime?
+  category                       StoreCategory?        @relation("StoreProduct_category", fields: [categoryId], references: [id])
+  categoryId                     String?               @map("category")
+  brand                          StoreBrand?           @relation("StoreProduct_brand", fields: [brandId], references: [id])
+  brandId                        String?               @map("brand")
+  animalTypes                    AnimalType[]          @relation("StoreProduct_animalTypes")
+  priceCents                     Int?                  @default(0)
+  compareAtPriceCents            Int?
+  inventoryPolicy                String                @default("tracked")
+  stockTotal                     Int?                  @default(0)
+  externalId                     String?
+  externalUrl                    String?
+  affiliateUrl                   String?
+  dropiSupplierId                Int?
+  suggestedPriceCents            Int?
+  externalSyncedAt               DateTime?
+  ratingAverage                  Float?                @default(0)
+  ratingCount                    Int?                  @default(0)
+  salesCount                     Int?                  @default(0)
+  viewsCount                     Int                   @default(0)
+  metaTitle                      String                @default("")
+  metaDescription                String                @default("")
+  variants                       StoreProductVariant[] @relation("StoreProductVariant_product")
+  images                         StoreProductImage[]   @relation("StoreProductImage_product")
+  reviews                        StoreProductReview[]  @relation("StoreProductReview_product")
+  createdAt                      DateTime?             @default(now())
+  updatedAt                      DateTime?             @default(now()) @updatedAt
+  from_Ad_storeProduct           Ad[]                  @relation("Ad_storeProduct")
+  from_StoreCoupon_products      StoreCoupon[]         @relation("StoreCoupon_products")
+  from_StoreOrderItem_product    StoreOrderItem[]      @relation("StoreOrderItem_product")
+  from_StoreWishlistItem_product StoreWishlistItem[]   @relation("StoreWishlistItem_product")
+
+  @@unique([source, externalId])
+  @@index([nameSearch])
+  @@index([source])
+  @@index([status])
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([status, categoryId])
+  @@index([status, publishedAt])
+}
+
+model StoreProductImage {
+  id              String        @id @default(cuid())
+  product         StoreProduct? @relation("StoreProductImage_product", fields: [productId], references: [id])
+  productId       String?       @map("product")
+  image_id        String?
+  image_filesize  Int?
+  image_width     Int?
+  image_height    Int?
+  image_extension String?
+  externalUrl     String?
+  alt             String        @default("")
+  order           Int           @default(1)
+  createdAt       DateTime?     @default(now())
+
+  @@index([productId])
+}
+
+model StoreProductReview {
+  id               String        @id @default(cuid())
+  key              String        @unique @default("")
+  product          StoreProduct? @relation("StoreProductReview_product", fields: [productId], references: [id])
+  productId        String?       @map("product")
+  user             User?         @relation("StoreProductReview_user", fields: [userId], references: [id])
+  userId           String?       @map("user")
+  rating           Int
+  title            String        @default("")
+  body             String        @default("")
+  status           String        @default("published")
+  verifiedPurchase Boolean       @default(false)
+  adminReply       String        @default("")
+  createdAt        DateTime?     @default(now())
+  updatedAt        DateTime?     @default(now()) @updatedAt
+
+  @@index([productId])
+  @@index([userId])
+  @@index([status])
+  @@index([productId, status, createdAt])
+}
+
+model StoreProductVariant {
+  id                                 String                  @id @default(cuid())
+  product                            StoreProduct?           @relation("StoreProductVariant_product", fields: [productId], references: [id])
+  productId                          String?                 @map("product")
+  title                              String                  @default("")
+  sku                                String?
+  options                            Json?
+  priceCents                         Int                     @default(0)
+  compareAtPriceCents                Int?
+  costCents                          Int?
+  stock                              Int                     @default(0)
+  dropiVariationId                   Int?
+  weightGrams                        Int?
+  order                              Int                     @default(1)
+  isActive                           Boolean                 @default(true)
+  createdAt                          DateTime?               @default(now())
+  from_StoreOrderItem_variant        StoreOrderItem[]        @relation("StoreOrderItem_variant")
+  from_StoreSubscriptionItem_variant StoreSubscriptionItem[] @relation("StoreSubscriptionItem_variant")
+
+  @@index([productId])
+  @@index([sku])
+}
+
+model StoreSettings {
+  id                                 Int       @id
+  shippingFlatCents                  Int       @default(9900)
+  freeShippingMinCents               Int?      @default(79900)
+  cardEnabled                        Boolean   @default(true)
+  transferEnabled                    Boolean   @default(true)
+  bankName                           String    @default("")
+  bankBeneficiary                    String    @default("")
+  bankClabe                          String    @default("")
+  bankNote                           String    @default("")
+  transferExpiryHours                Int       @default(48)
+  cardExpiryMinutes                  Int       @default(60)
+  subscriptionDiscountPercent        Int       @default(0)
+  subscriptionFreeShipping           Boolean   @default(true)
+  subscriptionReminderDays           Int       @default(3)
+  subscriptionMaxAutoIncreasePercent Int       @default(10)
+  returnPolicy                       String    @default("")
+  supportWhatsapp                    String    @default("")
+  updatedAt                          DateTime? @default(now()) @updatedAt
+}
+
+model StoreShipment {
+  id                String           @id @default(cuid())
+  order             StoreOrder?      @relation("StoreShipment_order", fields: [orderId], references: [id])
+  orderId           String?          @map("order")
+  items             StoreOrderItem[] @relation("StoreOrderItem_shipment")
+  provider          String
+  status            String           @default("pending")
+  carrier           String           @default("")
+  trackingCode      String           @default("")
+  trackingUrl       String           @default("")
+  shippingCostCents Int?
+  dropiOrderId      String?          @unique
+  dropiStatus       String           @default("")
+  dropiSupplierId   Int?
+  approvedBy        User?            @relation("StoreShipment_approvedBy", fields: [approvedById], references: [id])
+  approvedById      String?          @map("approvedBy")
+  approvedAt        DateTime?
+  shippedAt         DateTime?
+  deliveredAt       DateTime?
+  lastSyncedAt      DateTime?
+  lastError         String           @default("")
+  createdAt         DateTime?        @default(now())
+  updatedAt         DateTime?        @default(now()) @updatedAt
+
+  @@index([orderId])
+  @@index([status])
+  @@index([approvedById])
+}
+
+model StoreSubscription {
+  id                    String                  @id @default(cuid())
+  user                  User?                   @relation("StoreSubscription_user", fields: [userId], references: [id])
+  userId                String?                 @map("user")
+  pet                   Pet?                    @relation("StoreSubscription_pet", fields: [petId], references: [id])
+  petId                 String?                 @map("pet")
+  name                  String                  @default("")
+  status                String                  @default("active")
+  frequencyUnit         String                  @default("month")
+  frequencyInterval     Int                     @default(1)
+  anchorDay             Int?                    @default(1)
+  nextRunDate           DateTime?               @postgresql.Date
+  reminderSentFor       DateTime?               @postgresql.Date
+  stripePaymentMethodId String                  @default("")
+  cardBrand             String                  @default("")
+  cardLast4             String                  @default("")
+  cardExpMonth          Int?
+  cardExpYear           Int?
+  currentOrder          StoreOrder?             @relation("StoreSubscription_currentOrder", fields: [currentOrderId], references: [id])
+  currentOrderId        String?                 @map("currentOrder")
+  failedAttempts        Int                     @default(0)
+  nextRetryAt           DateTime?
+  lastFailureReason     String                  @default("")
+  pausedReason          String                  @default("")
+  cancelledAt           DateTime?
+  shipRecipientName     String                  @default("")
+  shipPhone             String                  @default("")
+  shipStreet            String                  @default("")
+  shipExteriorNumber    String                  @default("")
+  shipInteriorNumber    String                  @default("")
+  shipNeighborhood      String                  @default("")
+  shipCity              String                  @default("")
+  shipStateCode         String                  @default("")
+  shipPostalCode        String                  @default("")
+  shipReferences        String                  @default("")
+  items                 StoreSubscriptionItem[] @relation("StoreSubscriptionItem_subscription")
+  orders                StoreOrder[]            @relation("StoreOrder_subscription")
+  createdAt             DateTime?               @default(now())
+  updatedAt             DateTime?               @default(now()) @updatedAt
+
+  @@index([userId])
+  @@index([petId])
+  @@index([currentOrderId])
+  @@index([status, nextRunDate])
+  @@index([status, nextRetryAt])
+}
+
+model StoreSubscriptionItem {
+  id                     String               @id @default(cuid())
+  subscription           StoreSubscription?   @relation("StoreSubscriptionItem_subscription", fields: [subscriptionId], references: [id])
+  subscriptionId         String?              @map("subscription")
+  variant                StoreProductVariant? @relation("StoreSubscriptionItem_variant", fields: [variantId], references: [id])
+  variantId              String?              @map("variant")
+  quantity               Int                  @default(1)
+  acceptedUnitPriceCents Int                  @default(0)
+  priceStatus            String               @default("ok")
+  createdAt              DateTime?            @default(now())
+
+  @@index([subscriptionId])
+  @@index([variantId])
+}
+
+model StoreWishlistItem {
+  id        String        @id @default(cuid())
+  key       String        @unique @default("")
+  user      User?         @relation("StoreWishlistItem_user", fields: [userId], references: [id])
+  userId    String?       @map("user")
+  product   StoreProduct? @relation("StoreWishlistItem_product", fields: [productId], references: [id])
+  productId String?       @map("product")
+  createdAt DateTime?     @default(now())
+
+  @@index([userId])
+  @@index([productId])
+}
+
 model SystemRelease {
   id            String    @id @default(cuid())
   version       String    @default("")
@@ -1158,6 +2206,7 @@ model Tag {
 model TechBusinessLead {
   id                                    String                   @id @default(cuid())
   businessName                          String                   @default("")
+  businessNameSearch                    String                   @default("")
   category                              String                   @default("")
   phone                                 String                   @default("")
   email                                 String                   @default("")
@@ -1567,6 +2616,8 @@ model TechWhatsAppMessage {
   teamMemberId        String?           @map("teamMember")
   internalInitiator   User?             @relation("TechWhatsAppMessage_internalInitiator", fields: [internalInitiatorId], references: [id])
   internalInitiatorId String?           @map("internalInitiator")
+  petPlace            PetPlace?         @relation("TechWhatsAppMessage_petPlace", fields: [petPlaceId], references: [id])
+  petPlaceId          String?           @map("petPlace")
   direction           String
   source              String?           @default("api")
   senderLabel         String?
@@ -1578,6 +2629,7 @@ model TechWhatsAppMessage {
   mediaKey            String?
   mediaType           String?
   mediaFileName       String?
+  mediaLink           String?
   status              String?           @default("sent")
   sentBy              User?             @relation("TechWhatsAppMessage_sentBy", fields: [sentById], references: [id])
   sentById            String?           @map("sentBy")
@@ -1588,6 +2640,7 @@ model TechWhatsAppMessage {
   @@index([businessLeadId])
   @@index([teamMemberId])
   @@index([internalInitiatorId])
+  @@index([petPlaceId])
   @@index([direction])
   @@index([source])
   @@index([sentById])
@@ -1756,121 +2809,160 @@ model UserBlock {
 }
 
 model User {
-  id                                       String                   @id @default(cuid())
-  name                                     String                   @default("")
-  lastName                                 String                   @default("")
+  id                                       String                     @id @default(cuid())
+  name                                     String                     @default("")
+  lastName                                 String                     @default("")
   secondLastName                           String?
-  username                                 String                   @unique @default("")
-  referralCode                             String                   @unique @default("")
-  email                                    String                   @unique @default("")
+  username                                 String                     @unique @default("")
+  referralCode                             String                     @unique @default("")
+  email                                    String                     @unique @default("")
   businessEmail                            String?
   businessPhone                            String?
   password                                 String?
-  phone                                    String                   @default("")
-  whatsappNotifications                    Boolean                  @default(false)
-  roles                                    Role[]                   @relation("Role_users")
+  phone                                    String                     @default("")
+  whatsappNotifications                    Boolean                    @default(false)
+  whatsappMutedTypes                       Json?                      @default("[]")
+  roles                                    Role[]                     @relation("Role_users")
   permissions                              Json?
-  referredBy                               User?                    @relation("User_referredBy", fields: [referredById], references: [id])
-  referredById                             String?                  @map("referredBy")
-  referrals                                User[]                   @relation("User_referredBy")
-  company                                  SaasCompany?             @relation("User_company", fields: [companyId], references: [id])
-  companyId                                String?                  @map("company")
-  workspaces                               SaasWorkspace[]          @relation("SaasWorkspace_members")
-  pet_places                               PetPlace[]               @relation("PetPlace_user")
-  clinic_patients_of                       PetPlace[]               @relation("PetPlace_patients")
-  requested_pet_place_services             PetPlaceService[]        @relation("PetPlaceService_requestedBy")
-  my_appointments                          PetPlaceAppointment[]    @relation("PetPlaceAppointment_customer")
-  blog_subscriptions                       BlogSubscription[]       @relation("BlogSubscription_user")
-  businessLeadsAssigned                    TechBusinessLead[]       @relation("TechBusinessLead_salesPerson")
-  salesActivities                          TechSalesActivity[]      @relation("TechSalesActivity_assignedSeller")
-  createdBySalesActivities                 TechSalesActivity[]      @relation("TechSalesActivity_createdBy")
-  tasksResponsible                         TechTask[]               @relation("TechTask_responsible")
-  createdByTasks                           TechTask[]               @relation("TechTask_createdBy")
-  followUpTasks                            TechFollowUpTask[]       @relation("TechFollowUpTask_assignedSeller")
-  createdByFollowUpTasks                   TechFollowUpTask[]       @relation("TechFollowUpTask_createdBy")
-  proposals                                TechProposal[]           @relation("TechProposal_assignedSeller")
-  createdByProposals                       TechProposal[]           @relation("TechProposal_createdBy")
-  projectsResponsible                      SaasProject[]            @relation("SaasProject_responsible")
-  leadSyncLogs                             TechLeadSyncLog[]        @relation("TechLeadSyncLog_user")
-  inegiSyncLogs                            TechInegiSyncLog[]       @relation("TechInegiSyncLog_user")
-  aiCallLogs                               TechAiCallLog[]          @relation("TechAiCallLog_user")
-  googleCalendarAccounts                   GoogleCalendarAccount[]  @relation("GoogleCalendarAccount_user")
-  connectedGoogleCalendarAccounts          GoogleCalendarAccount[]  @relation("GoogleCalendarAccount_connectedByUser")
-  createdCalendarEvents                    TechCalendarEvent[]      @relation("TechCalendarEvent_createdBy")
-  whatsappMessagesSent                     TechWhatsAppMessage[]    @relation("TechWhatsAppMessage_sentBy")
-  whatsappMessagesAsTeamMember             TechWhatsAppMessage[]    @relation("TechWhatsAppMessage_teamMember")
-  whatsappInternalChatsStarted             TechWhatsAppMessage[]    @relation("TechWhatsAppMessage_internalInitiator")
-  aiInsights                               TechAiInsight[]          @relation("TechAiInsight_salesPerson")
-  saasSubscriptionLogs                     SaasSubscriptionLog[]    @relation("SaasSubscriptionLog_user")
-  authLogs                                 UserAuthLog[]            @relation("UserAuthLog_user")
-  quotationsCreated                        SaasQuotation[]          @relation("SaasQuotation_createdBy")
-  quotationsAssignedSeller                 SaasQuotation[]          @relation("SaasQuotation_assignedSeller")
+  referredBy                               User?                      @relation("User_referredBy", fields: [referredById], references: [id])
+  referredById                             String?                    @map("referredBy")
+  referrals                                User[]                     @relation("User_referredBy")
+  company                                  SaasCompany?               @relation("User_company", fields: [companyId], references: [id])
+  companyId                                String?                    @map("company")
+  workspaces                               SaasWorkspace[]            @relation("SaasWorkspace_members")
+  pet_places                               PetPlace[]                 @relation("PetPlace_user")
+  clinic_patients_of                       PetPlace[]                 @relation("PetPlace_patients")
+  requested_pet_place_services             PetPlaceService[]          @relation("PetPlaceService_requestedBy")
+  my_appointments                          PetPlaceAppointment[]      @relation("PetPlaceAppointment_customer")
+  blog_subscriptions                       BlogSubscription[]         @relation("BlogSubscription_user")
+  businessLeadsAssigned                    TechBusinessLead[]         @relation("TechBusinessLead_salesPerson")
+  salesActivities                          TechSalesActivity[]        @relation("TechSalesActivity_assignedSeller")
+  createdBySalesActivities                 TechSalesActivity[]        @relation("TechSalesActivity_createdBy")
+  tasksResponsible                         TechTask[]                 @relation("TechTask_responsible")
+  createdByTasks                           TechTask[]                 @relation("TechTask_createdBy")
+  followUpTasks                            TechFollowUpTask[]         @relation("TechFollowUpTask_assignedSeller")
+  createdByFollowUpTasks                   TechFollowUpTask[]         @relation("TechFollowUpTask_createdBy")
+  proposals                                TechProposal[]             @relation("TechProposal_assignedSeller")
+  createdByProposals                       TechProposal[]             @relation("TechProposal_createdBy")
+  projectsResponsible                      SaasProject[]              @relation("SaasProject_responsible")
+  leadSyncLogs                             TechLeadSyncLog[]          @relation("TechLeadSyncLog_user")
+  inegiSyncLogs                            TechInegiSyncLog[]         @relation("TechInegiSyncLog_user")
+  aiCallLogs                               TechAiCallLog[]            @relation("TechAiCallLog_user")
+  googleCalendarAccounts                   GoogleCalendarAccount[]    @relation("GoogleCalendarAccount_user")
+  connectedGoogleCalendarAccounts          GoogleCalendarAccount[]    @relation("GoogleCalendarAccount_connectedByUser")
+  createdCalendarEvents                    TechCalendarEvent[]        @relation("TechCalendarEvent_createdBy")
+  whatsappMessagesSent                     TechWhatsAppMessage[]      @relation("TechWhatsAppMessage_sentBy")
+  whatsappMessagesAsTeamMember             TechWhatsAppMessage[]      @relation("TechWhatsAppMessage_teamMember")
+  whatsappInternalChatsStarted             TechWhatsAppMessage[]      @relation("TechWhatsAppMessage_internalInitiator")
+  aiInsights                               TechAiInsight[]            @relation("TechAiInsight_salesPerson")
+  saasSubscriptionLogs                     SaasSubscriptionLog[]      @relation("SaasSubscriptionLog_user")
+  authLogs                                 UserAuthLog[]              @relation("UserAuthLog_user")
+  quotationsCreated                        SaasQuotation[]            @relation("SaasQuotation_createdBy")
+  quotationsAssignedSeller                 SaasQuotation[]            @relation("SaasQuotation_assignedSeller")
   profileImage_id                          String?
   profileImage_filesize                    Int?
   profileImage_width                       Int?
   profileImage_height                      Int?
   profileImage_extension                   String?
-  birthday                                 DateTime?                @postgresql.Date
-  smsRegistrationId                        String                   @default("")
-  verified                                 Boolean                  @default(false)
-  product                                  String                   @default("pet")
-  userTest                                 Boolean                  @default(false)
-  salesPersonVerified                      Boolean                  @default(false)
-  salesComission                           Int?                     @default(10)
-  bank                                     String                   @default("")
+  birthday                                 DateTime?                  @postgresql.Date
+  smsRegistrationId                        String                     @default("")
+  verified                                 Boolean                    @default(false)
+  product                                  String                     @default("pet")
+  userTest                                 Boolean                    @default(false)
+  salesPersonVerified                      Boolean                    @default(false)
+  salesComission                           Int?                       @default(10)
+  bank                                     String                     @default("")
   clabe                                    String?
   cardNumber                               String?
   stripeCustomerId                         String?
-  saasPaymentMethods                       SaasPaymentMethod[]      @relation("SaasPaymentMethod_user")
-  saasPayments                             SaasPayment[]            @relation("SaasPayment_user")
-  techStatusBusinessLeads                  TechStatusBusinessLead[] @relation("TechStatusBusinessLead_salesPerson")
-  createdAt                                DateTime?                @default(now())
+  saasPaymentMethods                       SaasPaymentMethod[]        @relation("SaasPaymentMethod_user")
+  saasPayments                             SaasPayment[]              @relation("SaasPayment_user")
+  techStatusBusinessLeads                  TechStatusBusinessLead[]   @relation("TechStatusBusinessLead_salesPerson")
+  createdAt                                DateTime?                  @default(now())
   lastLoginAt                              DateTime?
-  onboardingState                          Json?                    @default("{}")
-  petAlertsEnabled                         Boolean                  @default(false)
+  onboardingState                          Json?                      @default("{}")
+  bio                                      String                     @default("")
+  publicProfileEnabled                     Boolean                    @default(true)
+  showPhoneOnProfile                       Boolean                    @default(false)
+  showEmailOnProfile                       Boolean                    @default(false)
+  petAlertsEnabled                         Boolean                    @default(false)
   alertLat                                 Float?
   alertLng                                 Float?
-  alertRadiusKm                            Int?                     @default(5)
+  alertRadiusKm                            Int?                       @default(5)
+  eventAlertsEnabled                       Boolean                    @default(true)
+  alertCity                                String?
+  alertCityKey                             String?
+  alertStateCode                           String?
   suspendedAt                              DateTime?
   suspendedReason                          String?
-  sessionVersion                           Int?                     @default(0)
+  sessionVersion                           Int?                       @default(0)
   anonymizedAt                             DateTime?
   signupAttribution                        Json?
-  from_ActivityEvent_actor                 ActivityEvent[]          @relation("ActivityEvent_actor")
-  from_Notification_recipient              Notification[]           @relation("Notification_recipient")
-  from_Ad_user                             Ad[]                     @relation("Ad_user")
-  from_Animal_user                         Animal[]                 @relation("Animal_user")
-  from_Animal_facebookPublishedBy          Animal[]                 @relation("Animal_facebookPublishedBy")
-  from_AnimalComment_user                  AnimalComment[]          @relation("AnimalComment_user")
-  from_AnimalFavorite_user                 AnimalFavorite[]         @relation("AnimalFavorite_user")
-  from_AnimalView_user                     AnimalView[]             @relation("AnimalView_user")
-  from_Cart_user                           Cart[]                   @relation("Cart_user")
-  from_Order_user                          Order[]                  @relation("Order_user")
-  from_PaymentMethod_user                  PaymentMethod[]          @relation("PaymentMethod_user")
-  from_Pet_user                            Pet[]                    @relation("Pet_user")
-  from_PetPlaceLike_user                   PetPlaceLike[]           @relation("PetPlaceLike_user")
-  from_Post_author                         Post[]                   @relation("Post_author")
-  from_PostComment_user                    PostComment[]            @relation("PostComment_user")
-  from_PostFavorite_user                   PostFavorite[]           @relation("PostFavorite_user")
-  from_PostLike_user                       PostLike[]               @relation("PostLike_user")
-  from_PostView_user                       PostView[]               @relation("PostView_user")
-  from_Review_user                         Review[]                 @relation("Review_user")
-  from_SaasCompany_accountManager          SaasCompany[]            @relation("SaasCompany_accountManager")
-  from_SaasCompanyNote_author              SaasCompanyNote[]        @relation("SaasCompanyNote_author")
-  from_SaasReferralCommission_referrer     SaasReferralCommission[] @relation("SaasReferralCommission_referrer")
-  from_SaasReferralCommission_referredUser SaasReferralCommission[] @relation("SaasReferralCommission_referredUser")
-  from_TechLeadStageChange_changedBy       TechLeadStageChange[]    @relation("TechLeadStageChange_changedBy")
-  from_TokenNotification_user              TokenNotification[]      @relation("TokenNotification_user")
-  from_ContentReport_reporter              ContentReport[]          @relation("ContentReport_reporter")
-  from_ContentReport_reportedUser          ContentReport[]          @relation("ContentReport_reportedUser")
-  from_UserBlock_blocker                   UserBlock[]              @relation("UserBlock_blocker")
-  from_UserBlock_blocked                   UserBlock[]              @relation("UserBlock_blocked")
-  from_UserActivityDay_user                UserActivityDay[]        @relation("UserActivityDay_user")
-  from_WishList_user                       WishList[]               @relation("WishList_user")
+  from_ActivityEvent_actor                 ActivityEvent[]            @relation("ActivityEvent_actor")
+  from_ErrorIssue_resolvedBy               ErrorIssue[]               @relation("ErrorIssue_resolvedBy")
+  from_BlockedIp_createdBy                 BlockedIp[]                @relation("BlockedIp_createdBy")
+  from_Notification_recipient              Notification[]             @relation("Notification_recipient")
+  from_Ad_advertiserUser                   Ad[]                       @relation("Ad_advertiserUser")
+  from_Animal_user                         Animal[]                   @relation("Animal_user")
+  from_Animal_facebookPublishedBy          Animal[]                   @relation("Animal_facebookPublishedBy")
+  from_AnimalClaim_claimant                AnimalClaim[]              @relation("AnimalClaim_claimant")
+  from_AnimalClaim_previousUser            AnimalClaim[]              @relation("AnimalClaim_previousUser")
+  from_AnimalClaim_resolvedBy              AnimalClaim[]              @relation("AnimalClaim_resolvedBy")
+  from_AdoptionApplication_applicant       AdoptionApplication[]      @relation("AdoptionApplication_applicant")
+  from_AdoptionApplication_decidedBy       AdoptionApplication[]      @relation("AdoptionApplication_decidedBy")
+  from_AnimalComment_user                  AnimalComment[]            @relation("AnimalComment_user")
+  from_AnimalFavorite_user                 AnimalFavorite[]           @relation("AnimalFavorite_user")
+  from_AnimalSighting_user                 AnimalSighting[]           @relation("AnimalSighting_user")
+  from_AnimalView_user                     AnimalView[]               @relation("AnimalView_user")
+  from_Donation_user                       Donation[]                 @relation("Donation_user")
+  from_Cart_user                           Cart[]                     @relation("Cart_user")
+  from_Order_user                          Order[]                    @relation("Order_user")
+  from_PawAccount_user                     PawAccount[]               @relation("PawAccount_user")
+  from_PawTransaction_user                 PawTransaction[]           @relation("PawTransaction_user")
+  from_PaymentMethod_user                  PaymentMethod[]            @relation("PaymentMethod_user")
+  from_PetOwner_user                       PetOwner[]                 @relation("PetOwner_user")
+  from_PetHealthRecord_createdBy           PetHealthRecord[]          @relation("PetHealthRecord_createdBy")
+  from_PetPlaceLike_user                   PetPlaceLike[]             @relation("PetPlaceLike_user")
+  from_PetEvent_user                       PetEvent[]                 @relation("PetEvent_user")
+  from_PetEvent_reviewedBy                 PetEvent[]                 @relation("PetEvent_reviewedBy")
+  from_PetEventInterest_user               PetEventInterest[]         @relation("PetEventInterest_user")
+  from_Post_author                         Post[]                     @relation("Post_author")
+  from_PostComment_user                    PostComment[]              @relation("PostComment_user")
+  from_PostFavorite_user                   PostFavorite[]             @relation("PostFavorite_user")
+  from_PostLike_user                       PostLike[]                 @relation("PostLike_user")
+  from_PostView_user                       PostView[]                 @relation("PostView_user")
+  from_RescueOrganization_createdBy        RescueOrganization[]       @relation("RescueOrganization_createdBy")
+  from_RescueOrganizationMember_user       RescueOrganizationMember[] @relation("RescueOrganizationMember_user")
+  from_PetTransfer_createdBy               PetTransfer[]              @relation("PetTransfer_createdBy")
+  from_PetTransfer_redeemedBy              PetTransfer[]              @relation("PetTransfer_redeemedBy")
+  from_Review_user                         Review[]                   @relation("Review_user")
+  from_SaasCompany_accountManager          SaasCompany[]              @relation("SaasCompany_accountManager")
+  from_SaasCompanyNote_author              SaasCompanyNote[]          @relation("SaasCompanyNote_author")
+  from_SaasReferralCommission_referrer     SaasReferralCommission[]   @relation("SaasReferralCommission_referrer")
+  from_SaasReferralCommission_referredUser SaasReferralCommission[]   @relation("SaasReferralCommission_referredUser")
+  from_StoreAddress_user                   StoreAddress[]             @relation("StoreAddress_user")
+  from_StoreCouponRedemption_user          StoreCouponRedemption[]    @relation("StoreCouponRedemption_user")
+  from_StoreOrder_user                     StoreOrder[]               @relation("StoreOrder_user")
+  from_StoreOrderEvent_actor               StoreOrderEvent[]          @relation("StoreOrderEvent_actor")
+  from_StorePayment_reviewedBy             StorePayment[]             @relation("StorePayment_reviewedBy")
+  from_StoreProductReview_user             StoreProductReview[]       @relation("StoreProductReview_user")
+  from_StoreShipment_approvedBy            StoreShipment[]            @relation("StoreShipment_approvedBy")
+  from_StoreSubscription_user              StoreSubscription[]        @relation("StoreSubscription_user")
+  from_StoreWishlistItem_user              StoreWishlistItem[]        @relation("StoreWishlistItem_user")
+  from_TechLeadStageChange_changedBy       TechLeadStageChange[]      @relation("TechLeadStageChange_changedBy")
+  from_TokenNotification_user              TokenNotification[]        @relation("TokenNotification_user")
+  from_ContentReport_reporter              ContentReport[]            @relation("ContentReport_reporter")
+  from_ContentReport_reportedUser          ContentReport[]            @relation("ContentReport_reportedUser")
+  from_UserBlock_blocker                   UserBlock[]                @relation("UserBlock_blocker")
+  from_UserBlock_blocked                   UserBlock[]                @relation("UserBlock_blocked")
+  from_UserActivityDay_user                UserActivityDay[]          @relation("UserActivityDay_user")
+  from_WishList_user                       WishList[]                 @relation("WishList_user")
 
   @@index([referredById])
   @@index([companyId])
   @@index([product])
+  @@index([alertCityKey])
+  @@index([alertStateCode])
 }
 
 model UserActivityDay {
@@ -1908,6 +3000,7 @@ model UserAuthLog {
 
   @@index([userId])
   @@index([step])
+  @@index([ip])
 }
 
 model WishList {

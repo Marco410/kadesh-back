@@ -494,6 +494,11 @@ export const ANIMAL_LOGS_OPTIONS = [
     label: "En adopción",
     value: "in_adoption",
   },
+  {
+    // Cierre sin hogar: falleció o se dejó de buscar (ver `Animal.outcome`).
+    label: "Caso cerrado",
+    value: "closed",
+  },
 
 ];
 
@@ -561,37 +566,6 @@ export const PET_PLACES_SEED_LOCATION = {
   lat: Number(process.env.PET_PLACES_SEED_LAT) || 19.4326,
   lng: Number(process.env.PET_PLACES_SEED_LNG) || -99.1332,
 };
-
-export const TYPES_AD = [
-  {
-    label: "Producto",
-    value: "product",
-  },
-  {
-    label: "Lugar",
-    value: "pet_place",
-  },
-  {
-    label: "Servicio",
-    value: "service",
-  },
-  
-];
-
-export const STATUS_AD = [
-  {
-    label: "Pendiente",
-    value: "pending",
-  },
-  {
-    label: "Aprobado",
-    value: "approved",
-  },
-  {
-    label: "Rechazado",
-    value: "rejected",
-  }
-];
 
 /** Etiquetas de categorías creadas cuando el nombre era un valor fijo. Las nuevas guardan el texto visible. */
 export const POST_CATEGORIES = [

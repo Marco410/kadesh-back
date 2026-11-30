@@ -5,12 +5,16 @@ import { withAuth, session } from "./auth/auth";
 import { sessionEndedNoticePlugin, withSessionGuards } from "./auth/sessionGuards";
 import { impersonationReadOnlyPlugin } from "./auth/impersonation";
 import { appErrorsPlugin } from "./utils/activity/appErrorsPlugin";
+import { rateLimitPlugin } from "./utils/security/rateLimitPlugin";
+import { registerIpBlocklist } from "./utils/security/blockedIps";
 import extendGraphqlSchema from "./graphql/extendedSchema";
 import { isPlatformAdmin } from "./utils/access/tenant";
 import registerWhatsAppWebhook from "./webhooks/whatsapp";
 import registerClickUpWebhook from "./webhooks/clickup";
 import registerMetaDataDeletionWebhook from "./webhooks/metaDataDeletion";
 import registerStripeWebhook from "./webhooks/stripe";
+import registerMetaCatalogFeed from "./feeds/metaCatalogFeed";
+import { logPlatformWhatsappStatus } from "./utils/notifications/whatsapp";
 
 // Setup environment variables
 const path = require("path");
@@ -87,6 +91,21 @@ const storage: Record<string, any> = {
           type: "image",
           pathPrefix: prefix("ads/"),
         },
+        s3_events: {
+          ...s3Common,
+          type: "image",
+          pathPrefix: prefix("events/"),
+        },
+        s3_rescue: {
+          ...s3Common,
+          type: "image",
+          pathPrefix: prefix("rescue/"),
+        },
+        s3_store: {
+          ...s3Common,
+          type: "image",
+          pathPrefix: prefix("store/"),
+        },
         s3_tech_files: {
           ...s3Common,
           type: "file",
@@ -141,6 +160,24 @@ const storage: Record<string, any> = {
           serverRoute: { path: "/images" },
           storagePath: "public/images",
         },
+        s3_events: {
+          kind: "local",
+          type: "image",
+          serverRoute: { path: "/images" },
+          storagePath: "public/images",
+        },
+        s3_rescue: {
+          kind: "local",
+          type: "image",
+          serverRoute: { path: "/images" },
+          storagePath: "public/images",
+        },
+        s3_store: {
+          kind: "local",
+          type: "image",
+          serverRoute: { path: "/images" },
+          storagePath: "public/images",
+        },
         s3_tech_files: {
           kind: "local",
           type: "file",
@@ -161,7 +198,9 @@ export default withSessionGuards(withAuth(
   config({
     db: {
       provider: "postgresql",
-      url: `postgres://${process.env.POSTGRES_USER}:${process.env.POSTGRES_PASSWORD}@${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.POSTGRES_DB}?connect_timeout=300`,
+      // Sin connection_limit, Prisma abre núcleos × 2 + 1 conexiones y en Railway cuenta los
+      // núcleos del host (97 conexiones). Cada una le cuesta RAM a Postgres aunque esté inactiva.
+      url: `postgres://${process.env.POSTGRES_USER}:${process.env.POSTGRES_PASSWORD}@${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.POSTGRES_DB}?connect_timeout=300&connection_limit=${Number(process.env.DB_CONNECTION_LIMIT) || 5}&pool_timeout=${Number(process.env.DB_POOL_TIMEOUT) || 20}`,
       prismaClientPath: "node_modules/.prisma/client",
     },
     ui: {
@@ -172,10 +211,16 @@ export default withSessionGuards(withAuth(
       maxFileSize: 200 * 1024 * 1024,
       port: Number(process.env.LOCAL_PORT) || 3001,
       extendExpressApp: (app, context) => {
+        // IPs bloqueadas desde Operaciones → Seguridad: cortan antes de la sesión y de Apollo.
+        registerIpBlocklist(app, context);
+        // Dice en el log de arranque si los avisos a admins por WhatsApp pueden salir.
+        logPlatformWhatsappStatus();
         registerWhatsAppWebhook(app, context);
         registerClickUpWebhook(app, context);
         registerMetaDataDeletionWebhook(app, context);
         registerStripeWebhook(app, context);
+        // Feed de la tienda de Kadesh Pet para el catálogo de Meta y URLs estables de sus fotos.
+        registerMetaCatalogFeed(app, context);
       },
     },
     storage,
@@ -192,6 +237,8 @@ export default withSessionGuards(withAuth(
           sessionEndedNoticePlugin,
           // Errores que ve alguien con sesión: quedan en Actividad → Errores (sin variables).
           appErrorsPlugin,
+          // Límites contra abuso (registros, reportes, comentarios, reseñas, contacto…).
+          rateLimitPlugin,
           {
             async requestDidStart() {
               return {

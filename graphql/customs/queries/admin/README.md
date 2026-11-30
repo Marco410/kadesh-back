@@ -81,10 +81,13 @@ Línea de tiempo unificada a partir de los logs que ya existen:
 | `calendar` | Fallos de `TechGoogleCalendarSyncLog` |
 | `team` | `ActivityEvent`: roles, permisos, altas de personas, espacios, datos de la empresa |
 | `product` | `ActivityEvent`: navegación (secciones, módulos bloqueados, tours). **No entra en "todo"**: solo si se pide |
+| `errors` | `ActivityEvent`: `app.error` (servidor) y `app.client_error` (navegador) |
+| `pet` | `ActivityEvent`: reportes, estados, comentarios, reclamos, veterinarias y reseñas de Kadesh Pet |
+| `security` | `ActivityEvent`: límites rebasados (`security.rate_limited`) |
 
 Además, `ActivityEvent` aporta a cada tipo sus eventos propios (cambios del CRM, ciclo de Stripe, ajustes, registro del admin). La categoría del evento es el tipo del feed. Los tipos de `FEED_HIDDEN_EVENT_TYPES` no se muestran porque ya salen de su tabla (cotización enviada/aceptada, cobro fallido o reembolsado). Antes de migrar esa tabla no existe y la fuente devuelve vacío.
 
-Filtros: `companyId`, `userId` (en eventos propios: lo que hizo la persona y lo que le hicieron a su cuenta), `types`, `onlyErrors`, `search`. Pagina por cursor: `before` = `occurredAt` del último item; `nextBefore` trae el siguiente. Cada fuente pide `take + 1` filas, se mezclan por fecha y se corta.
+Filtros: `companyId`, `userId` (en eventos propios: lo que hizo la persona y lo que le hicieron a su cuenta), `types`, `onlyErrors`, `search` (también mensaje de error, IP y pantalla), `app` (solo eventos propios), `ip` (eventos y accesos) y `fingerprint` (ocurrencias de un error de la bandeja). Cada item trae `ip`, `userAgent`, `app` y `page` (los accesos solo IP y navegador). Pagina por cursor: `before` = `occurredAt` del último item; `nextBefore` trae el siguiente. Cada fuente pide `take + 1` filas, se mezclan por fecha y se corta.
 
 ### Analítica (Fase 4)
 
@@ -124,7 +127,71 @@ Empresas registradas por canal, página de entrada y campaña (`User.signupAttri
 
 Velocidad comercial desde `TechLeadStageChange`, actividades y WhatsApp: cierre, ciclo de venta, por etapa (entraron, avanzaron, perdidos, días, estancados), primer contacto, WhatsApp y una lista por empresa (más estancados primero). `dataSince` = desde cuándo hay historial. Ver `docs/operaciones/decisiones.md`.
 
-`adminCompanyInsights.appErrors` y el motivo `app_errors` de "Requiere atención" salen de `app.error` (plugin `utils/activity/appErrorsPlugin.ts`).
+`adminCompanyInsights.appErrors` y el motivo `app_errors` de "Requiere atención" salen de `app.error` y `app.client_error` (`APP_ERROR_TYPES`).
+
+### Control y seguridad (Fase 6)
+
+#### `adminErrorIssues(input: { app, status, days, search, take })` / `adminOpenErrorIssuesCount`
+
+Bandeja de Errores: `app.*` agrupados por `fingerprint` con veces, personas (con sesión), ocurrencias sin sesión, primera y última vez, apps, pantalla y user agents más comunes. El estado vive en `ErrorIssue`; un resuelto que vuelve a pasar sale como abierto con `reopened: true`. `adminOpenErrorIssuesCount` es el globo del menú (abiertos con actividad en 24 h). Se cambia con `adminSetErrorIssueStatus(fingerprint, status, note)`.
+
+#### `adminPersonDevices(userId, days = 90)`
+
+Dispositivos (IP + navegador) de una persona desde `ActivityEvent` y `UserAuthLog`, y otras cuentas que usaron sus IPs. Una IP con más de 15 cuentas se marca `crowded` y no lista personas (red compartida).
+
+#### `adminSecuritySummary(days = 7)` / `adminBlockedIps`
+
+Límites rebasados por IP, regla y persona; IPs con 2 o más cuentas nuevas; IPs bloqueadas. Se bloquea con `adminBlockIp(ip, reason, days, force)` y se quita con `adminUnblockIp(ip)`.
+
+### Kadesh Pet
+
+#### `adminAnimals(...)` / `adminAnimalDetail(id)`
+
+Lista y detalle de animales de la pestaña Kadesh Pet → Animales (ver `models/Pet/Animal/README.md`).
+
+#### `adminNotificationLog(product, type, channel, result, search, entityId, days, take, skip)`
+
+Kadesh Pet → Avisos. Cada aviso (una fila por destinatario) con a dónde se fue: campana (`readAt`), push y WhatsApp (ver «Entrega» en `models/Notification/README.md`). `channel`: `push` / `whatsapp` / todos. `result`: `delivered` (WhatsApp incluye «aceptado» mientras llega el acuse), `failed`, `skipped` (sin app o WhatsApp no mandado) o todos. `days` 1–365 (7 por defecto). `summary` y `types` salen de la misma ventana, sin el filtro de canal (y `types` sin el de tipo).
+
+#### `adminZoneAlerts(search, status, take, skip)` / `adminZoneAlertPreview(lat, lng)`
+
+Kadesh Pet → Alertas de zona. Personas con alertas encendidas o con zona elegida; `status`: `active` (encendidas y con zona), `inactive` o `all`. Cada fila trae su zona, radio, dispositivos con push, estado de WhatsApp (`on`, `off`, `no_phone`, `muted`) y alertas recibidas en 30 días. `adminZoneAlertPreview` dice quién recibiría una alerta en un punto con `findZoneAlertCandidates` (la misma regla que la alerta real) y marca a quien ya llegó al tope del día; no manda nada. Las acciones están en la mutación `adminUpdateZoneAlerts` (`mutations/admin/zoneAlerts.ts`), que deja `admin.zone_alerts_updated` en la actividad.
+
+#### `adminPetSummary(input: { days })`
+
+Cifras de Kadesh Pet → Resumen. `days` (7–3650) es la ventana de "nuevos en el periodo" y de la interacción; `null` = todo el historial (`newPrevPeriod` queda en 0).
+
+- `animals`: total, nuevos (y los del periodo anterior, para el % de cambio), publicados y sin publicar en Facebook, duplicados fusionados, y desgloses por estatus actual (siempre los 8 de `ANIMAL_LOGS_OPTIONS` + `none`, en ese orden), tipo (`AnimalType.name`), origen (`user` / `admin`), `reportedBy`, y top 8 de estados y ciudades del último registro de la bitácora.
+- `places`: fichas, veterinarias (tipo `veterinary`), verificadas, importadas de Google (`google_place_id`), reseñas, likes, nuevas, y desgloses por `claimStatus`, tipo y top 8 de estados.
+- `users`: cuentas de Kadesh Pet (total y nuevas).
+- `engagement`: vistas, vistas con sesión, favoritos y comentarios (`kind = comment`) en la ventana, y los 5 animales más vistos.
+- `pending`: reclamos de animales, fichas en revisión, servicios por aprobar y animales sin publicar en Facebook.
+
+#### `adminPetSeries(input: { metric, granularity, range, breakdown, placeType })`
+
+Serie para las gráficas del Resumen.
+
+| `metric` | Fecha que cuenta |
+|---|---|
+| `animals` | `Animal.createdAt` (sin duplicados fusionados) |
+| `places_created` | `PetPlace.createdAt` (casi todas se importan solas de Google) |
+| `places_claimed` | `PetPlace.claimedAt` (último reclamo de cada ficha) |
+| `places_verified` | `PetPlace.verifiedAt` |
+| `pet_users` | `User.createdAt` de cuentas de Pet |
+
+- `granularity`: `day | week | month` (default `week`). Semanas de lunes, como `date_trunc('week')`.
+- `range`: `30d | 90d | 180d | 365d | all` (default `90d`). El primer periodo se completa (si el rango empieza un miércoles, la semana arranca el lunes). `all` empieza en el primer registro de la métrica. Con `day` nunca más de 90 barras: el rango se recorta y `from` dice desde cuándo. Tope general: 400 puntos.
+- `breakdown` (solo `animals`): `none | status | origin`. `segments` suma el `total` de cada punto.
+- `placeType` (solo `places_*`): un `PetPlaceType.value`.
+- El periodo de hoy va incluido aunque esté a medias (`to` es su inicio).
+
+Reglas de las dos queries:
+
+- Estatus de un animal = su registro más reciente en la bitácora (`date_status` y luego `createdAt`), igual que `adminAnimals` y `petLandingStats`. "Registrado" (la etiqueta guardada como valor) cuenta como `register`; sin bitácora o un valor desconocido = `none`.
+- Los duplicados fusionados (`duplicateOf`) no cuentan en nada: por eso `animals.total + duplicatesMerged` = `petLandingStats.animals`.
+- Origen `admin` = quien lo publicó tiene el rol admin, igual que el filtro "Publicado por" de la lista.
+- Usuarios de Pet = `product = pet`, sin empresa y sin `userTest`. Las cuentas de Negocios anteriores a `User.product` quedaron como `pet`; se distinguen porque tienen empresa.
+- Días en hora de CDMX; los periodos vacíos se rellenan en 0.
 
 ## Invariantes
 
@@ -160,3 +227,11 @@ Por qué: la sesión dura 30 días. Con solo `lastLoginAt`, un equipo que usa el
 Qué: seis queries nuevas (salud, activación, retención, uso, demanda y adquisición), salud en `adminCompanies` y dos motivos nuevos en "Requiere atención".
 
 Por qué: el equipo necesitaba saber a quién llamar (riesgo de baja), a quién venderle más y qué canales traen clientes que sí usan y pagan. Todo sale de tablas que ya existían (resumen diario, latido, logs) más un campo nuevo, `User.signupAttribution`. La salud es una regla explicable y no un modelo: con pocas empresas un modelo no sería confiable. Detalle en `docs/operaciones/decisiones.md`.
+
+### 2026-11-03 — Resumen de Kadesh Pet con dos queries
+
+Qué: `adminPetSummary` (cifras del momento y de la ventana) y `adminPetSeries` (una serie por gráfica), en `adminPet.ts`.
+
+Por qué: el estatus vive en la bitácora y hay que tomar el último registro de cada animal; contarlo en el front obligaría a bajar todas las bitácoras. La serie va aparte para que cambiar de agrupación o desglose no recalcule todo el resumen. La agrupación se hace en SQL sobre la hora de CDMX (`AT TIME ZONE`), con una consulta por métrica porque la columna de fecha no se puede parametrizar.
+
+Qué no hacer: no contar estatus con `logs: { some: { status } }` (trae animales que alguna vez lo tuvieron); no sumar duplicados fusionados; no pedir barras por día de más de 90 días.

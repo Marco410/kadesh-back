@@ -10,7 +10,11 @@ import {
 import { animalChildAccess, validateAnimalChildOwner } from "../Animal.access";
 import { ANIMAL_LOGS_OPTIONS } from "../../../../utils/constants/constants";
 import { animalLogSlugAfterOperation } from "../Animal.hooks";
+import { syncAnimalOutcomeFromLog } from "../Animal.outcome";
+import { touchAnimalActivity } from "../Animal.followUp";
+import { logAnimalLogActivity } from "../../../../utils/pet/petActivity";
 import { fillCityFromCoordinates } from "../../../../utils/pet/animalReport";
+import { syncAnimalLogFacebookComment } from "./AnimalLog.facebookComment";
 
 export default list({
   access: animalChildAccess,
@@ -20,9 +24,9 @@ export default list({
       const data = { ...resolvedData };
       const shouldFill =
         operation === "create" ||
-        "city" in data ||
-        "lat" in data ||
-        "lng" in data;
+        data.city !== undefined ||
+        data.lat !== undefined ||
+        data.lng !== undefined;
       if (!shouldFill) return data;
       const city = typeof data.city === "string" ? data.city : "";
       const lat = typeof data.lat === "string" ? data.lat : "";
@@ -44,7 +48,17 @@ export default list({
       if (!String(data.postalCode || "").trim()) data.postalCode = place.postalCode;
       return data;
     },
-    ...animalLogSlugAfterOperation,
+    afterOperation: async (args: any) => {
+      await animalLogSlugAfterOperation.afterOperation(args);
+      // Desenlace del caso (`Animal.outcome`): se llena con una bitácora final y se limpia al reabrir.
+      await syncAnimalOutcomeFromLog(args);
+      // Novedades del caso: reinicia los recordatorios de seguimiento y lo regresa al mapa.
+      await touchAnimalActivity(args);
+      // Actividad de Kadesh Pet: cambio de estado o bitácora borrada.
+      void logAnimalLogActivity(args);
+      // Comentario en el post de Facebook del animal (si ya tiene post). No frena la operación.
+      void syncAnimalLogFacebookComment(args);
+    },
   },
   fields: {
     animal: relationship({
@@ -85,6 +99,13 @@ export default list({
       },
     }),
     last_seen: checkbox(),
+    /** Comentario que dejó este registro en el post de Facebook del animal (se borra con el registro). */
+    facebookCommentId: text({
+      ui: {
+        itemView: { fieldMode: "read" },
+        description: "Id del comentario en el post de la Página de Facebook de Pet",
+      },
+    }),
     createdAt: timestamp({
       defaultValue: {
         kind: "now",

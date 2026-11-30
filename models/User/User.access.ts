@@ -158,12 +158,34 @@ export const userCompanyFieldAccess = {
 };
 
 /** Zona y estado de las alertas de Pet: solo la propia persona (o un admin) las ve y las cambia. */
+/**
+ * Perfil público de Kadesh Pet (`bio`, `publicProfileEnabled`, `showPhoneOnProfile`,
+ * `showEmailOnProfile`): los lee y edita la propia persona (o un admin). Lo que ve el público sale
+ * de `publicUserProfile`, que respeta estas opciones.
+ */
+export const userPublicProfileFieldAccess = {
+  read: ({ session, item }: any) => isPlatformAdmin(session) || isSelf(session, item),
+  create: () => true,
+  update: ({ session, item }: any) => isPlatformAdmin(session) || isSelf(session, item),
+};
+
 export const userPetAlertsFieldAccess = {
   read: ({ session, item }: any) =>
     isPlatformAdmin(session) || isSelf(session, item),
   create: () => true,
   update: ({ session, item }: any) =>
     isPlatformAdmin(session) || isSelf(session, item),
+};
+
+/**
+ * Municipio y estado de la zona de alertas: los calcula el servidor (`alertRegion.ts`) al cambiar
+ * el centro. La propia persona (o un admin) los lee; nadie los escribe por API.
+ */
+export const userAlertRegionFieldAccess = {
+  read: ({ session, item }: any) =>
+    isPlatformAdmin(session) || isSelf(session, item),
+  create: () => false,
+  update: () => false,
 };
 
 export const userSecretFieldAccess = {

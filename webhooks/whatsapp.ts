@@ -11,6 +11,12 @@ import {
 import { uploadBufferToStorage } from "../utils/intregrations/s3Storage";
 import { findByPhone } from "../utils/whatsapp/matchPhone";
 import { mapTemplateStatus } from "../utils/whatsapp/templateStatus";
+import { recordWhatsappStatuses } from "../utils/notifications/delivery";
+import { messageStatusUpdate } from "../utils/whatsapp/messageStatus";
+import { phoneTail } from "../utils/whatsapp/matchPhone";
+import { invitationFailureUpdate, isDeclineReply } from "../utils/pet/petPlaceInvitation";
+import { ACTIVITY_EVENT, ACTIVITY_SOURCE, categoryForType } from "../models/ActivityEvent/constants";
+import { logActivity } from "../utils/activity/logActivity";
 
 const WEBHOOK_PATH = "/webhooks/whatsapp";
 
@@ -23,6 +29,24 @@ type WhatsAppWebhookMessage = {
   text?: { body?: string };
   image?: WhatsAppWebhookMediaRef;
   document?: WhatsAppWebhookMediaRef;
+  /** Quick reply of a template (e.g. «No me interesa» of the vet invitation). */
+  button?: { text?: string; payload?: string };
+  interactive?: { type?: string; button_reply?: { id?: string; title?: string } };
+};
+
+type WhatsAppWebhookStatus = {
+  /** `wamid` del mensaje que mandamos. */
+  id?: string;
+  status?: string;
+  /** Segundos Unix de cuando pasó. */
+  timestamp?: string;
+  recipient_id?: string;
+  errors?: Array<{
+    code?: number;
+    title?: string;
+    message?: string;
+    error_data?: { details?: string };
+  }>;
 };
 
 type WhatsAppWebhookChange = {
@@ -32,8 +56,8 @@ type WhatsAppWebhookChange = {
     /** Nombre de perfil de WhatsApp de quien escribe (no es el del CRM). */
     contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>;
     messages?: WhatsAppWebhookMessage[];
-    /** Acuses de entrega/lectura de lo que mandamos. No se persisten; sólo se registran. */
-    statuses?: Array<{ id?: string; status?: string }>;
+    /** Acuses de entrega/lectura de lo que mandamos: actualizan `TechWhatsAppMessage.status` por wamid. */
+    statuses?: WhatsAppWebhookStatus[];
     event?: string;
     message_template_name?: string;
   };
@@ -50,6 +74,24 @@ function extToFilename(filename: string | undefined, mimeType: string): string {
   if (filename) return filename;
   const ext = mimeType.split("/")[1] || "bin";
   return `archivo-${crypto.randomUUID()}.${ext}`;
+}
+
+/**
+ * Meta acepta un mensaje (200 con `wamid`) y si luego no lo puede entregar lo avisa aquí, con
+ * status `failed`. Sin esta línea, un aviso rechazado (plantilla pausada, límite de Marketing,
+ * número sin WhatsApp) no deja rastro en el log. Solo los últimos 4 dígitos del número.
+ */
+function logFailedStatuses(statuses: WhatsAppWebhookStatus[] | undefined) {
+  for (const status of statuses ?? []) {
+    if (status.status !== "failed") continue;
+    const error = status.errors?.[0];
+    console.error(
+      `[whatsapp webhook] Meta no entregó ${status.id ?? "—"} a …${(status.recipient_id ?? "").slice(-4)}: ` +
+        `${error?.code ?? "—"} ${error?.title ?? ""}${
+          error?.error_data?.details ? ` (${error.error_data.details})` : ""
+        }`,
+    );
+  }
 }
 
 /** Descarga y guarda en R2 la media de un mensaje entrante; regresa los campos a persistir. */
@@ -118,6 +160,162 @@ async function handleTemplateStatusUpdate(
   await context.sudo().db.SaasCompany.updateOne({
     where: { id: companyId },
     data: { whatsappTemplateStatus: status },
+  });
+}
+
+/**
+ * Chats ticks: delivered / read / failed of what this company sent, by wamid. One `updateMany`
+ * per status event; rows that are not ours (Kadesh notices, unknown ids) simply match nothing.
+ */
+async function updateMessageStatuses(
+  companyId: string,
+  statuses: WhatsAppWebhookStatus[] | undefined,
+  context: KeystoneContext,
+) {
+  const prisma = context.sudo().prisma as any;
+  for (const status of statuses ?? []) {
+    const update = messageStatusUpdate(status);
+    if (!update) continue;
+    const result = await prisma.techWhatsAppMessage
+      .updateMany({
+        where: {
+          waMessageId: update.wamid,
+          companyId,
+          status: { in: update.fromStatuses },
+        },
+        data: update.data,
+      })
+      .catch((e: unknown) => e);
+    if (result instanceof Error) {
+      console.warn(`[whatsapp webhook] no se pudo actualizar el estado de ${update.wamid}`, result);
+    }
+  }
+}
+
+type FailedInvitationPlace = {
+  id: string;
+  name: string;
+  pipelineStatus: string | null;
+  whatsappInvitationPreviousPipeline: string | null;
+  whatsappInvitationWamid: string;
+};
+
+/**
+ * A vet invitation that Meta accepted and then could not deliver (`failed` status): restore the
+ * pipeline it had before «03 - Contactado», clear the invitation so the button works again, and
+ * leave the reason in the history. Same transaction for both writes.
+ */
+async function revertFailedInvitations(
+  companyId: string,
+  statuses: WhatsAppWebhookStatus[] | undefined,
+  context: KeystoneContext,
+) {
+  const failed = (statuses ?? []).filter((s) => s.status === "failed" && s.id);
+  if (failed.length === 0) return;
+
+  const prisma = context.sudo().prisma as any;
+  const places = await prisma.petPlace
+    .findMany({
+      where: { whatsappInvitationWamid: { in: failed.map((s) => s.id as string) } },
+      select: {
+        id: true,
+        name: true,
+        pipelineStatus: true,
+        whatsappInvitationPreviousPipeline: true,
+        whatsappInvitationWamid: true,
+      },
+    })
+    .catch((e: unknown) => e);
+  if (!Array.isArray(places)) return;
+
+  for (const place of places as FailedInvitationPlace[]) {
+    const status = failed.find((s) => s.id === place.whatsappInvitationWamid);
+    const reason = (status && messageStatusUpdate(status)?.data.errorMessage) || "Meta no lo entregó";
+    const data = invitationFailureUpdate(place);
+    const result = await prisma
+      .$transaction([
+        // Guard on the wamid: a newer invitation sent meanwhile is not touched.
+        prisma.petPlace.updateMany({
+          where: { id: place.id, whatsappInvitationWamid: place.whatsappInvitationWamid },
+          data,
+        }),
+        prisma.activityEvent.create({
+          data: {
+            type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED,
+            category: categoryForType(ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED),
+            actorId: null,
+            companyId,
+            entityType: "PetPlace",
+            entityId: place.id,
+            summary: `La invitación de WhatsApp a «${place.name}» no se entregó: ${reason}`.slice(0, 500),
+            metadata: {
+              pipelineFrom: place.pipelineStatus,
+              pipelineStatus: data.pipelineStatus,
+              wamid: place.whatsappInvitationWamid,
+            },
+            source: ACTIVITY_SOURCE.SYSTEM,
+          },
+        }),
+      ])
+      .catch((e: unknown) => e);
+    if (result instanceof Error) {
+      console.error(
+        `[whatsapp webhook] no se pudo revertir la invitación fallida de la veterinaria ${place.id}`,
+        result,
+      );
+    }
+  }
+}
+
+/**
+ * Kadesh Pet vet whose invitation conversation this phone belongs to: the latest message of the
+ * company to or from the same number that is linked to a PetPlace. Lets the vet's replies inherit
+ * the link (and the «No me interesa» tag land on the right listing).
+ */
+async function findInvitedPetPlaceId(
+  companyId: string,
+  phone: string,
+  context: KeystoneContext,
+): Promise<string | null> {
+  const tail = phoneTail(phone);
+  if (tail.length < 8) return null;
+  const prisma = context.sudo().prisma as any;
+  const row = await prisma.techWhatsAppMessage
+    .findFirst({
+      where: {
+        companyId,
+        petPlaceId: { not: null },
+        OR: [{ toPhone: { endsWith: tail } }, { fromPhone: { endsWith: tail } }],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { petPlaceId: true },
+    })
+    .catch((e: unknown) => e);
+  if (!row || row instanceof Error) return null;
+  return (row as { petPlaceId: string | null }).petPlaceId ?? null;
+}
+
+/** «No me interesa»: tag the vet (disables the invitation button) and leave it in the history. */
+async function markInvitationDeclined(
+  petPlaceId: string,
+  companyId: string,
+  context: KeystoneContext,
+) {
+  const prisma = context.sudo().prisma as any;
+  const result = await prisma.petPlace
+    .updateMany({
+      where: { id: petPlaceId, whatsappInvitationDeclinedAt: null },
+      data: { whatsappInvitationDeclinedAt: new Date() },
+    })
+    .catch((e: unknown) => e);
+  if (result instanceof Error || !result?.count) return;
+  void logActivity(context, {
+    type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_DECLINED,
+    summary: "La veterinaria respondió «No me interesa» a la invitación de WhatsApp",
+    actorId: null,
+    companyId,
+    entityType: "PetPlace",
+    entityId: petPlaceId,
   });
 }
 
@@ -195,7 +393,13 @@ async function persistIncomingMessages(
       }
     }
 
-    if (!businessLeadId && !teamMemberId) {
+    // Reply to a Kadesh Pet vet invitation: same conversation and same listing.
+    const petPlaceId =
+      fromDigits && !teamMemberId
+        ? await findInvitedPetPlaceId(companyId, fromDigits, context)
+        : null;
+
+    if (!businessLeadId && !teamMemberId && !petPlaceId) {
       // Solo los últimos 4 dígitos: es el número de un tercero, no va completo a los logs.
       console.warn(
         `[whatsapp webhook] mensaje entrante de un número que no es lead ni compañero (…${fromDigits.slice(-4)}): se guarda sin conversación`,
@@ -209,6 +413,10 @@ async function persistIncomingMessages(
 
     if (msg.type === "text" && msg.text?.body) {
       body = msg.text.body;
+    } else if (msg.type === "button" && (msg.button?.text || msg.button?.payload)) {
+      body = msg.button.text || msg.button.payload || "";
+    } else if (msg.type === "interactive" && msg.interactive?.button_reply?.title) {
+      body = msg.interactive.button_reply.title;
     } else if (msg.type === "image" && msg.image) {
       mediaType = "image";
       const result = await persistIncomingMedia({
@@ -243,6 +451,7 @@ async function persistIncomingMessages(
         ...(internalInitiatorId
           ? { internalInitiator: { connect: { id: internalInitiatorId } } }
           : {}),
+        ...(petPlaceId ? { petPlace: { connect: { id: petPlaceId } } } : {}),
         direction: "inbound",
         waMessageId: msg.id,
         fromPhone: msg.from || null,
@@ -252,6 +461,10 @@ async function persistIncomingMessages(
         status: "received",
       },
     });
+
+    if (petPlaceId && isDeclineReply(body)) {
+      await markInvitationDeclined(petPlaceId, companyId, context);
+    }
   }
 }
 
@@ -334,6 +547,14 @@ async function handleIncoming(
       await handleTemplateStatusUpdate(company.id, change.value, context);
       return;
     }
+
+    logFailedStatuses(change.value?.statuses);
+    // Entregado / leído / falló de los avisos de Kadesh (Operaciones → Kadesh Pet → Avisos).
+    await recordWhatsappStatuses(context.sudo().prisma, change.value?.statuses);
+    // Ticks in Chats (and «no enviado» when Meta fails after accepting it).
+    await updateMessageStatuses(company.id, change.value?.statuses, context);
+    // Vet invitation that failed after Meta accepted it: pipeline back to where it was.
+    await revertFailedInvitations(company.id, change.value?.statuses, context);
 
     const messages = change.value?.messages ?? [];
     if (messages.length === 0) {

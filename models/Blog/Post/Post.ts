@@ -7,7 +7,8 @@ import {
   timestamp,
   select,
 } from "@keystone-6/core/fields";
-import access from "../../../utils/generalAccess/access";
+import { postAccess } from "./Post.access";
+import { postAuthorProfileField } from "./Post.authorProfile";
 import { PRODUCT, PRODUCT_OPTIONS } from "../../../utils/constants/product";
 import {
   postUrlHook,
@@ -18,7 +19,7 @@ import {
 import { document } from '@keystone-6/fields-document';
 
 export default list({
-  access,
+  access: postAccess,
   hooks: {
     resolveInput: publishedAtHook.resolveInput,
     validateInput: postCategoryProductHook.validateInput,
@@ -118,6 +119,8 @@ export default list({
       ref: "User",
       many: false,
     }),
+    /** Datos públicos del autor para el blog: a un visitante `author` le llega `null`. */
+    authorProfile: postAuthorProfileField,
     comments: relationship({
       ref: "PostComment.post",
       many: true,

@@ -48,6 +48,13 @@ export default list({
           "Quién abrió la conversación interna. Con teamMember define quién la puede ver.",
       },
     }),
+    /** Kadesh Pet vet this conversation is about (invitation to claim the listing). One-sided
+     * relation: replies inherit it from the latest message to the same phone (webhook). */
+    petPlace: relationship({
+      ref: "PetPlace",
+      many: false,
+      ui: { description: "Veterinaria de Kadesh Pet a la que se invitó a reclamar su ficha" },
+    }),
     direction: select({
       type: "string",
       options: [
@@ -108,10 +115,21 @@ export default list({
       db: { isNullable: true },
     }),
     mediaFileName: text({ db: { isNullable: true } }),
+    mediaLink: text({
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description:
+          "Public URL of media sent by link (template image header). Used by mediaUrl when there is no mediaKey.",
+      },
+    }),
     status: select({
       type: "string",
       options: [
         { label: "Enviado", value: "sent" },
+        { label: "Entregado", value: "delivered" },
+        { label: "Leído", value: "read" },
         { label: "Recibido", value: "received" },
         { label: "Falló", value: "failed" },
       ],

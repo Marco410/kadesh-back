@@ -1,4 +1,5 @@
 import { graphql, list } from "@keystone-6/core";
+import { logUserSignup } from "../../utils/pet/petActivity";
 import {
   text,
   password,
@@ -27,11 +28,17 @@ import {
   userBankDetailsNotificationHook,
   stripeCustomerHook,
   userReferralHook,
+  adminWhatsappDefaultHook,
 } from "./User.hooks";
+import { whatsappMutedTypesHooks } from "./whatsappPrefs";
+import { resolveAlertRegion } from "./alertRegion";
+import { notifyPublicProfileChanged } from "../../utils/pet/paws";
 import access, {
   userCompanyFieldAccess,
   userOnboardingFieldAccess,
   userPetAlertsFieldAccess,
+  userPublicProfileFieldAccess,
+  userAlertRegionFieldAccess,
   userPermissionsFieldAccess,
   userRolesFieldAccess,
   userSecretFieldAccess,
@@ -61,7 +68,17 @@ async function resolveInput(
     resolvedData: afterStripe,
   });
 
-  return afterReferral;
+  // Después de `userRoleHook`: ya sin los roles que la sesión no puede asignar.
+  const afterWhatsapp = await adminWhatsappDefaultHook.resolveInput({
+    ...args,
+    resolvedData: afterReferral,
+  });
+
+  // Municipio y estado de la zona de alertas (avisos de eventos por municipio o estado).
+  return resolveAlertRegion({
+    resolvedData: afterWhatsapp as Record<string, any>,
+    item: (args as any).item,
+  });
 }
 
 export default list({
@@ -70,9 +87,18 @@ export default list({
     resolveInput,
     validateInput: userCompanyManagedValidateInput,
     afterOperation: async (args: any) => {
+      // Alta sin sesión (Kadesh Pet web y app): queda en Actividad. Negocios y Google, en UserAuthLog.
+      void logUserSignup(args);
       await userBlogSubscriptionHook.afterOperation(args);
       await userWelcomeEmailHook.afterOperation(args);
       await userBankDetailsNotificationHook.afterOperation(args);
+      // Perfil público encendido o apagado: el ranking deja de (o vuelve a) enlazarlo de inmediato.
+      if (
+        args.operation === "update" &&
+        args.originalItem?.publicProfileEnabled !== args.item?.publicProfileEnabled
+      ) {
+        notifyPublicProfileChanged();
+      }
     },
   },
   ui: {
@@ -137,7 +163,23 @@ export default list({
     /** Opt-in para recibir las notificaciones de la campana también por WhatsApp (al `phone`). */
     whatsappNotifications: checkbox({
       defaultValue: false,
-      ui: { description: "Recibir avisos de Kadesh por WhatsApp" },
+      ui: {
+        description:
+          "Recibir avisos de Kadesh por WhatsApp (al teléfono). Se activa solo al dar el rol admin.",
+      },
+    }),
+    /**
+     * Tipos de aviso que la persona NO quiere por WhatsApp (los demás le llegan con
+     * `whatsappNotifications`). Lista de `NOTIFICATION_TYPE`; vacío = todos. Ver whatsappPrefs.ts.
+     */
+    whatsappMutedTypes: json({
+      defaultValue: [],
+      access: userPetAlertsFieldAccess,
+      hooks: whatsappMutedTypesHooks,
+      ui: {
+        description: "Avisos que no quiere por WhatsApp (JSON array de tipos, p. ej. [\"animal.commented\"]). Vacío = todos.",
+        createView: { fieldMode: "hidden" },
+      },
     }),
     roles: relationship({
       ref: "Role.users",
@@ -445,6 +487,28 @@ export default list({
         createView: { fieldMode: "hidden" },
       },
     }),
+    // Perfil público de Kadesh Pet (/u/<username>). Lo arma `publicUserProfile`; ver
+    // graphql/customs/queries/publicProfile.ts. Teléfono y correo solo salen si la persona lo elige.
+    bio: text({
+      validation: { length: { max: 280 } },
+      access: userPublicProfileFieldAccess,
+      ui: { displayMode: "textarea", description: "Biografía corta del perfil público (máx. 280)." },
+    }),
+    publicProfileEnabled: checkbox({
+      defaultValue: true,
+      access: userPublicProfileFieldAccess,
+      ui: { description: "Su perfil público abre y sale como autor de sus reportes. Apagado: nada de eso." },
+    }),
+    showPhoneOnProfile: checkbox({
+      defaultValue: false,
+      access: userPublicProfileFieldAccess,
+      ui: { description: "Muestra su teléfono en el perfil público." },
+    }),
+    showEmailOnProfile: checkbox({
+      defaultValue: false,
+      access: userPublicProfileFieldAccess,
+      ui: { description: "Muestra su correo en el perfil público." },
+    }),
     // Alertas de Kadesh Pet: avisos (campana + push) de mascotas perdidas o encontradas cerca.
     // Las edita la propia persona desde la app. Ver utils/notifications/nearbyAnimalAlerts.ts.
     petAlertsEnabled: checkbox({
@@ -469,6 +533,30 @@ export default list({
       validation: { min: 1, max: 50 },
       access: userPetAlertsFieldAccess,
       ui: { description: "Radio de la zona de alertas, en km (1–50)" },
+    }),
+    // Avisos de eventos (campañas, jornadas) en la misma zona. Ver utils/notifications/eventAlerts.ts.
+    eventAlertsEnabled: checkbox({
+      defaultValue: true,
+      access: userPetAlertsFieldAccess,
+      ui: { description: "Recibe avisos de eventos (campañas, jornadas) en su zona, municipio o estado" },
+    }),
+    // Los calcula el servidor desde alertLat/alertLng (models/User/alertRegion.ts).
+    alertCity: text({
+      db: { isNullable: true },
+      access: userAlertRegionFieldAccess,
+      ui: { description: "Municipio del centro de la zona de alertas", itemView: { fieldMode: "read" } },
+    }),
+    alertCityKey: text({
+      db: { isNullable: true },
+      isIndexed: true,
+      access: userAlertRegionFieldAccess,
+      ui: { itemView: { fieldMode: "read" }, listView: { fieldMode: "hidden" } },
+    }),
+    alertStateCode: text({
+      db: { isNullable: true },
+      isIndexed: true,
+      access: userAlertRegionFieldAccess,
+      ui: { description: "Clave INEGI del estado del centro (01–32)", itemView: { fieldMode: "read" } },
     }),
     // Control de cuenta (Operaciones). Ver auth/sessionGuards.ts.
     suspendedAt: timestamp({

@@ -22,6 +22,19 @@ import promoteInegiEstablishmentToLead from "./inegi/promoteInegiEstablishmentTo
 import fetchInegiIndicator from "./inegi/fetchInegiIndicator";
 import veterinaryMutations from "./pet/veterinary";
 import createAnimalReport from "./pet/createAnimalReport";
+import animalClaims from "./pet/animalClaims";
+import closeAnimalReport from "./pet/closeAnimalReport";
+import animalSightings from "./pet/animalSightings";
+import petPaws from "./pet/paws";
+import storeMutations from "./store";
+import startDonation from "./donations/startDonation";
+import settleDonation from "./donations/settleDonation";
+import sendAnimalFollowUps from "./pet/sendAnimalFollowUps";
+import adoptionApplications from "./pet/adoptionApplications";
+import petCardMutations from "./pet/card";
+import petEventMutations from "./pet/events";
+import adMutations from "./pet/ads";
+import rescueMutations from "./pet/rescue";
 import unsubscribeBlog from "./unsubscribeBlog";
 import publishScheduledPosts from "./publishScheduledPosts";
 import upsertDraftSystemRelease from "./upsertDraftSystemRelease";
@@ -32,6 +45,7 @@ import importWhatsAppChatExport from "./whatsapp/importWhatsAppChatExport";
 import startWhatsAppConversation from "./whatsapp/startWhatsAppConversation";
 import sendWhatsAppMediaMessage from "./whatsapp/sendWhatsAppMediaMessage";
 import assignWhatsAppConversation from "./whatsapp/assignWhatsAppConversation";
+import deleteWhatsAppConversation from "./whatsapp/deleteWhatsAppConversation";
 import linkWhatsAppContactToLead from "./whatsapp/linkWhatsAppContactToLead";
 import discoverWhatsappAccount from "./whatsapp/discoverWhatsappAccount";
 import getGoogleCalendarAuthUrl from "./googleCalendar/getGoogleCalendarAuthUrl";
@@ -44,6 +58,11 @@ import trackEvents from "./activity/trackEvents";
 import adminCompanyOps from "./admin/companyOps";
 import adminAccountControl from "./admin/accountControl";
 import adminAnimals from "./admin/animals";
+import adminPaws from "./admin/paws";
+import adminStoreOrders from "./admin/storeOrders";
+import adminZoneAlerts from "./admin/zoneAlerts";
+import adminErrorIssues from "./admin/errorIssues";
+import adminSecurity from "./admin/security";
 import rollupDailyUsage from "./rollupDailyUsage";
 import markAllNotificationsRead from "./notifications/markAllNotificationsRead";
 import pushTokens from "./notifications/pushTokens";
@@ -76,6 +95,19 @@ const customMutation = {
     ${fetchInegiIndicator.typeDefs}
     ${veterinaryMutations.typeDefs}
     ${createAnimalReport.typeDefs}
+    ${animalClaims.typeDefs}
+    ${closeAnimalReport.typeDefs}
+    ${animalSightings.typeDefs}
+    ${petPaws.typeDefs}
+    ${storeMutations.typeDefs}
+    ${startDonation.typeDefs}
+    ${settleDonation.typeDefs}
+    ${sendAnimalFollowUps.typeDefs}
+    ${adoptionApplications.typeDefs}
+    ${petCardMutations.typeDefs}
+    ${petEventMutations.typeDefs}
+    ${adMutations.typeDefs}
+    ${rescueMutations.typeDefs}
     ${unsubscribeBlog.typeDefs}
     ${publishScheduledPosts.typeDefs}
     ${upsertDraftSystemRelease.typeDefs}
@@ -86,6 +118,7 @@ const customMutation = {
     ${startWhatsAppConversation.typeDefs}
     ${sendWhatsAppMediaMessage.typeDefs}
     ${assignWhatsAppConversation.typeDefs}
+    ${deleteWhatsAppConversation.typeDefs}
     ${linkWhatsAppContactToLead.typeDefs}
     ${discoverWhatsappAccount.typeDefs}
     ${getGoogleCalendarAuthUrl.typeDefs}
@@ -98,6 +131,11 @@ const customMutation = {
     ${adminCompanyOps.typeDefs}
     ${adminAccountControl.typeDefs}
     ${adminAnimals.typeDefs}
+    ${adminPaws.typeDefs}
+    ${adminStoreOrders.typeDefs}
+    ${adminZoneAlerts.typeDefs}
+    ${adminErrorIssues.typeDefs}
+    ${adminSecurity.typeDefs}
     ${rollupDailyUsage.typeDefs}
     ${markAllNotificationsRead.typeDefs}
     ${pushTokens.typeDefs}
@@ -129,6 +167,19 @@ const customMutation = {
     ${fetchInegiIndicator.definition}
     ${veterinaryMutations.definition}
     ${createAnimalReport.definition}
+    ${animalClaims.definition}
+    ${closeAnimalReport.definition}
+    ${animalSightings.definition}
+    ${petPaws.definition}
+    ${storeMutations.definition}
+    ${startDonation.definition}
+    ${settleDonation.definition}
+    ${sendAnimalFollowUps.definition}
+    ${adoptionApplications.definition}
+    ${petCardMutations.definition}
+    ${petEventMutations.definition}
+    ${adMutations.definition}
+    ${rescueMutations.definition}
     ${unsubscribeBlog.definition}
     ${publishScheduledPosts.definition}
     ${upsertDraftSystemRelease.definition}
@@ -139,6 +190,7 @@ const customMutation = {
     ${startWhatsAppConversation.definition}
     ${sendWhatsAppMediaMessage.definition}
     ${assignWhatsAppConversation.definition}
+    ${deleteWhatsAppConversation.definition}
     ${linkWhatsAppContactToLead.definition}
     ${discoverWhatsappAccount.definition}
     ${getGoogleCalendarAuthUrl.definition}
@@ -151,6 +203,11 @@ const customMutation = {
     ${adminCompanyOps.definition}
     ${adminAccountControl.definition}
     ${adminAnimals.definition}
+    ${adminPaws.definition}
+    ${adminStoreOrders.definition}
+    ${adminZoneAlerts.definition}
+    ${adminErrorIssues.definition}
+    ${adminSecurity.definition}
     ${rollupDailyUsage.definition}
     ${markAllNotificationsRead.definition}
     ${pushTokens.definition}
@@ -182,6 +239,19 @@ const customMutation = {
     ...fetchInegiIndicator.resolver,
     ...veterinaryMutations.resolver,
     ...createAnimalReport.resolver,
+    ...animalClaims.resolver,
+    ...closeAnimalReport.resolver,
+    ...animalSightings.resolver,
+    ...petPaws.resolver,
+    ...storeMutations.resolver,
+    ...startDonation.resolver,
+    ...settleDonation.resolver,
+    ...sendAnimalFollowUps.resolver,
+    ...adoptionApplications.resolver,
+    ...petCardMutations.resolver,
+    ...petEventMutations.resolver,
+    ...adMutations.resolver,
+    ...rescueMutations.resolver,
     ...unsubscribeBlog.resolver,
     ...publishScheduledPosts.resolver,
     ...upsertDraftSystemRelease.resolver,
@@ -192,6 +262,7 @@ const customMutation = {
     ...startWhatsAppConversation.resolver,
     ...sendWhatsAppMediaMessage.resolver,
     ...assignWhatsAppConversation.resolver,
+    ...deleteWhatsAppConversation.resolver,
     ...linkWhatsAppContactToLead.resolver,
     ...discoverWhatsappAccount.resolver,
     ...getGoogleCalendarAuthUrl.resolver,
@@ -204,6 +275,11 @@ const customMutation = {
     ...adminCompanyOps.resolver,
     ...adminAccountControl.resolver,
     ...adminAnimals.resolver,
+    ...adminPaws.resolver,
+    ...adminStoreOrders.resolver,
+    ...adminZoneAlerts.resolver,
+    ...adminErrorIssues.resolver,
+    ...adminSecurity.resolver,
     ...rollupDailyUsage.resolver,
     ...markAllNotificationsRead.resolver,
     ...pushTokens.resolver,
