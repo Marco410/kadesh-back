@@ -40,6 +40,8 @@ import petLandingStats from "./petLandingStats";
 import petReunionStories from "./petReunionStories";
 import petEvents from "./petEvents";
 import rescueAllies from "./rescueAllies";
+import mostViewedPosts from "./blog/mostViewedPosts";
+import myActiveReportsCount from "./pet/myActiveReportsCount";
 import pawLeaderboard from "./pawLeaderboard";
 import myPaws from "./myPaws";
 import publicProfile from "./publicProfile";
@@ -91,6 +93,8 @@ const customQuery = {
     ${petLandingStats.typeDefs}
     ${petReunionStories.typeDefs}
     ${rescueAllies.typeDefs}
+    ${mostViewedPosts.typeDefs}
+    ${myActiveReportsCount.typeDefs}
     ${petEvents.typeDefs}
     ${pawLeaderboard.typeDefs}
     ${myPaws.typeDefs}
@@ -145,6 +149,8 @@ const customQuery = {
     ${petReunionStories.definition}
     ${petEvents.definition}
     ${rescueAllies.definition}
+    ${mostViewedPosts.definition}
+    ${myActiveReportsCount.definition}
     ${pawLeaderboard.definition}
     ${myPaws.definition}
     ${publicProfile.definition}
@@ -198,6 +204,8 @@ const customQuery = {
     ...petReunionStories.resolver,
     ...petEvents.resolver,
     ...rescueAllies.resolver,
+    ...mostViewedPosts.resolver,
+    ...myActiveReportsCount.resolver,
     ...pawLeaderboard.resolver,
     ...myPaws.resolver,
     ...publicProfile.resolver,

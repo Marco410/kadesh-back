@@ -1,4 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { normalizeSearchText } from "../../../utils/helpers/normalizeSearchText";
 import { normalizeSocialUrl } from "../PetEvent/PetEvent.rules";
 import { normalizeMxPhone } from "../../../utils/pet/phone";
 import { ANIMAL_TYPE_OPTIONS } from "../../../utils/constants/constants";
@@ -153,4 +154,9 @@ export async function uniqueRescueSlug(context: KeystoneContext, base: string, e
     if (!found || found.id === exceptId) return candidate;
   }
   return `${base}-${Date.now().toString(36)}`;
+}
+
+/** Lo que guarda `searchText` (nombre, ciudad y estado sin acentos ni mayúsculas); también lo usa el backfill. */
+export function rescueSearchText(org: { name?: string | null; city?: string | null; state?: string | null }): string {
+  return normalizeSearchText([org.name, org.city, org.state].filter(Boolean).join(" "));
 }
