@@ -45,6 +45,7 @@ import importWhatsAppChatExport from "./whatsapp/importWhatsAppChatExport";
 import startWhatsAppConversation from "./whatsapp/startWhatsAppConversation";
 import sendWhatsAppMediaMessage from "./whatsapp/sendWhatsAppMediaMessage";
 import assignWhatsAppConversation from "./whatsapp/assignWhatsAppConversation";
+import deleteWhatsAppConversation from "./whatsapp/deleteWhatsAppConversation";
 import linkWhatsAppContactToLead from "./whatsapp/linkWhatsAppContactToLead";
 import discoverWhatsappAccount from "./whatsapp/discoverWhatsappAccount";
 import getGoogleCalendarAuthUrl from "./googleCalendar/getGoogleCalendarAuthUrl";
@@ -65,6 +66,8 @@ import adminSecurity from "./admin/security";
 import rollupDailyUsage from "./rollupDailyUsage";
 import markAllNotificationsRead from "./notifications/markAllNotificationsRead";
 import pushTokens from "./notifications/pushTokens";
+import deleteMyAccount from "./account/deleteMyAccount";
+import moderation from "./moderation/moderation";
 
 const customMutation = {
   typeDefs: `
@@ -115,6 +118,7 @@ const customMutation = {
     ${startWhatsAppConversation.typeDefs}
     ${sendWhatsAppMediaMessage.typeDefs}
     ${assignWhatsAppConversation.typeDefs}
+    ${deleteWhatsAppConversation.typeDefs}
     ${linkWhatsAppContactToLead.typeDefs}
     ${discoverWhatsappAccount.typeDefs}
     ${getGoogleCalendarAuthUrl.typeDefs}
@@ -135,6 +139,8 @@ const customMutation = {
     ${rollupDailyUsage.typeDefs}
     ${markAllNotificationsRead.typeDefs}
     ${pushTokens.typeDefs}
+    ${deleteMyAccount.typeDefs}
+    ${moderation.typeDefs}
   `,
   definitions: `
     ${authenticateUserWithGoogle.definition}
@@ -184,6 +190,7 @@ const customMutation = {
     ${startWhatsAppConversation.definition}
     ${sendWhatsAppMediaMessage.definition}
     ${assignWhatsAppConversation.definition}
+    ${deleteWhatsAppConversation.definition}
     ${linkWhatsAppContactToLead.definition}
     ${discoverWhatsappAccount.definition}
     ${getGoogleCalendarAuthUrl.definition}
@@ -204,6 +211,8 @@ const customMutation = {
     ${rollupDailyUsage.definition}
     ${markAllNotificationsRead.definition}
     ${pushTokens.definition}
+    ${deleteMyAccount.definition}
+    ${moderation.definition}
   `,
   resolvers: {
     ...authenticateUserWithGoogle.resolver,
@@ -253,6 +262,7 @@ const customMutation = {
     ...startWhatsAppConversation.resolver,
     ...sendWhatsAppMediaMessage.resolver,
     ...assignWhatsAppConversation.resolver,
+    ...deleteWhatsAppConversation.resolver,
     ...linkWhatsAppContactToLead.resolver,
     ...discoverWhatsappAccount.resolver,
     ...getGoogleCalendarAuthUrl.resolver,
@@ -273,6 +283,8 @@ const customMutation = {
     ...rollupDailyUsage.resolver,
     ...markAllNotificationsRead.resolver,
     ...pushTokens.resolver,
+    ...deleteMyAccount.resolver,
+    ...moderation.resolver,
   },
   extraResolvers: {
     AuthenticateUserWithGoogleResult: {

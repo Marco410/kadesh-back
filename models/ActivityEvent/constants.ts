@@ -65,6 +65,8 @@ export const ACTIVITY_SOURCE_OPTIONS = [
 export const ACTIVITY_EVENT = {
   // Accesos
   AUTH_LOGOUT: "auth.logout",
+  /** La persona borró su cuenta (app de Pet). */
+  AUTH_ACCOUNT_DELETED: "auth.account_deleted",
 
   // CRM: leads
   LEAD_ADDED_MANUALLY: "lead.added_manually",
@@ -119,6 +121,8 @@ export const ACTIVITY_EVENT = {
   WHATSAPP_CONVERSATION_ASSIGNED: "whatsapp.conversation_assigned",
   WHATSAPP_CONTACT_LINKED: "whatsapp.contact_linked",
   WHATSAPP_CHAT_IMPORTED: "whatsapp.chat_imported",
+  // A conversation (all its messages and files) deleted from Chats. Count only, never bodies.
+  WHATSAPP_CONVERSATION_DELETED: "whatsapp.conversation_deleted",
   CALENDAR_CONNECTED: "calendar.connected",
   CALENDAR_DISCONNECTED: "calendar.disconnected",
 

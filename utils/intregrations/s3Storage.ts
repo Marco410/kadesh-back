@@ -1,4 +1,9 @@
-import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+  DeleteObjectsCommand,
+} from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 /**
@@ -73,6 +78,28 @@ export async function readStorageObject(key: string, maxBytes: number): Promise<
     chunks.push(Buffer.from(chunk));
   }
   return Buffer.concat(chunks);
+}
+
+/**
+ * Deletes objects of the bucket, up to 1000 per call (S3's limit for one DeleteObjects).
+ * Returns how many keys could not be deleted; a missing key counts as deleted.
+ */
+export async function deleteStorageObjects(keys: string[]): Promise<number> {
+  const unique = Array.from(new Set(keys.filter(Boolean)));
+  if (unique.length === 0) return 0;
+  const client = getClient();
+  let failed = 0;
+  for (let i = 0; i < unique.length; i += 1000) {
+    const batch = unique.slice(i, i + 1000);
+    const result = await client.send(
+      new DeleteObjectsCommand({
+        Bucket: getBucketName(),
+        Delete: { Objects: batch.map((Key) => ({ Key })), Quiet: true },
+      }),
+    );
+    failed += result.Errors?.length ?? 0;
+  }
+  return failed;
 }
 
 /** URL firmada de lectura, igual criterio que el resto del bucket (privado, 1h de vigencia). */
