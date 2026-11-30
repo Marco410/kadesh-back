@@ -93,6 +93,18 @@ export const NOTIFICATION_TYPE = {
   STORE_ADMIN_TRANSFER_REVIEW: "store.admin_transfer_review",
   /** Store: money arrived for an order that was already cancelled. Goes to platform admins. */
   STORE_ADMIN_PAID_AFTER_CANCEL: "store.admin_paid_after_cancel",
+  /** Store, recurring order: the next order is created and charged in a few days. Goes to the owner. */
+  STORE_SUBSCRIPTION_UPCOMING: "store.subscription_upcoming",
+  /** Store, recurring order: the charge of a cycle failed; it will be retried. Goes to the owner. */
+  STORE_SUBSCRIPTION_PAYMENT_FAILED: "store.subscription_payment_failed",
+  /** Store, recurring order: every retry failed, the order was cancelled and the recurring order paused. Goes to the owner. */
+  STORE_SUBSCRIPTION_PAUSED: "store.subscription_paused",
+  /** Store, recurring order: nothing could be bought this cycle (sold out or no longer for sale). Goes to the owner. */
+  STORE_SUBSCRIPTION_ITEM_UNAVAILABLE: "store.subscription_item_unavailable",
+  /** Store, recurring order: a price went up beyond the limit; the product waits for the owner to accept it. Goes to the owner. */
+  STORE_SUBSCRIPTION_PRICE_CHANGED: "store.subscription_price_changed",
+  /** Store, recurring order: a recurring order was paused after failing every retry. Goes to platform admins. */
+  STORE_ADMIN_SUBSCRIPTION_PAUSED: "store.admin_subscription_paused",
   /** «Dame una patita»: a donation was paid. Goes to platform admins. */
   DONATION_ADMIN_RECEIVED: "donation.admin_received",
 } as const;

@@ -87,6 +87,11 @@ export default list({
     subtotalCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
     couponCode: text({ db: { isNullable: true } }),
     couponDiscountCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
+    subscriptionDiscountCents: integer({
+      defaultValue: 0,
+      validation: { isRequired: true },
+      ui: { description: "Descuento por ser pedido recurrente (StoreSettings.subscriptionDiscountPercent)." },
+    }),
     shippingCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
     totalCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
     costCents: integer({ defaultValue: 0, ui: { description: "Lo que le cuestan a Kadesh los productos. Solo admin." } }),
@@ -117,6 +122,8 @@ export default list({
     payments: relationship({ ref: "StorePayment.order", many: true }),
     shipments: relationship({ ref: "StoreShipment.order", many: true }),
     events: relationship({ ref: "StoreOrderEvent.order", many: true }),
+    /** The recurring order that created it, if any. */
+    subscription: relationship({ ref: "StoreSubscription.orders", many: false }),
 
     createdAt: timestamp({ defaultValue: { kind: "now" } }),
     updatedAt: timestamp({ defaultValue: { kind: "now" }, db: { updatedAt: true } }),

@@ -3,6 +3,7 @@ import storeProductReviews from "./storeProductReviews";
 import placeStoreOrder from "./placeStoreOrder";
 import storeOrderActions from "./storeOrderActions";
 import recordStoreProductView from "./recordStoreProductView";
+import storeSubscriptions from "./storeSubscriptions";
 
 /** Kadesh Pet store, shopper side. See models/Pet/Store/README.md. */
 const storeMutations = {
@@ -12,6 +13,7 @@ const storeMutations = {
     ${placeStoreOrder.typeDefs}
     ${storeOrderActions.typeDefs}
     ${recordStoreProductView.typeDefs}
+    ${storeSubscriptions.typeDefs}
   `,
   definition: `
     ${setStoreWishlist.definition}
@@ -19,6 +21,7 @@ const storeMutations = {
     ${placeStoreOrder.definition}
     ${storeOrderActions.definition}
     ${recordStoreProductView.definition}
+    ${storeSubscriptions.definition}
   `,
   resolver: {
     ...setStoreWishlist.resolver,
@@ -26,6 +29,7 @@ const storeMutations = {
     ...placeStoreOrder.resolver,
     ...storeOrderActions.resolver,
     ...recordStoreProductView.resolver,
+    ...storeSubscriptions.resolver,
   },
 };
 

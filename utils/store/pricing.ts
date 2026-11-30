@@ -55,7 +55,7 @@ export type CartLine = {
   dropiSupplierId: number | null;
   categoryId: string | null;
   parentCategoryId: string | null;
-  /** Part of the coupon discount that falls on this line. */
+  /** Part of the coupon (or recurring-order) discount that falls on this line. */
   discountCents: number;
 };
 
@@ -65,7 +65,7 @@ export type CartQuote = {
   subtotalCents: number;
   /** After a free-shipping coupon. */
   shippingCents: number;
-  /** Subtotal − coupon discount + shipping. */
+  /** Subtotal − coupon discount − recurring-order discount + shipping. */
   totalCents: number;
   costCents: number;
   currency: string;
@@ -73,6 +73,10 @@ export type CartQuote = {
   couponCode: string | null;
   couponApplied: boolean;
   couponDiscountCents: number;
+  /** Quoted as a recurring order (`options.subscription`). */
+  subscription: boolean;
+  /** Recurring orders: `subscriptionDiscountPercent` of the subtotal. 0 otherwise. */
+  subscriptionDiscountCents: number;
   /** Why it applied or why it did not, ready to show. */
   couponMessage: string | null;
   // Internal: never returned to the shopper.
@@ -135,7 +139,27 @@ export type QuoteOptions = {
   couponCode?: string | null;
   /** The buyer, when known: the per-person rules of a coupon need it. */
   userId?: string | null;
+  /**
+   * Quote it as a recurring order: `subscriptionDiscountPercent` off the subtotal, free shipping
+   * when `subscriptionFreeShipping`, and no coupon.
+   */
+  subscription?: boolean;
 };
+
+/** Splits `total` across lines in proportion to their totals; the rounding remainder goes to the last one. */
+function splitAcross(lines: CartLine[], total: number): Map<string, number> {
+  const out = new Map<string, number>();
+  const base = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  if (total <= 0 || base <= 0) return out;
+  let given = 0;
+  const paying = lines.filter((line) => line.lineTotalCents > 0);
+  paying.forEach((line, index) => {
+    const share = index === paying.length - 1 ? total - given : Math.floor((total * line.lineTotalCents) / base);
+    given += share;
+    out.set(line.variantId, share);
+  });
+  return out;
+}
 
 /**
  * Quote of a cart: two queries (variants with their product, covers; settings come from memory),
@@ -249,11 +273,22 @@ export async function quoteCart(
   });
 
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
-  let shippingCents = shippingFor(subtotalCents, settings);
+  const subscription = Boolean(options.subscription);
+  let shippingCents =
+    subscription && settings.subscriptionFreeShipping ? 0 : shippingFor(subtotalCents, settings);
+
+  // Recurring orders: their own discount, and never a coupon on top.
+  const subscriptionDiscountCents = subscription
+    ? Math.floor((subtotalCents * settings.subscriptionDiscountPercent) / 100)
+    : 0;
+  if (subscriptionDiscountCents > 0) {
+    const shares = splitAcross(lines, subscriptionDiscountCents);
+    for (const line of lines) line.discountCents = shares.get(line.variantId) ?? 0;
+  }
 
   // The coupon is checked against what can actually be bought.
   const coupon =
-    subtotalCents > 0
+    subtotalCents > 0 && !subscription
       ? await evaluateCoupon(context, {
           code: options.couponCode,
           lines,
@@ -279,11 +314,13 @@ export async function quoteCart(
     itemsCount: lines.reduce((sum, line) => sum + line.quantity, 0),
     subtotalCents,
     shippingCents,
-    totalCents: subtotalCents - couponDiscountCents + shippingCents,
+    totalCents: subtotalCents - couponDiscountCents - subscriptionDiscountCents + shippingCents,
     couponCode: coupon?.code ?? null,
     couponApplied: Boolean(coupon?.applied),
     couponDiscountCents,
     couponMessage: coupon?.message ?? null,
+    subscription,
+    subscriptionDiscountCents,
     couponId: coupon?.applied ? coupon.couponId : null,
     costCents: lines.reduce((sum, line) => sum + (Number(line.unitCostCents) || 0) * line.quantity, 0),
     currency: STORE_CURRENCY,
@@ -325,6 +362,7 @@ export function publicQuote(quote: CartQuote) {
     couponApplied: quote.couponApplied,
     couponDiscountCents: quote.couponDiscountCents,
     couponMessage: quote.couponMessage,
+    subscriptionDiscountCents: quote.subscriptionDiscountCents,
     currency: quote.currency,
     freeShippingMinCents: quote.freeShippingMinCents,
     missingForFreeShippingCents: quote.missingForFreeShippingCents,
@@ -366,7 +404,7 @@ export const CART_QUOTE_TYPEDEFS = `
     subtotalCents: Int!
     "After a free-shipping coupon."
     shippingCents: Int!
-    "Subtotal − couponDiscountCents + shippingCents."
+    "Subtotal − couponDiscountCents − subscriptionDiscountCents + shippingCents."
     totalCents: Int!
     "The code that was sent (normalized), applied or not."
     couponCode: String
@@ -374,6 +412,8 @@ export const CART_QUOTE_TYPEDEFS = `
     couponDiscountCents: Int!
     "Why the coupon applied or why it did not, ready to show."
     couponMessage: String
+    "Quoted as a recurring order: discount of StoreSettings.subscriptionDiscountPercent. 0 otherwise."
+    subscriptionDiscountCents: Int!
     currency: String!
     "0 = shipping is never free."
     freeShippingMinCents: Int!

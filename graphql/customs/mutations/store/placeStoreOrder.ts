@@ -1,7 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
-  STORE_ADDRESS_MAX,
   STORE_GUEST_MIN_PASSWORD,
   STORE_ORDER_CHANNEL,
   STORE_ORDER_EVENT,
@@ -15,20 +14,20 @@ import { getSessionUserId, isPlatformAdmin } from "../../../../utils/access/tena
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { requestIp } from "../../../../utils/activity/requestMeta";
 import { PRODUCT } from "../../../../utils/constants/product";
-import { normalizeSearchText } from "../../../../utils/helpers/normalizeSearchText";
 import Stripe from "../../../../utils/intregrations/stripe";
 import { normalizeMxPhone } from "../../../../utils/pet/phone";
 import { verifyTurnstile } from "../../../../utils/security/turnstile";
 import { STORE_ADDRESS_TYPEDEFS, validateStoreAddress, type StoreAddressData, type StoreAddressInput } from "../../../../utils/store/address";
+import type { StoreBuyer } from "../../../../utils/store/orders";
 import { storePrisma } from "../../../../utils/store/catalog";
+import { saveAddressFor } from "../../../../utils/store/savedAddress";
 import { storeEnabled } from "../../../../utils/store/config";
 import { reserveCoupon } from "../../../../utils/store/coupons";
 import { sendStoreOrderEmail } from "../../../../utils/store/emails";
 import {
   addStoreOrderEvent,
   cancelUnpaidStoreOrder,
-  isUniqueViolation,
-  newStoreOrderNumber,
+  createStoreOrderRow,
   releaseStoreStock,
   reserveStoreStock,
 } from "../../../../utils/store/orders";
@@ -146,13 +145,7 @@ type PlaceOrderInput = {
   checkoutKey?: string | null;
 };
 
-type Buyer = {
-  id: string;
-  email: string;
-  name: string;
-  phone: string;
-  stripeCustomerId: string | null;
-};
+type Buyer = StoreBuyer;
 
 const EMPTY = {
   code: null,
@@ -206,119 +199,6 @@ async function checkGuest(context: KeystoneContext, guest: GuestInput | null | u
   if (existing instanceof Error) throw existing;
   if (existing) return fail("EMAIL_EXISTS", "Ya hay una cuenta con ese correo. Inicia sesión para terminar tu compra.");
   return { ok: true as const, name, lastName: (guest.lastName ?? "").trim(), email, phone: phone.digits, password: guest.password };
-}
-
-async function saveAddressFor(context: KeystoneContext, userId: string, address: StoreAddressData): Promise<void> {
-  try {
-    const prisma = storePrisma(context);
-    const existing = await prisma.storeAddress.findMany({
-      where: { userId },
-      select: { id: true, street: true, exteriorNumber: true, postalCode: true, recipientName: true },
-      take: STORE_ADDRESS_MAX,
-    });
-    if (existing instanceof Error) throw existing;
-    const rows = existing as Array<{ street: string; exteriorNumber: string; postalCode: string; recipientName: string }>;
-    const same = rows.some(
-      (row) =>
-        row.street === address.street &&
-        row.exteriorNumber === address.exteriorNumber &&
-        row.postalCode === address.postalCode &&
-        row.recipientName === address.recipientName,
-    );
-    if (same || rows.length >= STORE_ADDRESS_MAX) return;
-    const created = await prisma.storeAddress.create({
-      data: { ...address, isDefault: rows.length === 0, user: { connect: { id: userId } } },
-    });
-    if (created instanceof Error) throw created;
-  } catch (error) {
-    console.error("[placeStoreOrder] could not save the address:", error);
-  }
-}
-
-async function createOrderRow(
-  context: KeystoneContext,
-  params: {
-    buyer: Buyer;
-    quote: CartQuote;
-    address: StoreAddressData;
-    paymentMethod: string;
-    customerNote: string;
-    channel: string;
-    guestCheckout: boolean;
-    expiresAt: Date;
-    checkoutKey: string | null;
-  },
-): Promise<{ id: string; number: string } | "duplicate"> {
-  const prisma = storePrisma(context);
-  const { buyer, quote, address } = params;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const number = newStoreOrderNumber();
-    const created = await prisma.storeOrder.create({
-      data: {
-        number,
-        checkoutKey: params.checkoutKey,
-        user: { connect: { id: buyer.id } },
-        customerName: buyer.name || address.recipientName,
-        email: buyer.email,
-        phone: buyer.phone || address.phone,
-        channel: params.channel,
-        guestCheckout: params.guestCheckout,
-        unitsCount: quote.itemsCount,
-        subtotalCents: quote.subtotalCents,
-        couponCode: quote.couponApplied ? quote.couponCode : null,
-        couponDiscountCents: quote.couponDiscountCents,
-        shippingCents: quote.shippingCents,
-        totalCents: quote.totalCents,
-        costCents: quote.costCents,
-        paymentMethod: params.paymentMethod,
-        expiresAt: params.expiresAt,
-        shipRecipientName: address.recipientName,
-        shipPhone: address.phone,
-        shipStreet: address.street,
-        shipExteriorNumber: address.exteriorNumber,
-        shipInteriorNumber: address.interiorNumber,
-        shipNeighborhood: address.neighborhood,
-        shipCity: address.city,
-        shipStateCode: address.stateCode,
-        shipPostalCode: address.postalCode,
-        shipReferences: address.references,
-        customerNote: params.customerNote,
-        searchText: normalizeSearchText(
-          [number, buyer.name, address.recipientName, buyer.email, buyer.phone, address.phone].filter(Boolean).join(" "),
-        ),
-        items: {
-          create: quote.lines.map((line) => ({
-            ...(line.productId ? { product: { connect: { id: line.productId } } } : {}),
-            variant: { connect: { id: line.variantId } },
-            name: line.name,
-            variantTitle: line.variantTitle ?? "",
-            sku: line.sku ?? "",
-            source: line.source,
-            externalId: line.externalId,
-            dropiVariationId: line.dropiVariationId,
-            dropiSupplierId: line.dropiSupplierId,
-            unitPriceCents: line.unitPriceCents,
-            unitCostCents: line.unitCostCents,
-            discountCents: line.discountCents,
-            quantity: line.quantity,
-            totalCents: line.lineTotalCents,
-            reservedQuantity: line.tracked ? line.quantity : 0,
-          })),
-        },
-      },
-      select: { id: true, number: true },
-    });
-    if (created instanceof Error) {
-      // Another request with the same checkout key placed the order first.
-      if (isUniqueViolation(created) && params.checkoutKey && (await findOrderByCheckoutKey(context, params.checkoutKey))) {
-        return "duplicate";
-      }
-      if (isUniqueViolation(created) && attempt < 4) continue;
-      throw created;
-    }
-    return created as { id: string; number: string };
-  }
-  throw new Error("Could not generate an order number");
 }
 
 type PlacedOrder = {
@@ -550,7 +430,7 @@ const resolver = {
 
       let order: { id: string; number: string };
       try {
-        const placed = await createOrderRow(context, {
+        const placed = await createStoreOrderRow(context, {
           buyer,
           quote,
           address: address.data,

@@ -44,6 +44,8 @@ const typeDefs = `
     coverUrl: String
     "ISO 8601. While unpaid: when it cancels itself."
     expiresAt: String
+    "Created by a recurring order."
+    subscriptionId: ID
   }
 
   type StoreOrdersResult {
@@ -90,6 +92,10 @@ const typeDefs = `
     shippingCents: Int!
     couponCode: String
     couponDiscountCents: Int!
+    "Discount for being a recurring order."
+    subscriptionDiscountCents: Int!
+    "The recurring order that created it."
+    subscription: StoreOrderSubscriptionRef
     customerNote: String
     cancelReason: String
     address: StoreShippingAddress!
@@ -111,13 +117,22 @@ const typeDefs = `
   }
 `;
 
+const SUBSCRIPTION_REF_TYPEDEFS = `
+  type StoreOrderSubscriptionRef {
+    id: ID!
+    "Its name, «Para <mascota>» or «Pedido recurrente»."
+    displayName: String!
+    petName: String
+  }
+`;
+
 const couponAttempts = createRateLimiter(STORE_COUPON_ATTEMPTS);
 // Asking Stripe about one order at most once every few seconds, however often the page reloads.
 const stripeCheck = createDeduper(5000);
 
 const definition = `
-  storeCartQuote(items: [StoreCartItemInput!]!, couponCode: String): StoreCartQuote!
-  myStoreOrders(take: Int, skip: Int): StoreOrdersResult!
+  storeCartQuote(items: [StoreCartItemInput!]!, couponCode: String, subscription: Boolean): StoreCartQuote!
+  myStoreOrders(take: Int, skip: Int, subscriptionId: ID): StoreOrdersResult!
   myStoreOrder(number: String!): StoreOrderDetail
   myStoreAddresses: [StoreShippingAddress!]!
 `;
@@ -161,6 +176,7 @@ const SUMMARY_SELECT = {
   totalCents: true,
   unitsCount: true,
   expiresAt: true,
+  subscriptionId: true,
 } as const;
 
 type SummaryRow = {
@@ -174,6 +190,7 @@ type SummaryRow = {
   totalCents: number;
   unitsCount: number | null;
   expiresAt: Date | null;
+  subscriptionId: string | null;
 };
 
 function toSummary(row: SummaryRow, first: { name: string; coverUrl: string | null } | undefined) {
@@ -189,6 +206,7 @@ function toSummary(row: SummaryRow, first: { name: string; coverUrl: string | nu
     firstItemName: first?.name ?? null,
     coverUrl: first?.coverUrl ?? null,
     expiresAt: row.paymentStatus === STORE_PAYMENT_STATUS.PENDING && row.status === STORE_ORDER_STATUS.OPEN ? iso(row.expiresAt) : null,
+    subscriptionId: row.subscriptionId ?? null,
   };
 }
 
@@ -196,13 +214,15 @@ const resolver = {
   /** What the cart costs right now. Called when the cart opens or changes, never on a timer. */
   storeCartQuote: async (
     _root: unknown,
-    { items, couponCode }: { items: CartItemInput[]; couponCode?: string | null },
+    { items, couponCode, subscription }: { items: CartItemInput[]; couponCode?: string | null; subscription?: boolean | null },
     context: KeystoneContext,
   ) => {
     if (!storeEnabled() && !isPlatformAdmin(context.session)) {
       return publicQuote(await quoteCart(context, []));
     }
     const userId = getSessionUserId(context.session);
+    // A recurring order: its own discount and never a coupon.
+    if (subscription) return publicQuote(await quoteCart(context, items, { userId, subscription: true }));
     const code = (couponCode ?? "").trim();
     if (!code) return publicQuote(await quoteCart(context, items, { userId }));
 
@@ -221,7 +241,7 @@ const resolver = {
   /** The buyer's orders, newest first. Four queries whatever the page size. */
   myStoreOrders: async (
     _root: unknown,
-    args: { take?: number | null; skip?: number | null },
+    args: { take?: number | null; skip?: number | null; subscriptionId?: string | null },
     context: KeystoneContext,
   ) => {
     const userId = getSessionUserId(context.session);
@@ -229,7 +249,7 @@ const resolver = {
     const prisma = storePrisma(context);
     const take = clamp(args.take, 1, STORE_ORDERS_MAX_TAKE, STORE_ORDERS_DEFAULT_TAKE);
     const skip = clamp(args.skip, 0, 100_000, 0);
-    const where = { userId };
+    const where = { userId, ...(args.subscriptionId ? { subscriptionId: args.subscriptionId } : {}) };
 
     const [rows, total] = await Promise.all([
       prisma.storeOrder.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take, skip, select: SUMMARY_SELECT }),
@@ -277,6 +297,8 @@ const resolver = {
           shippingCents: true,
           couponCode: true,
           couponDiscountCents: true,
+          subscriptionDiscountCents: true,
+          subscription: { select: { id: true, name: true, pet: { select: { name: true } } } },
           customerNote: true,
           cancelReason: true,
           shipRecipientName: true,
@@ -376,6 +398,16 @@ const resolver = {
       shippingCents: order.shippingCents,
       couponCode: order.couponCode || null,
       couponDiscountCents: Number(order.couponDiscountCents) || 0,
+      subscriptionDiscountCents: Number(order.subscriptionDiscountCents) || 0,
+      subscription: order.subscription
+        ? {
+            id: order.subscription.id,
+            displayName:
+              order.subscription.name?.trim() ||
+              (order.subscription.pet?.name ? `Para ${order.subscription.pet.name}` : "Pedido recurrente"),
+            petName: order.subscription.pet?.name ?? null,
+          }
+        : null,
       customerNote: order.customerNote || null,
       cancelReason: order.cancelReason || null,
       address: toStoreAddress(order, "ship"),
@@ -434,4 +466,4 @@ const resolver = {
   },
 };
 
-export default { typeDefs, definition, resolver };
+export default { typeDefs: `${typeDefs}\n${SUBSCRIPTION_REF_TYPEDEFS}`, definition, resolver };

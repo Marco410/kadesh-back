@@ -63,6 +63,8 @@ import StorePayment from "./Pet/Store/StorePayment/StorePayment";
 import Donation from "./Pet/Donation/Donation";
 import StoreShipment from "./Pet/Store/StoreShipment/StoreShipment";
 import StoreSettings from "./Pet/Store/StoreSettings/StoreSettings";
+import StoreSubscription from "./Pet/Store/StoreSubscription/StoreSubscription";
+import StoreSubscriptionItem from "./Pet/Store/StoreSubscriptionItem/StoreSubscriptionItem";
 import TokenNotification from "./TokenNotification/TokenNotification";
 import Notification from "./Notification/Notification";
 import Ad from "./Pet/Ad/Ad";
@@ -212,6 +214,8 @@ export default withActivityHooks({
   StoreProductVariant,
   StoreSettings,
   StoreShipment,
+  StoreSubscription,
+  StoreSubscriptionItem,
   StoreWishlistItem,
   SystemRelease,
   Tag,
