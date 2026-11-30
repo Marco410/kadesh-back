@@ -13807,6 +13807,7 @@ type Mutation {
   """
   publishRescuePet(petId: ID!, status: String!, location: PetLastSeenLocationInput, notes: String): PublishRescuePetResult!
   completeRescueAdoption(petId: ID!, email: String!): CompleteRescueAdoptionResult!
+  deleteWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String): DeleteWhatsAppConversationResult!
   adminAdjustPaws(userId: ID!, amount: Int!, reason: String!): AdminOpsActionResult!
   adminReviewStoreTransfer(orderId: ID!, approve: Boolean!, note: String): AdminStoreActionResult!
   adminUpdateStoreShipment(shipmentId: ID!, input: AdminStoreShipmentInput!): AdminStoreActionResult!
@@ -15878,6 +15879,12 @@ type AssignWhatsAppConversationResult {
   message: String!
 }
 
+type DeleteWhatsAppConversationResult {
+  success: Boolean!
+  message: String!
+  deletedCount: Int!
+}
+
 type LinkWhatsAppContactToLeadResult {
   success: Boolean!
   message: String!
@@ -16362,6 +16369,11 @@ type WhatsAppConversationSummary {
   lastMessageBody: String!
   lastMessageAt: String!
   lastMessageDirection: String!
+
+  """
+  sent | delivered | read | failed | received: ticks of the last message in the inbox.
+  """
+  lastMessageStatus: String
 
   """
   Kadesh Pet vet invited to claim its listing (vet invitation conversations).

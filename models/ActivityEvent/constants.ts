@@ -119,6 +119,8 @@ export const ACTIVITY_EVENT = {
   WHATSAPP_CONVERSATION_ASSIGNED: "whatsapp.conversation_assigned",
   WHATSAPP_CONTACT_LINKED: "whatsapp.contact_linked",
   WHATSAPP_CHAT_IMPORTED: "whatsapp.chat_imported",
+  // A conversation (all its messages and files) deleted from Chats. Count only, never bodies.
+  WHATSAPP_CONVERSATION_DELETED: "whatsapp.conversation_deleted",
   CALENDAR_CONNECTED: "calendar.connected",
   CALENDAR_DISCONNECTED: "calendar.disconnected",
 
