@@ -15,6 +15,7 @@ type ScannedMessage = {
   id: string;
   body: string | null;
   direction: string | null;
+  status: string | null;
   createdAt: string | null;
   fromPhone: string | null;
   toPhone: string | null;
@@ -55,6 +56,8 @@ const typeDefs = `
     lastMessageBody: String!
     lastMessageAt: String!
     lastMessageDirection: String!
+    """sent | delivered | read | failed | received: ticks of the last message in the inbox."""
+    lastMessageStatus: String
     """Kadesh Pet vet invited to claim its listing (vet invitation conversations)."""
     petPlaceId: ID
     """The vet answered «No me interesa» (tag «No le interesa»). Admins only."""
@@ -106,7 +109,7 @@ const resolver = {
       orderBy: [{ createdAt: "desc" }],
       take: MAX_MESSAGES_SCANNED,
       query:
-        "id body direction createdAt fromPhone toPhone senderLabel businessLead { id businessName phone salesPerson { id name lastName } } teamMember { id name lastName phone } petPlace { id name whatsappInvitationDeclinedAt }",
+        "id body direction status createdAt fromPhone toPhone senderLabel businessLead { id businessName phone salesPerson { id name lastName } } teamMember { id name lastName phone } petPlace { id name whatsappInvitationDeclinedAt }",
     })) as ScannedMessage[];
 
     const seenKeys = new Set<string>();
@@ -164,6 +167,7 @@ const resolver = {
         lastMessageBody: msg.body || "",
         lastMessageAt: msg.createdAt,
         lastMessageDirection: msg.direction || "unknown",
+        lastMessageStatus: msg.status || null,
         conversationKey: key,
       });
     }

@@ -45,6 +45,7 @@ import importWhatsAppChatExport from "./whatsapp/importWhatsAppChatExport";
 import startWhatsAppConversation from "./whatsapp/startWhatsAppConversation";
 import sendWhatsAppMediaMessage from "./whatsapp/sendWhatsAppMediaMessage";
 import assignWhatsAppConversation from "./whatsapp/assignWhatsAppConversation";
+import deleteWhatsAppConversation from "./whatsapp/deleteWhatsAppConversation";
 import linkWhatsAppContactToLead from "./whatsapp/linkWhatsAppContactToLead";
 import discoverWhatsappAccount from "./whatsapp/discoverWhatsappAccount";
 import getGoogleCalendarAuthUrl from "./googleCalendar/getGoogleCalendarAuthUrl";
@@ -115,6 +116,7 @@ const customMutation = {
     ${startWhatsAppConversation.typeDefs}
     ${sendWhatsAppMediaMessage.typeDefs}
     ${assignWhatsAppConversation.typeDefs}
+    ${deleteWhatsAppConversation.typeDefs}
     ${linkWhatsAppContactToLead.typeDefs}
     ${discoverWhatsappAccount.typeDefs}
     ${getGoogleCalendarAuthUrl.typeDefs}
@@ -184,6 +186,7 @@ const customMutation = {
     ${startWhatsAppConversation.definition}
     ${sendWhatsAppMediaMessage.definition}
     ${assignWhatsAppConversation.definition}
+    ${deleteWhatsAppConversation.definition}
     ${linkWhatsAppContactToLead.definition}
     ${discoverWhatsappAccount.definition}
     ${getGoogleCalendarAuthUrl.definition}
@@ -253,6 +256,7 @@ const customMutation = {
     ...startWhatsAppConversation.resolver,
     ...sendWhatsAppMediaMessage.resolver,
     ...assignWhatsAppConversation.resolver,
+    ...deleteWhatsAppConversation.resolver,
     ...linkWhatsAppContactToLead.resolver,
     ...discoverWhatsappAccount.resolver,
     ...getGoogleCalendarAuthUrl.resolver,
