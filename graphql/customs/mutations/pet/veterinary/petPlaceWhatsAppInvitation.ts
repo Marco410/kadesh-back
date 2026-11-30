@@ -35,7 +35,7 @@ import {
  */
 
 const PLACE_QUERY =
-  "id name slug phone claimStatus verified whatsappInvitationSentAt whatsappInvitationDeclinedAt";
+  "id name slug phone claimStatus verified pipelineStatus whatsappInvitationSentAt whatsappInvitationDeclinedAt";
 
 type CompanyWhatsapp = {
   id: string;
@@ -86,7 +86,7 @@ async function loadPlace(context: KeystoneContext, id: string): Promise<Invitati
 async function loadTemplateBody(
   company: CompanyWhatsapp,
   accessToken: string,
-): Promise<{ bodyText: string } | { error: string }> {
+): Promise<{ bodyText: string; buttons: string[] } | { error: string }> {
   const notReady = `La plantilla «${PET_PLACE_INVITATION.templateName}» no existe o no está aprobada en Meta.`;
   try {
     const candidates = await listWhatsAppTemplates({
@@ -103,7 +103,7 @@ async function loadTemplateBody(
     if (template.status !== "APPROVED") {
       return { error: `${notReady} Estado en Meta: ${template.status}.` };
     }
-    return { bodyText: template.bodyText };
+    return { bodyText: template.bodyText, buttons: template.buttonTexts };
   } catch (err) {
     return {
       error:
@@ -185,6 +185,7 @@ function buildDeps(
             pipelineStatus: PIPELINE_STATUS.CONTACTADO,
             whatsappInvitationSentAt: record.sentAt,
             whatsappInvitationWamid: record.wamid,
+            whatsappInvitationPreviousPipeline: record.previousPipeline,
           },
         }),
         // c: history (date, user, «Invitación WhatsApp enviada»).
@@ -197,7 +198,11 @@ function buildDeps(
             entityType: "PetPlace",
             entityId: record.placeId,
             summary: `${PET_PLACE_INVITATION.activitySummary} a «${record.placeName}»`.slice(0, 500),
-            metadata: { pipelineStatus: PIPELINE_STATUS.CONTACTADO, wamid: record.wamid },
+            metadata: {
+              pipelineFrom: record.previousPipeline,
+              pipelineStatus: PIPELINE_STATUS.CONTACTADO,
+              wamid: record.wamid,
+            },
             source: ACTIVITY_SOURCE.ADMIN,
             createdAt: record.sentAt,
           },
@@ -230,6 +235,8 @@ const typeDefs = `
     imageUrl: String!
     """Approved template body with the clinic name filled in. Null if Meta's template is not usable."""
     body: String
+    """Button labels of the approved template, in order (e.g. «No me interesa», then the link)."""
+    buttons: [String!]!
   }
 `;
 
@@ -270,6 +277,7 @@ const query = {
         link: null,
         imageUrl: PET_PLACE_INVITATION.imageUrl,
         body: null,
+        buttons: [] as string[],
       };
       const access = await resolveAccess(context);
       if (!access.ok) return { success: false, message: access.message, ...empty };
@@ -294,6 +302,7 @@ const query = {
         message: "OK",
         ...base,
         body: renderInvitationBody(template.bodyText, name),
+        buttons: template.buttons,
       };
     },
   },

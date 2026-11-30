@@ -7,6 +7,7 @@
  */
 import { normalizeMxPhone } from "./phone";
 import type { GraphApiError } from "../intregrations/whatsapp";
+import { PIPELINE_STATUS } from "../../models/Saas/Tech/crm/constants";
 
 export const PET_PLACE_INVITATION = {
   templateName: "invitacion_reclamar_veterinaria",
@@ -28,6 +29,7 @@ export type InvitationPlace = {
   phone: string | null;
   claimStatus: string | null;
   verified: boolean | null;
+  pipelineStatus: string | null;
   whatsappInvitationSentAt: Date | string | null;
   whatsappInvitationDeclinedAt: Date | string | null;
 };
@@ -49,6 +51,8 @@ export type InvitationRecord = {
   wamid: string;
   leadId: string | null;
   sentAt: Date;
+  /** Pipeline before «03 - Contactado», restored if Meta later reports the message failed. */
+  previousPipeline: string | null;
 };
 
 export type InvitationDeps = {
@@ -156,6 +160,31 @@ export function isDeclineReply(text: string | null | undefined): boolean {
   return normalizeReply(text) === normalizeReply(PET_PLACE_INVITATION.declineReplyText);
 }
 
+/**
+ * Meta accepted the invitation and then reported it failed (webhook `failed`): undo what the
+ * send did. The pipeline goes back only if it is still «03 - Contactado» (an admin may have
+ * moved it since); the invitation date and wamid are cleared so the button works again.
+ */
+export function invitationFailureUpdate(place: {
+  pipelineStatus: string | null;
+  whatsappInvitationPreviousPipeline: string | null;
+}): {
+  pipelineStatus: string | null;
+  whatsappInvitationSentAt: null;
+  whatsappInvitationWamid: null;
+  whatsappInvitationPreviousPipeline: null;
+} {
+  const stillContacted = place.pipelineStatus === PIPELINE_STATUS.CONTACTADO;
+  return {
+    pipelineStatus: stillContacted
+      ? place.whatsappInvitationPreviousPipeline || PIPELINE_STATUS.DETECTADO
+      : place.pipelineStatus,
+    whatsappInvitationSentAt: null,
+    whatsappInvitationWamid: null,
+    whatsappInvitationPreviousPipeline: null,
+  };
+}
+
 function fail(message: string): InvitationResult {
   return { success: false, message, sentAt: null, wamid: null };
 }
@@ -219,6 +248,7 @@ export async function sendPetPlaceInvitation(
         wamid,
         leadId,
         sentAt,
+        previousPipeline: place.pipelineStatus ?? null,
       });
     } catch (err) {
       console.error(

@@ -179,6 +179,8 @@ export const ACTIVITY_EVENT = {
   // WhatsApp invitation to claim the listing: sent by an admin, declined by the vet («No me interesa»).
   PET_PLACE_WHATSAPP_INVITED: "pet.place_whatsapp_invited",
   PET_PLACE_WHATSAPP_DECLINED: "pet.place_whatsapp_declined",
+  // Meta accepted the invitation and later reported it failed: pipeline restored.
+  PET_PLACE_WHATSAPP_FAILED: "pet.place_whatsapp_failed",
   PET_REVIEW_ADDED: "pet.review_added",
   PET_REVIEW_DELETED: "pet.review_deleted",
   // Store: a shopper reviewed a product (never the text: ids, length and rating only).

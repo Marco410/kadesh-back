@@ -5,6 +5,7 @@ import {
   buildInvitationComponents,
   invitationBlockReason,
   invitationErrorMessage,
+  invitationFailureUpdate,
   isDeclineReply,
   sendPetPlaceInvitation,
   toMxWhatsAppNumber,
@@ -26,6 +27,7 @@ function place(overrides: Partial<InvitationPlace> = {}): InvitationPlace {
     phone: "443 521 5638",
     claimStatus: "unclaimed",
     verified: false,
+    pipelineStatus: "02 - Seleccionado",
     whatsappInvitationSentAt: null,
     whatsappInvitationDeclinedAt: null,
     ...overrides,
@@ -76,6 +78,7 @@ describe("sendPetPlaceInvitation", () => {
     assert.equal(persisted[0].contactLabel, "Clínica Patitas · Kadesh Pet");
     assert.equal(persisted[0].wamid, "wamid.TEST");
     assert.equal(persisted[0].to, "524435215638");
+    assert.equal(persisted[0].previousPipeline, "02 - Seleccionado");
   });
 
   it("rejects an invalid phone without calling Meta or the DB", async () => {
@@ -199,6 +202,39 @@ describe("helpers", () => {
 
   it("maps unknown Meta errors to Meta's text", () => {
     assert.equal(invitationErrorMessage(graphError(1, "Algo raro")), "Algo raro");
+  });
+});
+
+describe("invitationFailureUpdate", () => {
+  it("restores the previous pipeline and frees the button", () => {
+    assert.deepEqual(
+      invitationFailureUpdate({
+        pipelineStatus: "03 - Contactado",
+        whatsappInvitationPreviousPipeline: "02 - Seleccionado",
+      }),
+      {
+        pipelineStatus: "02 - Seleccionado",
+        whatsappInvitationSentAt: null,
+        whatsappInvitationWamid: null,
+        whatsappInvitationPreviousPipeline: null,
+      },
+    );
+  });
+
+  it("falls back to «01 - Detectado» when there was no previous pipeline", () => {
+    assert.equal(
+      invitationFailureUpdate({ pipelineStatus: "03 - Contactado", whatsappInvitationPreviousPipeline: null })
+        .pipelineStatus,
+      "01 - Detectado",
+    );
+  });
+
+  it("keeps a pipeline an admin changed after the send", () => {
+    assert.equal(
+      invitationFailureUpdate({ pipelineStatus: "05 - Interesado", whatsappInvitationPreviousPipeline: "01 - Detectado" })
+        .pipelineStatus,
+      "05 - Interesado",
+    );
   });
 });
 

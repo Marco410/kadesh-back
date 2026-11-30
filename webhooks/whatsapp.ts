@@ -14,8 +14,8 @@ import { mapTemplateStatus } from "../utils/whatsapp/templateStatus";
 import { recordWhatsappStatuses } from "../utils/notifications/delivery";
 import { messageStatusUpdate } from "../utils/whatsapp/messageStatus";
 import { phoneTail } from "../utils/whatsapp/matchPhone";
-import { isDeclineReply } from "../utils/pet/petPlaceInvitation";
-import { ACTIVITY_EVENT } from "../models/ActivityEvent/constants";
+import { invitationFailureUpdate, isDeclineReply } from "../utils/pet/petPlaceInvitation";
+import { ACTIVITY_EVENT, ACTIVITY_SOURCE, categoryForType } from "../models/ActivityEvent/constants";
 import { logActivity } from "../utils/activity/logActivity";
 
 const WEBHOOK_PATH = "/webhooks/whatsapp";
@@ -188,6 +188,81 @@ async function updateMessageStatuses(
       .catch((e: unknown) => e);
     if (result instanceof Error) {
       console.warn(`[whatsapp webhook] no se pudo actualizar el estado de ${update.wamid}`, result);
+    }
+  }
+}
+
+type FailedInvitationPlace = {
+  id: string;
+  name: string;
+  pipelineStatus: string | null;
+  whatsappInvitationPreviousPipeline: string | null;
+  whatsappInvitationWamid: string;
+};
+
+/**
+ * A vet invitation that Meta accepted and then could not deliver (`failed` status): restore the
+ * pipeline it had before «03 - Contactado», clear the invitation so the button works again, and
+ * leave the reason in the history. Same transaction for both writes.
+ */
+async function revertFailedInvitations(
+  companyId: string,
+  statuses: WhatsAppWebhookStatus[] | undefined,
+  context: KeystoneContext,
+) {
+  const failed = (statuses ?? []).filter((s) => s.status === "failed" && s.id);
+  if (failed.length === 0) return;
+
+  const prisma = context.sudo().prisma as any;
+  const places = await prisma.petPlace
+    .findMany({
+      where: { whatsappInvitationWamid: { in: failed.map((s) => s.id as string) } },
+      select: {
+        id: true,
+        name: true,
+        pipelineStatus: true,
+        whatsappInvitationPreviousPipeline: true,
+        whatsappInvitationWamid: true,
+      },
+    })
+    .catch((e: unknown) => e);
+  if (!Array.isArray(places)) return;
+
+  for (const place of places as FailedInvitationPlace[]) {
+    const status = failed.find((s) => s.id === place.whatsappInvitationWamid);
+    const reason = (status && messageStatusUpdate(status)?.data.errorMessage) || "Meta no lo entregó";
+    const data = invitationFailureUpdate(place);
+    const result = await prisma
+      .$transaction([
+        // Guard on the wamid: a newer invitation sent meanwhile is not touched.
+        prisma.petPlace.updateMany({
+          where: { id: place.id, whatsappInvitationWamid: place.whatsappInvitationWamid },
+          data,
+        }),
+        prisma.activityEvent.create({
+          data: {
+            type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED,
+            category: categoryForType(ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED),
+            actorId: null,
+            companyId,
+            entityType: "PetPlace",
+            entityId: place.id,
+            summary: `La invitación de WhatsApp a «${place.name}» no se entregó: ${reason}`.slice(0, 500),
+            metadata: {
+              pipelineFrom: place.pipelineStatus,
+              pipelineStatus: data.pipelineStatus,
+              wamid: place.whatsappInvitationWamid,
+            },
+            source: ACTIVITY_SOURCE.SYSTEM,
+          },
+        }),
+      ])
+      .catch((e: unknown) => e);
+    if (result instanceof Error) {
+      console.error(
+        `[whatsapp webhook] no se pudo revertir la invitación fallida de la veterinaria ${place.id}`,
+        result,
+      );
     }
   }
 }
@@ -478,6 +553,8 @@ async function handleIncoming(
     await recordWhatsappStatuses(context.sudo().prisma, change.value?.statuses);
     // Ticks in Chats (and «no enviado» when Meta fails after accepting it).
     await updateMessageStatuses(company.id, change.value?.statuses, context);
+    // Vet invitation that failed after Meta accepted it: pipeline back to where it was.
+    await revertFailedInvitations(company.id, change.value?.statuses, context);
 
     const messages = change.value?.messages ?? [];
     if (messages.length === 0) {

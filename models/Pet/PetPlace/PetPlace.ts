@@ -163,10 +163,22 @@ export default list({
     whatsappInvitationWamid: text({
       ...adminInternalField,
       db: { isNullable: true },
+      // The webhook finds the vet by wamid when Meta reports the invitation failed.
+      isIndexed: true,
       ui: {
         createView: { fieldMode: "hidden" },
         itemView: { fieldMode: "read" },
         description: "ID de Meta (wamid) de la última invitación",
+      },
+    }),
+    whatsappInvitationPreviousPipeline: text({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description:
+          "Pipeline antes de la invitación: se restaura si Meta avisa después que no la entregó",
       },
     }),
     whatsappInvitationDeclinedAt: timestamp({

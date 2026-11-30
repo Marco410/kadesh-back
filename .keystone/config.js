@@ -200,6 +200,8 @@ var ACTIVITY_EVENT = {
   // WhatsApp invitation to claim the listing: sent by an admin, declined by the vet («No me interesa»).
   PET_PLACE_WHATSAPP_INVITED: "pet.place_whatsapp_invited",
   PET_PLACE_WHATSAPP_DECLINED: "pet.place_whatsapp_declined",
+  // Meta accepted the invitation and later reported it failed: pipeline restored.
+  PET_PLACE_WHATSAPP_FAILED: "pet.place_whatsapp_failed",
   PET_REVIEW_ADDED: "pet.review_added",
   PET_REVIEW_DELETED: "pet.review_deleted",
   // Store: a shopper reviewed a product (never the text: ids, length and rating only).
@@ -3151,7 +3153,8 @@ function toTemplateSummary(raw) {
     headerText: header2?.format?.toUpperCase() === "TEXT" ? header2.text || null : null,
     bodyText,
     footerText: footer?.text || null,
-    variableCount: countTemplateVariables(bodyText)
+    variableCount: countTemplateVariables(bodyText),
+    buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? []).map((b) => b.text?.trim() || "").filter(Boolean)
   };
 }
 async function listWhatsAppTemplates({
@@ -11883,10 +11886,21 @@ var PetPlace_default = (0, import_core26.list)({
     whatsappInvitationWamid: (0, import_fields26.text)({
       ...adminInternalField,
       db: { isNullable: true },
+      // The webhook finds the vet by wamid when Meta reports the invitation failed.
+      isIndexed: true,
       ui: {
         createView: { fieldMode: "hidden" },
         itemView: { fieldMode: "read" },
         description: "ID de Meta (wamid) de la \xFAltima invitaci\xF3n"
+      }
+    }),
+    whatsappInvitationPreviousPipeline: (0, import_fields26.text)({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "Pipeline antes de la invitaci\xF3n: se restaura si Meta avisa despu\xE9s que no la entreg\xF3"
       }
     }),
     whatsappInvitationDeclinedAt: (0, import_fields26.timestamp)({
@@ -35074,6 +35088,15 @@ function isDeclineReply(text108) {
   if (!text108) return false;
   return normalizeReply(text108) === normalizeReply(PET_PLACE_INVITATION.declineReplyText);
 }
+function invitationFailureUpdate(place) {
+  const stillContacted = place.pipelineStatus === PIPELINE_STATUS.CONTACTADO;
+  return {
+    pipelineStatus: stillContacted ? place.whatsappInvitationPreviousPipeline || PIPELINE_STATUS.DETECTADO : place.pipelineStatus,
+    whatsappInvitationSentAt: null,
+    whatsappInvitationWamid: null,
+    whatsappInvitationPreviousPipeline: null
+  };
+}
 function fail4(message) {
   return { success: false, message, sentAt: null, wamid: null };
 }
@@ -35115,7 +35138,8 @@ async function sendPetPlaceInvitation(petPlaceId, deps) {
         body: renderInvitationBody(template.bodyText, name),
         wamid,
         leadId,
-        sentAt
+        sentAt,
+        previousPipeline: place.pipelineStatus ?? null
       });
     } catch (err) {
       console.error(
@@ -35136,7 +35160,7 @@ async function sendPetPlaceInvitation(petPlaceId, deps) {
 }
 
 // graphql/customs/mutations/pet/veterinary/petPlaceWhatsAppInvitation.ts
-var PLACE_QUERY = "id name slug phone claimStatus verified whatsappInvitationSentAt whatsappInvitationDeclinedAt";
+var PLACE_QUERY = "id name slug phone claimStatus verified pipelineStatus whatsappInvitationSentAt whatsappInvitationDeclinedAt";
 async function resolveAccess(context) {
   const userId = getSessionUserId(context.session);
   if (!userId) return { ok: false, message: "Inicia sesi\xF3n." };
@@ -35180,7 +35204,7 @@ async function loadTemplateBody(company, accessToken) {
     if (template.status !== "APPROVED") {
       return { error: `${notReady} Estado en Meta: ${template.status}.` };
     }
-    return { bodyText: template.bodyText };
+    return { bodyText: template.bodyText, buttons: template.buttonTexts };
   } catch (err) {
     return {
       error: err instanceof Error ? err.message.replace(/^\[whatsapp\] Graph API error[^:]*:\s*/, "") : "No se pudo leer la plantilla en Meta."
@@ -35249,7 +35273,8 @@ function buildDeps(context, access3) {
           data: {
             pipelineStatus: PIPELINE_STATUS.CONTACTADO,
             whatsappInvitationSentAt: record.sentAt,
-            whatsappInvitationWamid: record.wamid
+            whatsappInvitationWamid: record.wamid,
+            whatsappInvitationPreviousPipeline: record.previousPipeline
           }
         }),
         // c: history (date, user, «Invitación WhatsApp enviada»).
@@ -35262,7 +35287,11 @@ function buildDeps(context, access3) {
             entityType: "PetPlace",
             entityId: record.placeId,
             summary: `${PET_PLACE_INVITATION.activitySummary} a \xAB${record.placeName}\xBB`.slice(0, 500),
-            metadata: { pipelineStatus: PIPELINE_STATUS.CONTACTADO, wamid: record.wamid },
+            metadata: {
+              pipelineFrom: record.previousPipeline,
+              pipelineStatus: PIPELINE_STATUS.CONTACTADO,
+              wamid: record.wamid
+            },
             source: ACTIVITY_SOURCE.ADMIN,
             createdAt: record.sentAt
           }
@@ -35294,6 +35323,8 @@ var typeDefs30 = `
     imageUrl: String!
     """Approved template body with the clinic name filled in. Null if Meta's template is not usable."""
     body: String
+    """Button labels of the approved template, in order (e.g. \xABNo me interesa\xBB, then the link)."""
+    buttons: [String!]!
   }
 `;
 var mutation = {
@@ -35323,7 +35354,8 @@ var query = {
         phoneE164: null,
         link: null,
         imageUrl: PET_PLACE_INVITATION.imageUrl,
-        body: null
+        body: null,
+        buttons: []
       };
       const access3 = await resolveAccess(context);
       if (!access3.ok) return { success: false, message: access3.message, ...empty4 };
@@ -35344,7 +35376,8 @@ var query = {
         success: true,
         message: "OK",
         ...base,
-        body: renderInvitationBody(template.bodyText, name)
+        body: renderInvitationBody(template.bodyText, name),
+        buttons: template.buttons
       };
     }
   }
@@ -60738,6 +60771,57 @@ async function updateMessageStatuses(companyId, statuses, context) {
     }
   }
 }
+async function revertFailedInvitations(companyId, statuses, context) {
+  const failed = (statuses ?? []).filter((s) => s.status === "failed" && s.id);
+  if (failed.length === 0) return;
+  const prisma = context.sudo().prisma;
+  const places = await prisma.petPlace.findMany({
+    where: { whatsappInvitationWamid: { in: failed.map((s) => s.id) } },
+    select: {
+      id: true,
+      name: true,
+      pipelineStatus: true,
+      whatsappInvitationPreviousPipeline: true,
+      whatsappInvitationWamid: true
+    }
+  }).catch((e) => e);
+  if (!Array.isArray(places)) return;
+  for (const place of places) {
+    const status = failed.find((s) => s.id === place.whatsappInvitationWamid);
+    const reason = status && messageStatusUpdate(status)?.data.errorMessage || "Meta no lo entreg\xF3";
+    const data = invitationFailureUpdate(place);
+    const result5 = await prisma.$transaction([
+      // Guard on the wamid: a newer invitation sent meanwhile is not touched.
+      prisma.petPlace.updateMany({
+        where: { id: place.id, whatsappInvitationWamid: place.whatsappInvitationWamid },
+        data
+      }),
+      prisma.activityEvent.create({
+        data: {
+          type: ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED,
+          category: categoryForType(ACTIVITY_EVENT.PET_PLACE_WHATSAPP_FAILED),
+          actorId: null,
+          companyId,
+          entityType: "PetPlace",
+          entityId: place.id,
+          summary: `La invitaci\xF3n de WhatsApp a \xAB${place.name}\xBB no se entreg\xF3: ${reason}`.slice(0, 500),
+          metadata: {
+            pipelineFrom: place.pipelineStatus,
+            pipelineStatus: data.pipelineStatus,
+            wamid: place.whatsappInvitationWamid
+          },
+          source: ACTIVITY_SOURCE.SYSTEM
+        }
+      })
+    ]).catch((e) => e);
+    if (result5 instanceof Error) {
+      console.error(
+        `[whatsapp webhook] no se pudo revertir la invitaci\xF3n fallida de la veterinaria ${place.id}`,
+        result5
+      );
+    }
+  }
+}
 async function findInvitedPetPlaceId(companyId, phone, context) {
   const tail = phoneTail(phone);
   if (tail.length < 8) return null;
@@ -60938,6 +61022,7 @@ async function handleIncoming(req, res, context) {
     logFailedStatuses(change.value?.statuses);
     await recordWhatsappStatuses(context.sudo().prisma, change.value?.statuses);
     await updateMessageStatuses(company.id, change.value?.statuses, context);
+    await revertFailedInvitations(company.id, change.value?.statuses, context);
     const messages = change.value?.messages ?? [];
     if (messages.length === 0) {
       console.log(

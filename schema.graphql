@@ -3312,6 +3312,7 @@ type PetPlace {
   pipelineStatus: String
   whatsappInvitationSentAt: DateTime
   whatsappInvitationWamid: String
+  whatsappInvitationPreviousPipeline: String
   whatsappInvitationDeclinedAt: DateTime
   claimPhone: String
   claimNotes: String
@@ -3378,6 +3379,7 @@ input PetPlaceWhereInput {
   pipelineStatus: StringNullableFilter
   whatsappInvitationSentAt: DateTimeNullableFilter
   whatsappInvitationWamid: StringNullableFilter
+  whatsappInvitationPreviousPipeline: StringNullableFilter
   whatsappInvitationDeclinedAt: DateTimeNullableFilter
   claimPhone: StringFilter
   claimNotes: StringFilter
@@ -3475,6 +3477,7 @@ input PetPlaceOrderByInput {
   pipelineStatus: OrderDirection
   whatsappInvitationSentAt: OrderDirection
   whatsappInvitationWamid: OrderDirection
+  whatsappInvitationPreviousPipeline: OrderDirection
   whatsappInvitationDeclinedAt: OrderDirection
   claimPhone: OrderDirection
   claimNotes: OrderDirection
@@ -3516,6 +3519,7 @@ input PetPlaceUpdateInput {
   pipelineStatus: String
   whatsappInvitationSentAt: DateTime
   whatsappInvitationWamid: String
+  whatsappInvitationPreviousPipeline: String
   whatsappInvitationDeclinedAt: DateTime
   claimPhone: String
   claimNotes: String
@@ -3631,6 +3635,7 @@ input PetPlaceCreateInput {
   pipelineStatus: String
   whatsappInvitationSentAt: DateTime
   whatsappInvitationWamid: String
+  whatsappInvitationPreviousPipeline: String
   whatsappInvitationDeclinedAt: DateTime
   claimPhone: String
   claimNotes: String
@@ -14881,6 +14886,11 @@ type PetPlaceWhatsAppInvitationPreview {
   Approved template body with the clinic name filled in. Null if Meta's template is not usable.
   """
   body: String
+
+  """
+  Button labels of the approved template, in order (e.g. «No me interesa», then the link).
+  """
+  buttons: [String!]!
 }
 
 input ClaimPetPlaceInput {

@@ -273,12 +273,15 @@ export type WhatsAppTemplateSummary = {
   footerText: string | null;
   /** Cuántas `{{n}}` hay que rellenar en el cuerpo. */
   variableCount: number;
+  /** Textos de los botones (respuesta rápida, URL…), en orden. */
+  buttonTexts: string[];
 };
 
 type GraphTemplateComponent = {
   type?: string;
   format?: string;
   text?: string;
+  buttons?: Array<{ type?: string; text?: string }>;
 };
 
 /** `{{1}} … {{3}}` → 3. Meta numera desde 1 y exige un parámetro por variable, en orden. */
@@ -314,6 +317,9 @@ function toTemplateSummary(raw: {
     bodyText,
     footerText: footer?.text || null,
     variableCount: countTemplateVariables(bodyText),
+    buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? [])
+      .map((b) => b.text?.trim() || "")
+      .filter(Boolean),
   };
 }
 
