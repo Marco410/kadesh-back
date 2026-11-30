@@ -3310,6 +3310,9 @@ type PetPlace {
   claimStatus: String
   claimRole: String
   pipelineStatus: String
+  whatsappInvitationSentAt: DateTime
+  whatsappInvitationWamid: String
+  whatsappInvitationDeclinedAt: DateTime
   claimPhone: String
   claimNotes: String
   claimedAt: DateTime
@@ -3373,6 +3376,9 @@ input PetPlaceWhereInput {
   claimStatus: StringNullableFilter
   claimRole: StringNullableFilter
   pipelineStatus: StringNullableFilter
+  whatsappInvitationSentAt: DateTimeNullableFilter
+  whatsappInvitationWamid: StringNullableFilter
+  whatsappInvitationDeclinedAt: DateTimeNullableFilter
   claimPhone: StringFilter
   claimNotes: StringFilter
   claimedAt: DateTimeNullableFilter
@@ -3467,6 +3473,9 @@ input PetPlaceOrderByInput {
   claimStatus: OrderDirection
   claimRole: OrderDirection
   pipelineStatus: OrderDirection
+  whatsappInvitationSentAt: OrderDirection
+  whatsappInvitationWamid: OrderDirection
+  whatsappInvitationDeclinedAt: OrderDirection
   claimPhone: OrderDirection
   claimNotes: OrderDirection
   claimedAt: OrderDirection
@@ -3505,6 +3514,9 @@ input PetPlaceUpdateInput {
   claimStatus: String
   claimRole: String
   pipelineStatus: String
+  whatsappInvitationSentAt: DateTime
+  whatsappInvitationWamid: String
+  whatsappInvitationDeclinedAt: DateTime
   claimPhone: String
   claimNotes: String
   claimedAt: DateTime
@@ -3617,6 +3629,9 @@ input PetPlaceCreateInput {
   claimStatus: String
   claimRole: String
   pipelineStatus: String
+  whatsappInvitationSentAt: DateTime
+  whatsappInvitationWamid: String
+  whatsappInvitationDeclinedAt: DateTime
   claimPhone: String
   claimNotes: String
   claimedAt: DateTime
@@ -11511,6 +11526,7 @@ type TechWhatsAppMessage {
   businessLead: TechBusinessLead
   teamMember: User
   internalInitiator: User
+  petPlace: PetPlace
   direction: String
   source: String
   senderLabel: String
@@ -11522,6 +11538,7 @@ type TechWhatsAppMessage {
   mediaKey: String
   mediaType: String
   mediaFileName: String
+  mediaLink: String
   status: String
   sentBy: User
   errorMessage: String
@@ -11547,6 +11564,7 @@ input TechWhatsAppMessageWhereInput {
   businessLead: TechBusinessLeadWhereInput
   teamMember: UserWhereInput
   internalInitiator: UserWhereInput
+  petPlace: PetPlaceWhereInput
   direction: StringFilter
   source: StringNullableFilter
   senderLabel: StringNullableFilter
@@ -11558,6 +11576,7 @@ input TechWhatsAppMessageWhereInput {
   mediaKey: StringNullableFilter
   mediaType: StringNullableFilter
   mediaFileName: StringNullableFilter
+  mediaLink: StringNullableFilter
   status: StringNullableFilter
   sentBy: UserWhereInput
   errorMessage: StringNullableFilter
@@ -11577,6 +11596,7 @@ input TechWhatsAppMessageOrderByInput {
   mediaKey: OrderDirection
   mediaType: OrderDirection
   mediaFileName: OrderDirection
+  mediaLink: OrderDirection
   status: OrderDirection
   errorMessage: OrderDirection
   createdAt: OrderDirection
@@ -11587,6 +11607,7 @@ input TechWhatsAppMessageUpdateInput {
   businessLead: TechBusinessLeadRelateToOneForUpdateInput
   teamMember: UserRelateToOneForUpdateInput
   internalInitiator: UserRelateToOneForUpdateInput
+  petPlace: PetPlaceRelateToOneForUpdateInput
   direction: String
   source: String
   senderLabel: String
@@ -11598,6 +11619,7 @@ input TechWhatsAppMessageUpdateInput {
   mediaKey: String
   mediaType: String
   mediaFileName: String
+  mediaLink: String
   status: String
   sentBy: UserRelateToOneForUpdateInput
   errorMessage: String
@@ -11614,6 +11636,7 @@ input TechWhatsAppMessageCreateInput {
   businessLead: TechBusinessLeadRelateToOneForCreateInput
   teamMember: UserRelateToOneForCreateInput
   internalInitiator: UserRelateToOneForCreateInput
+  petPlace: PetPlaceRelateToOneForCreateInput
   direction: String
   source: String
   senderLabel: String
@@ -11625,6 +11648,7 @@ input TechWhatsAppMessageCreateInput {
   mediaKey: String
   mediaType: String
   mediaFileName: String
+  mediaLink: String
   status: String
   sentBy: UserRelateToOneForCreateInput
   errorMessage: String
@@ -13703,6 +13727,7 @@ type Mutation {
   generateAiPlaybook(companyId: ID!, force: Boolean): DailyDigestResult!
   generateCompanyAiBrief(companyId: ID!, force: Boolean): CompanyAiBriefResult!
   generateMarketInsight(companyId: ID!, state: String, municipality: String, activity: String, geographicCode: String, force: Boolean): MarketInsightResult!
+  sendPetPlaceWhatsAppInvitation(petPlaceId: ID!): PetPlaceWhatsAppInvitationResult!
   claimPetPlace(input: ClaimPetPlaceInput!): ClaimPetPlaceResult!
   updateMyPetPlace(input: UpdateMyPetPlaceInput!): UpdateMyPetPlaceResult!
   verifyPetPlace(input: VerifyPetPlaceInput!): VerifyPetPlaceResult!
@@ -14220,6 +14245,7 @@ type Query {
   aiPlaybook(companyId: ID!): DailyDigestResult!
   companyAiBrief(companyId: ID!): CompanyAiBriefResult!
   marketInsight(companyId: ID!, state: String, municipality: String, activity: String, geographicCode: String): MarketInsightResult!
+  petPlaceWhatsAppInvitationPreview(petPlaceId: ID!): PetPlaceWhatsAppInvitationPreview!
   adminAnimals(search: String, animalTypeId: ID, reportedBy: String, creator: String, facebook: String, status: String, take: Int, skip: Int): AdminAnimalsResult!
   adminAnimalDetail(id: ID!): AdminAnimalDetail
   adminAnimalChannelPost(id: ID!): AdminAnimalChannelPost
@@ -14827,6 +14853,34 @@ type FetchInegiIndicatorResult {
   created: Int!
   updated: Int!
   indicators: [InegiIndicatorValue!]!
+}
+
+type PetPlaceWhatsAppInvitationResult {
+  success: Boolean!
+  message: String!
+  sentAt: String
+  wamid: String
+}
+
+type PetPlaceWhatsAppInvitationPreview {
+  success: Boolean!
+  message: String!
+
+  """
+  Why it can't be sent (no phone, claimed, already invited…). Null when it can.
+  """
+  blockedReason: String
+  placeName: String
+
+  """+52 and 10 digits."""
+  phoneE164: String
+  link: String
+  imageUrl: String!
+
+  """
+  Approved template body with the clinic name filled in. Null if Meta's template is not usable.
+  """
+  body: String
 }
 
 input ClaimPetPlaceInput {
@@ -16298,6 +16352,14 @@ type WhatsAppConversationSummary {
   lastMessageBody: String!
   lastMessageAt: String!
   lastMessageDirection: String!
+
+  """
+  Kadesh Pet vet invited to claim its listing (vet invitation conversations).
+  """
+  petPlaceId: ID
+
+  """The vet answered «No me interesa» (tag «No le interesa»). Admins only."""
+  petPlaceDeclined: Boolean
 }
 
 type WhatsAppConversationsResult {

@@ -131,7 +131,9 @@ Cada petición con sesión cuesta 3 consultas antes del resolver (`sessionData` 
 ### Pendientes conocidos (no los empeores)
 
 - **`getNearbyAnimals`** (`graphql/customs/queries/nearbyAnimals.ts`): trae todos los animales sin `take`, filtra estado, ubicación y distancia en memoria y pagina al final. Crece con la tabla.
-- **Bandeja de WhatsApp** (`graphql/customs/queries/whatsapp/whatsappConversations.ts`): 500 mensajes con `businessLead { salesPerson }` → hasta 500 consultas extra por poll.
+- **Bandeja de WhatsApp** (`graphql/customs/queries/whatsapp/whatsappConversations.ts`): 500 mensajes con `businessLead { salesPerson }` → hasta 500 consultas extra por poll. `petPlace` (invitaciones de Kadesh Pet) es a-uno: una consulta agrupada más.
+- **Webhook de WhatsApp**: cada acuse (`delivered`/`read`/`failed`) es un `updateMany` por wamid, y cada mensaje entrante busca la veterinaria invitada de ese teléfono (`findInvitedPetPlaceId`, `endsWith` sobre teléfono, sin índice).
+- **Invitación por WhatsApp a veterinarias**: el candado contra doble envío está en memoria (`utils/pet/petPlaceInvitation.ts`); con más de una réplica haría falta uno en la base.
 - **`nextFollowUpDate`** (`models/Saas/Tech/StatusBusinessLead/TechStatusBusinessLead.ts`): campo virtual con una consulta por fila. No lo pidas en listas largas.
 - **Solo las lists `Store*` y `Ad` tienen `graphql.maxTake`**: en las demás el front puede pedir miles de leads en una petición.
 - **Índices que faltan**: `TechBusinessLead.createdAt` (es el orden de todas las listas de leads) y `source`; `TechWhatsAppMessage (companyId, createdAt)`.

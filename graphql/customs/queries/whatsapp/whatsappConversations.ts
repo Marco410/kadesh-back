@@ -31,6 +31,11 @@ type ScannedMessage = {
     lastName: string | null;
     phone: string | null;
   } | null;
+  petPlace: {
+    id: string;
+    name: string | null;
+    whatsappInvitationDeclinedAt: string | null;
+  } | null;
 };
 
 const typeDefs = `
@@ -50,6 +55,10 @@ const typeDefs = `
     lastMessageBody: String!
     lastMessageAt: String!
     lastMessageDirection: String!
+    """Kadesh Pet vet invited to claim its listing (vet invitation conversations)."""
+    petPlaceId: ID
+    """The vet answered «No me interesa» (tag «No le interesa»). Admins only."""
+    petPlaceDeclined: Boolean
   }
 
   type WhatsAppConversationsResult {
@@ -97,7 +106,7 @@ const resolver = {
       orderBy: [{ createdAt: "desc" }],
       take: MAX_MESSAGES_SCANNED,
       query:
-        "id body direction createdAt fromPhone toPhone senderLabel businessLead { id businessName phone salesPerson { id name lastName } } teamMember { id name lastName phone }",
+        "id body direction createdAt fromPhone toPhone senderLabel businessLead { id businessName phone salesPerson { id name lastName } } teamMember { id name lastName phone } petPlace { id name whatsappInvitationDeclinedAt }",
     })) as ScannedMessage[];
 
     const seenKeys = new Set<string>();
@@ -105,6 +114,8 @@ const resolver = {
 
     // Nombre por número: el primero (más reciente) que traiga nombre de perfil de WhatsApp.
     const phoneNames = new Map<string, string>();
+    // Vet invitation: «Clínica · Kadesh Pet» wins over the WhatsApp profile name of the reply.
+    const petPlaceByKey = new Map<string, NonNullable<ScannedMessage["petPlace"]>>();
 
     for (const msg of messages) {
       if (!msg.createdAt) continue;
@@ -125,6 +136,7 @@ const resolver = {
       if (phoneKey && msg.senderLabel && !phoneNames.has(phoneKey)) {
         phoneNames.set(phoneKey, msg.senderLabel);
       }
+      if (msg.petPlace && !petPlaceByKey.has(key)) petPlaceByKey.set(key, msg.petPlace);
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
 
@@ -152,12 +164,21 @@ const resolver = {
         lastMessageBody: msg.body || "",
         lastMessageAt: msg.createdAt,
         lastMessageDirection: msg.direction || "unknown",
+        conversationKey: key,
       });
     }
 
     for (const c of conversations) {
+      const place = petPlaceByKey.get(c.conversationKey as string) ?? null;
+      delete c.conversationKey;
+      c.petPlaceId = place?.id ?? null;
+      c.petPlaceDeclined = place ? Boolean(place.whatsappInvitationDeclinedAt) : null;
       if (c.kind === "phone") {
-        c.name = phoneNames.get(c.phoneKey as string) || (c.phone as string) || "Número sin nombre";
+        c.name =
+          (place?.name ? `${place.name.trim()} · Kadesh Pet` : null) ||
+          phoneNames.get(c.phoneKey as string) ||
+          (c.phone as string) ||
+          "Número sin nombre";
       }
     }
 

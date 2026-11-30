@@ -150,6 +150,34 @@ export default list({
           "Estatus comercial interno (solo admin). No lo ve el dueño de la ficha.",
       },
     }),
+    // WhatsApp invitation to claim the listing (sendPetPlaceWhatsAppInvitation). Admin only.
+    whatsappInvitationSentAt: timestamp({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "Última invitación por WhatsApp para reclamar la ficha",
+      },
+    }),
+    whatsappInvitationWamid: text({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "ID de Meta (wamid) de la última invitación",
+      },
+    }),
+    whatsappInvitationDeclinedAt: timestamp({
+      ...adminInternalField,
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        description:
+          "Respondió «No me interesa» a la invitación (etiqueta «No le interesa»). Vaciarlo vuelve a permitir invitarla.",
+      },
+    }),
     claimPhone: text({
       ...ownerPrivateField,
       ui: { description: "Teléfono que dejó en la solicitud" },

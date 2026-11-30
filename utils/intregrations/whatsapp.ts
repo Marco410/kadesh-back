@@ -402,6 +402,7 @@ export async function sendWhatsAppTemplateMessage({
   templateName,
   language,
   bodyParams,
+  components,
 }: {
   phoneNumberId: string;
   accessToken: string;
@@ -409,6 +410,11 @@ export async function sendWhatsAppTemplateMessage({
   templateName: string;
   language: string;
   bodyParams: string[];
+  /**
+   * Full `components` for templates with an image header or URL button (e.g. the vet
+   * invitation). When present it replaces the body built from `bodyParams`.
+   */
+  components?: unknown[];
 }): Promise<{ id: string }> {
   const response = await fetch(
     `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
@@ -427,7 +433,9 @@ export async function sendWhatsAppTemplateMessage({
           language: { code: language },
           // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
           // `parameters: []` con "number of parameters does not match".
-          ...(bodyParams.length > 0
+          ...(components && components.length > 0
+            ? { components }
+            : bodyParams.length > 0
             ? {
                 components: [
                   {
