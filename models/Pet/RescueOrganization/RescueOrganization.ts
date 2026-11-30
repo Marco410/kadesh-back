@@ -28,21 +28,41 @@ import {
 } from "./RescueOrganization.access";
 import { afterRescueOrgOperation, resolveRescueOrgInput, validateRescueOrgInput } from "./RescueOrganization.hooks";
 
-/** Una sola consulta por organización y petición, aunque se pidan los tres conteos. */
-const impactMemo = new WeakMap<object, Map<string, Promise<RescueImpact>>>();
+/**
+ * Una sola consulta por petición para todas las organizaciones que se resuelven juntas (una lista
+ * con los tres conteos hace una consulta, no una por fila). Se juntan los ids pedidos en la misma
+ * vuelta del event loop y se calculan en lote con `rescueImpactByOrg`.
+ */
+type ImpactBatch = {
+  results: Map<string, Promise<RescueImpact>>;
+  queue: Map<string, (impact: RescueImpact) => void>;
+  scheduled: boolean;
+};
+const impactBatches = new WeakMap<object, ImpactBatch>();
 
 function impactOf(item: any, context: KeystoneContext): Promise<RescueImpact> {
   if (!item?.id) return Promise.resolve(EMPTY_IMPACT);
   const id = String(item.id);
-  let perRequest = impactMemo.get(context);
-  if (!perRequest) {
-    perRequest = new Map();
-    impactMemo.set(context, perRequest);
+  let batch = impactBatches.get(context);
+  if (!batch) {
+    batch = { results: new Map(), queue: new Map(), scheduled: false };
+    impactBatches.set(context, batch);
   }
-  let pending = perRequest.get(id);
-  if (!pending) {
-    pending = rescueImpactByOrg(context, [id]).then((map) => map.get(id) ?? EMPTY_IMPACT);
-    perRequest.set(id, pending);
+  const known = batch.results.get(id);
+  if (known) return known;
+  const pending = new Promise<RescueImpact>((resolve) => batch!.queue.set(id, resolve));
+  batch.results.set(id, pending);
+  if (!batch.scheduled) {
+    batch.scheduled = true;
+    const current = batch;
+    setImmediate(() => {
+      const waiting = new Map(current.queue);
+      current.queue.clear();
+      current.scheduled = false;
+      void rescueImpactByOrg(context, [...waiting.keys()]).then((map) => {
+        for (const [orgId, resolve] of waiting) resolve(map.get(orgId) ?? EMPTY_IMPACT);
+      });
+    });
   }
   return pending;
 }
@@ -98,6 +118,14 @@ export default list({
     cover: image({ storage: "s3_rescue" }),
     city: text(),
     state: text(),
+    searchText: text({
+      access: { create: () => false, update: () => false },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "Nombre, ciudad y estado sin acentos ni mayúsculas, para buscar. Lo llena el servidor.",
+      },
+    }),
     species: multiselect({
       type: "string",
       // Los mismos tipos que un reporte (`AnimalType`), para que coincidan con sus animales.

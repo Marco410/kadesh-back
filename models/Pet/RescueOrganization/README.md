@@ -91,3 +91,6 @@ Cuando el animal encuentra familia por cualquier vía (solicitud, código o corr
 
 - Seguimiento después de la adopción (con permiso del adoptante).
 - Reportar como perdido un animal de una ficha (hoy solo la cartilla familiar).
+
+- **Búsqueda.** `searchText` guarda nombre, ciudad y estado sin acentos ni mayúsculas (`rescueSearchText`, lo llena el hook). El directorio busca con `searchText: { contains: normalizeSearchText(término) }`. Backfill: `pnpm rescue:backfill-search [--apply]`.
+- **Conteos en lote.** Los tres conteos de impacto de todas las organizaciones de una misma respuesta se calculan en una sola consulta (`impactOf` junta los ids de la misma vuelta del event loop).
