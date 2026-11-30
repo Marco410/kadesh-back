@@ -273,12 +273,15 @@ export type WhatsAppTemplateSummary = {
   footerText: string | null;
   /** Cuántas `{{n}}` hay que rellenar en el cuerpo. */
   variableCount: number;
+  /** Textos de los botones (respuesta rápida, URL…), en orden. */
+  buttonTexts: string[];
 };
 
 type GraphTemplateComponent = {
   type?: string;
   format?: string;
   text?: string;
+  buttons?: Array<{ type?: string; text?: string }>;
 };
 
 /** `{{1}} … {{3}}` → 3. Meta numera desde 1 y exige un parámetro por variable, en orden. */
@@ -314,6 +317,9 @@ function toTemplateSummary(raw: {
     bodyText,
     footerText: footer?.text || null,
     variableCount: countTemplateVariables(bodyText),
+    buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? [])
+      .map((b) => b.text?.trim() || "")
+      .filter(Boolean),
   };
 }
 
@@ -402,6 +408,7 @@ export async function sendWhatsAppTemplateMessage({
   templateName,
   language,
   bodyParams,
+  components,
 }: {
   phoneNumberId: string;
   accessToken: string;
@@ -409,6 +416,11 @@ export async function sendWhatsAppTemplateMessage({
   templateName: string;
   language: string;
   bodyParams: string[];
+  /**
+   * Full `components` for templates with an image header or URL button (e.g. the vet
+   * invitation). When present it replaces the body built from `bodyParams`.
+   */
+  components?: unknown[];
 }): Promise<{ id: string }> {
   const response = await fetch(
     `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
@@ -427,7 +439,9 @@ export async function sendWhatsAppTemplateMessage({
           language: { code: language },
           // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
           // `parameters: []` con "number of parameters does not match".
-          ...(bodyParams.length > 0
+          ...(components && components.length > 0
+            ? { components }
+            : bodyParams.length > 0
             ? {
                 components: [
                   {

@@ -742,54 +742,60 @@ model PetReminder {
 }
 
 model PetPlace {
-  id                              String                @id @default(cuid())
-  name                            String                @default("")
-  slug                            String?               @unique
-  description                     String                @default("")
-  phone                           String                @default("")
-  whatsapp                        String                @default("")
-  website                         String                @default("")
-  email                           String                @default("")
-  emergencies                     Boolean               @default(false)
-  parking                         Boolean               @default(false)
-  appointmentRequired             Boolean               @default(false)
-  street                          String                @default("")
-  municipality                    String                @default("")
-  state                           String                @default("")
-  country                         String                @default("")
-  cp                              String                @default("")
-  lat                             String                @default("")
-  lng                             String                @default("")
-  views                           Int?
-  types                           PetPlaceType[]        @relation("PetPlace_types")
-  services                        PetPlaceService[]     @relation("PetPlace_services")
-  requested_services              PetPlaceService[]     @relation("PetPlaceService_requestedFor")
-  patients                        User[]                @relation("PetPlace_patients")
-  user                            User?                 @relation("PetPlace_user", fields: [userId], references: [id])
-  userId                          String?               @map("user")
-  verified                        Boolean               @default(false)
-  verifiedAt                      DateTime?
-  claimStatus                     String?               @default("unclaimed")
-  claimRole                       String?
-  pipelineStatus                  String?               @default("01 - Detectado")
-  claimPhone                      String                @default("")
-  claimNotes                      String                @default("")
-  claimedAt                       DateTime?
-  pet_place_social_media          SocialMedia[]         @relation("SocialMedia_pet_place")
-  pet_place_likes                 PetPlaceLike[]        @relation("PetPlaceLike_pet_place")
-  pet_place_schedules             Schedule[]            @relation("Schedule_pet_place")
-  pet_place_appointments          PetPlaceAppointment[] @relation("PetPlaceAppointment_pet_place")
-  pet_place_reviews               Review[]              @relation("Review_pet_place")
-  pet_place_ads                   Ad[]                  @relation("Ad_petPlace")
-  address                         String                @default("")
-  google_place_id                 String?               @unique
-  google_opening_hours            String                @default("")
-  createdAt                       DateTime?             @default(now())
-  from_PetHealthRecord_veterinary PetHealthRecord[]     @relation("PetHealthRecord_veterinary")
-  from_PetEvent_petPlace          PetEvent[]            @relation("PetEvent_petPlace")
+  id                                 String                @id @default(cuid())
+  name                               String                @default("")
+  slug                               String?               @unique
+  description                        String                @default("")
+  phone                              String                @default("")
+  whatsapp                           String                @default("")
+  website                            String                @default("")
+  email                              String                @default("")
+  emergencies                        Boolean               @default(false)
+  parking                            Boolean               @default(false)
+  appointmentRequired                Boolean               @default(false)
+  street                             String                @default("")
+  municipality                       String                @default("")
+  state                              String                @default("")
+  country                            String                @default("")
+  cp                                 String                @default("")
+  lat                                String                @default("")
+  lng                                String                @default("")
+  views                              Int?
+  types                              PetPlaceType[]        @relation("PetPlace_types")
+  services                           PetPlaceService[]     @relation("PetPlace_services")
+  requested_services                 PetPlaceService[]     @relation("PetPlaceService_requestedFor")
+  patients                           User[]                @relation("PetPlace_patients")
+  user                               User?                 @relation("PetPlace_user", fields: [userId], references: [id])
+  userId                             String?               @map("user")
+  verified                           Boolean               @default(false)
+  verifiedAt                         DateTime?
+  claimStatus                        String?               @default("unclaimed")
+  claimRole                          String?
+  pipelineStatus                     String?               @default("01 - Detectado")
+  whatsappInvitationSentAt           DateTime?
+  whatsappInvitationWamid            String?
+  whatsappInvitationPreviousPipeline String?
+  whatsappInvitationDeclinedAt       DateTime?
+  claimPhone                         String                @default("")
+  claimNotes                         String                @default("")
+  claimedAt                          DateTime?
+  pet_place_social_media             SocialMedia[]         @relation("SocialMedia_pet_place")
+  pet_place_likes                    PetPlaceLike[]        @relation("PetPlaceLike_pet_place")
+  pet_place_schedules                Schedule[]            @relation("Schedule_pet_place")
+  pet_place_appointments             PetPlaceAppointment[] @relation("PetPlaceAppointment_pet_place")
+  pet_place_reviews                  Review[]              @relation("Review_pet_place")
+  pet_place_ads                      Ad[]                  @relation("Ad_petPlace")
+  address                            String                @default("")
+  google_place_id                    String?               @unique
+  google_opening_hours               String                @default("")
+  createdAt                          DateTime?             @default(now())
+  from_PetHealthRecord_veterinary    PetHealthRecord[]     @relation("PetHealthRecord_veterinary")
+  from_PetEvent_petPlace             PetEvent[]            @relation("PetEvent_petPlace")
+  from_TechWhatsAppMessage_petPlace  TechWhatsAppMessage[] @relation("TechWhatsAppMessage_petPlace")
 
   @@index([userId])
   @@index([pipelineStatus])
+  @@index([whatsappInvitationWamid])
 }
 
 model PetPlaceAppointment {
@@ -2610,6 +2616,8 @@ model TechWhatsAppMessage {
   teamMemberId        String?           @map("teamMember")
   internalInitiator   User?             @relation("TechWhatsAppMessage_internalInitiator", fields: [internalInitiatorId], references: [id])
   internalInitiatorId String?           @map("internalInitiator")
+  petPlace            PetPlace?         @relation("TechWhatsAppMessage_petPlace", fields: [petPlaceId], references: [id])
+  petPlaceId          String?           @map("petPlace")
   direction           String
   source              String?           @default("api")
   senderLabel         String?
@@ -2621,6 +2629,7 @@ model TechWhatsAppMessage {
   mediaKey            String?
   mediaType           String?
   mediaFileName       String?
+  mediaLink           String?
   status              String?           @default("sent")
   sentBy              User?             @relation("TechWhatsAppMessage_sentBy", fields: [sentById], references: [id])
   sentById            String?           @map("sentBy")
@@ -2631,6 +2640,7 @@ model TechWhatsAppMessage {
   @@index([businessLeadId])
   @@index([teamMemberId])
   @@index([internalInitiatorId])
+  @@index([petPlaceId])
   @@index([direction])
   @@index([source])
   @@index([sentById])

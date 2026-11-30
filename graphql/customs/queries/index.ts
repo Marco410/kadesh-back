@@ -11,6 +11,7 @@ import previewWhatsAppChatExport from "./whatsapp/previewWhatsAppChatExport";
 import companyWhatsappWebhookInfo from "./whatsapp/companyWhatsappWebhookInfo";
 import whatsappConversations from "./whatsapp/whatsappConversations";
 import businessLeadWhatsappStatus from "./whatsapp/businessLeadWhatsappStatus";
+import petPlaceWhatsAppInvitation from "../mutations/pet/veterinary/petPlaceWhatsAppInvitation";
 import companyWhatsappTeam from "./whatsapp/companyWhatsappTeam";
 import companyWhatsappTemplates from "./whatsapp/companyWhatsappTemplates";
 import syncGoogleCalendarNow from "./googleCalendar/syncGoogleCalendarNow";
@@ -121,6 +122,7 @@ const customQuery = {
     ${companyWhatsappWebhookInfo.definition}
     ${whatsappConversations.definition}
     ${businessLeadWhatsappStatus.definition}
+    ${petPlaceWhatsAppInvitation.query.definition}
     ${companyWhatsappTeam.definition}
     ${companyWhatsappTemplates.definition}
     ${syncGoogleCalendarNow.definition}
@@ -176,6 +178,7 @@ const customQuery = {
     ...companyWhatsappWebhookInfo.resolver,
     ...whatsappConversations.resolver,
     ...businessLeadWhatsappStatus.resolver,
+    ...petPlaceWhatsAppInvitation.query.resolver,
     ...companyWhatsappTeam.resolver,
     ...companyWhatsappTemplates.resolver,
     ...syncGoogleCalendarNow.resolver,
