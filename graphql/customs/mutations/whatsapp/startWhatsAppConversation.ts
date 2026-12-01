@@ -5,6 +5,11 @@ import {
   sendWhatsAppTemplateMessage,
   type WhatsAppTemplateSummary,
 } from "../../../../utils/intregrations/whatsapp";
+import {
+  buildTemplatePayload,
+  getTemplateConfig,
+  unsupportedHeaderReason,
+} from "../../../../utils/whatsapp/templatePayload";
 import { resolveWhatsAppTarget } from "./target";
 
 const typeDefs = `
@@ -123,19 +128,7 @@ const resolver = {
 
     // Los valores por defecto sólo aplican a la plantilla que crea Kadesh ({{1}} destinatario,
     // {{2}} empresa). Para una plantilla propia, los manda quien la elige.
-    const params = chosen
-      ? (templateParams ?? []).map((p) => p.trim())
-      : [target.displayName, company.name];
-
-    if (chosen && params.length !== chosen.variableCount) {
-      return toResult(
-        false,
-        `La plantilla "${chosen.name}" pide ${chosen.variableCount} dato(s) y se mandaron ${params.length}`,
-      );
-    }
-    if (params.some((p) => !p)) {
-      return toResult(false, "Faltan datos por llenar en la plantilla");
-    }
+    const rawParams = chosen ? (templateParams ?? []) : [target.displayName, company.name];
 
     const sendName = chosen?.name ?? (company.whatsappTemplateName as string);
     const sendLanguage =
@@ -150,19 +143,64 @@ const resolver = {
       sentBy: session?.data?.id ? { connect: { id: session.data.id } } : undefined,
     };
 
+    // Validation failures stop before calling Meta and stay in the chat as a failed message,
+    // so whoever sent it sees why instead of a cryptic Graph API code.
+    const failBeforeSending = async (reason: string) => {
+      await context.sudo().query.TechWhatsAppMessage.createOne({
+        data: {
+          ...baseData,
+          body: `(plantilla "${sendName}")`,
+          status: "failed",
+          errorMessage: reason,
+        },
+      });
+      return toResult(false, reason);
+    };
+
+    if (chosen) {
+      const headerProblem = unsupportedHeaderReason(chosen.name, chosen.headerFormat);
+      if (headerProblem) return failBeforeSending(headerProblem);
+
+      const config = getTemplateConfig(chosen.name);
+      const expected = config ? config.bodyParams.length : chosen.variableCount;
+      if (config && chosen.variableCount !== expected) {
+        return failBeforeSending(
+          `La plantilla "${chosen.name}" en Meta pide ${chosen.variableCount} dato(s), pero Kadesh la tiene configurada con ${expected}. No se envió.`,
+        );
+      }
+      if (rawParams.length !== expected) {
+        return failBeforeSending(
+          `La plantilla "${chosen.name}" pide ${expected} dato(s) y se mandaron ${rawParams.length}. No se envió.`,
+        );
+      }
+    }
+
+    const built = buildTemplatePayload({
+      templateName: sendName,
+      language: sendLanguage,
+      params: rawParams,
+    });
+    if (!built.ok) {
+      // Empty values on a template without fallbacks come from the form: no message is stored.
+      if (built.code === "empty_param") return toResult(false, built.error);
+      return failBeforeSending(built.error);
+    }
+    const params = built.params;
+
     try {
       await sendWhatsAppTemplateMessage({
         phoneNumberId: company.whatsappPhoneNumberId,
         accessToken,
         to: target.to,
-        templateName: sendName,
-        language: sendLanguage,
-        bodyParams: params,
+        templateName: built.template.name,
+        language: built.template.language.code,
+        bodyParams: [],
+        components: built.template.components,
       });
 
       const renderedBody = chosen
         ? renderTemplateBody(chosen.bodyText, params)
-        : `Hola ${target.displayName}, te escribe ${company.name}. ¿Tienes un momento para platicar?`;
+        : `Hola ${params[0]}, te escribe ${params[1]}. ¿Tienes un momento para platicar?`;
 
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: { ...baseData, body: renderedBody, status: "sent" },

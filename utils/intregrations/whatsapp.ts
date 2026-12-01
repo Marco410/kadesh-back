@@ -267,8 +267,10 @@ export type WhatsAppTemplateSummary = {
   language: string;
   status: string;
   category: string;
-  /** Sólo si el encabezado es de texto; los de imagen/documento no se soportan al iniciar. */
+  /** Sólo si el encabezado es de texto. */
   headerText: string | null;
+  /** TEXT, IMAGE, VIDEO, DOCUMENT… or null without header. A media header needs a config in `utils/whatsapp/templatePayload.ts`. */
+  headerFormat: string | null;
   bodyText: string;
   footerText: string | null;
   /** Cuántas `{{n}}` hay que rellenar en el cuerpo. */
@@ -314,6 +316,7 @@ function toTemplateSummary(raw: {
     status: (raw.status || "PENDING").toUpperCase(),
     category: (raw.category || "").toUpperCase(),
     headerText: header?.format?.toUpperCase() === "TEXT" ? header.text || null : null,
+    headerFormat: header?.format?.toUpperCase() || null,
     bodyText,
     footerText: footer?.text || null,
     variableCount: countTemplateVariables(bodyText),
@@ -422,6 +425,30 @@ export async function sendWhatsAppTemplateMessage({
    */
   components?: unknown[];
 }): Promise<{ id: string }> {
+  const payload = {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template: {
+      name: templateName,
+      language: { code: language },
+      // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
+      // `parameters: []` con "number of parameters does not match".
+      ...(components && components.length > 0
+        ? { components }
+        : bodyParams.length > 0
+        ? {
+            components: [
+              {
+                type: "body",
+                parameters: bodyParams.map((text) => ({ type: "text", text })),
+              },
+            ],
+          }
+        : {}),
+    },
+  };
+
   const response = await fetch(
     `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
     {
@@ -430,35 +457,21 @@ export async function sendWhatsAppTemplateMessage({
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to,
-        type: "template",
-        template: {
-          name: templateName,
-          language: { code: language },
-          // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
-          // `parameters: []` con "number of parameters does not match".
-          ...(components && components.length > 0
-            ? { components }
-            : bodyParams.length > 0
-            ? {
-                components: [
-                  {
-                    type: "body",
-                    parameters: bodyParams.map((text) => ({ type: "text", text })),
-                  },
-                ],
-              }
-            : {}),
-        },
-      }),
+      body: JSON.stringify(payload),
     },
   );
 
   const bodyText = await response.text();
 
   if (!response.ok) {
+    // The payload never carries the token (it travels in the header). The phone keeps only its
+    // last 4 digits: the format is what needs reviewing, not who it went to.
+    console.error(
+      "[whatsapp] template rejected by Meta; payload sent:",
+      JSON.stringify({ ...payload, to: `***${to.slice(-4)}` }),
+      "response:",
+      bodyText,
+    );
     throw graphError("[whatsapp] Graph API error:", bodyText);
   }
 
