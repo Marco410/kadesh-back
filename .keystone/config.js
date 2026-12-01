@@ -45705,6 +45705,14 @@ function buildTemplatePayload({
     }
   };
 }
+function templateHeaderImageLink(template) {
+  for (const component of template.components ?? []) {
+    if (component.type !== "header") continue;
+    const link = component.parameters?.find((p) => p.type === "image")?.image?.link;
+    if (link) return link;
+  }
+  return null;
+}
 function unsupportedHeaderReason(templateName, headerFormat) {
   const format = headerFormat?.toUpperCase();
   if (!format || format === "TEXT") return null;
@@ -45840,7 +45848,7 @@ var resolver70 = {
     }
     const params = built.params;
     try {
-      await sendWhatsAppTemplateMessage({
+      const sent = await sendWhatsAppTemplateMessage({
         phoneNumberId: company.whatsappPhoneNumberId,
         accessToken,
         to: target.to,
@@ -45850,8 +45858,15 @@ var resolver70 = {
         components: built.template.components
       });
       const renderedBody = chosen ? renderTemplateBody(chosen.bodyText, params) : `Hola ${params[0]}, te escribe ${params[1]}. \xBFTienes un momento para platicar?`;
+      const headerImage = templateHeaderImageLink(built.template);
       await context.sudo().query.TechWhatsAppMessage.createOne({
-        data: { ...baseData, body: renderedBody, status: "sent" }
+        data: {
+          ...baseData,
+          body: renderedBody,
+          status: "sent",
+          waMessageId: sent.id,
+          ...headerImage ? { mediaType: "image", mediaLink: headerImage } : {}
+        }
       });
       return toResult7(true, "Conversaci\xF3n iniciada");
     } catch (err) {

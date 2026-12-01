@@ -175,6 +175,6 @@ Reglas: ningún parámetro de texto va con saltos de línea, tabulaciones o más
 - que la cantidad de variables en Meta coincida con la configuración;
 - que la plantilla no tenga un encabezado multimedia sin configurar (`unsupportedHeaderReason`).
 
-Si algo falla, no se llama a la API y queda un mensaje `failed` en el chat con el motivo. Si Meta rechaza el envío, el payload se escribe en el log sin el token, que viaja en el header, y con el teléfono reducido a sus últimos 4 dígitos. Prueba: `pnpm run test:whatsapp-templates`.
+Si algo falla, no se llama a la API y queda un mensaje `failed` en el chat con el motivo. Si Meta rechaza el envío, el payload se escribe en el log sin el token, que viaja en el header, y con el teléfono reducido a sus últimos 4 dígitos. El mensaje que queda en el chat guarda la imagen del encabezado (`mediaType: "image"`, `mediaLink`) para que se vea lo que recibió el destinatario, y el `waMessageId` para que el webhook de estados actualice las palomitas; antes no se guardaba ninguno de los dos. Prueba: `pnpm run test:whatsapp-templates`.
 
 Qué no hacer: no mandar los botones de respuesta rápida como componente. Para una plantilla nueva con imagen, documento o variables en botones, darla de alta en `TEMPLATE_CONFIGS` en lugar de armar `components` a mano en el resolver. La invitación a veterinarias (`utils/pet/petPlaceInvitation.ts`) arma los suyos por separado porque su botón URL lleva el slug; si se toca, pasarla a este mapa.

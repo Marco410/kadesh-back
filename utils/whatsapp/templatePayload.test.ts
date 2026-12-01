@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildTemplatePayload,
   sanitizeTemplateParam,
+  templateHeaderImageLink,
   unsupportedHeaderReason,
 } from "./templatePayload";
 
@@ -118,6 +119,18 @@ test("unconfigured template without variables goes without components", () => {
 test("unconfigured template with an empty value is rejected", () => {
   const result = buildTemplatePayload({ templateName: "x", language: "es_MX", params: ["Ana", " "] });
   assert.equal(!result.ok && result.code, "empty_param");
+});
+
+test("header image link is read back from the payload for the chat message", () => {
+  const withImage = buildTemplatePayload({
+    templateName: "servicios_software_presentacion",
+    language: "es_MX",
+    params: ["Ana", "Patitas"],
+    env,
+  });
+  const textOnly = buildTemplatePayload({ templateName: "x", language: "es_MX", params: ["Ana"] });
+  assert.equal(withImage.ok && templateHeaderImageLink(withImage.template), IMAGE_URL);
+  assert.equal(textOnly.ok && templateHeaderImageLink(textOnly.template), null);
 });
 
 test("a media header is only allowed on configured templates", () => {
