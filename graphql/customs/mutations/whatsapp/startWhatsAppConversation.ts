@@ -8,6 +8,7 @@ import {
 import {
   buildTemplatePayload,
   getTemplateConfig,
+  templateHeaderImageLink,
   unsupportedHeaderReason,
 } from "../../../../utils/whatsapp/templatePayload";
 import { resolveWhatsAppTarget } from "./target";
@@ -188,7 +189,7 @@ const resolver = {
     const params = built.params;
 
     try {
-      await sendWhatsAppTemplateMessage({
+      const sent = await sendWhatsAppTemplateMessage({
         phoneNumberId: company.whatsappPhoneNumberId,
         accessToken,
         to: target.to,
@@ -202,8 +203,17 @@ const resolver = {
         ? renderTemplateBody(chosen.bodyText, params)
         : `Hola ${params[0]}, te escribe ${params[1]}. ¿Tienes un momento para platicar?`;
 
+      // The header image goes with the message so the chat shows what the recipient got, and the
+      // wamid lets the status webhook move the ticks (delivered / read).
+      const headerImage = templateHeaderImageLink(built.template);
       await context.sudo().query.TechWhatsAppMessage.createOne({
-        data: { ...baseData, body: renderedBody, status: "sent" },
+        data: {
+          ...baseData,
+          body: renderedBody,
+          status: "sent",
+          waMessageId: sent.id,
+          ...(headerImage ? { mediaType: "image", mediaLink: headerImage } : {}),
+        },
       });
 
       return toResult(true, "Conversación iniciada");
