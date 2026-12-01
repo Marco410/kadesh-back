@@ -16009,6 +16009,13 @@ type ImportWhatsAppChatExportResult {
 type StartWhatsAppConversationResult {
   success: Boolean!
   message: String!
+
+  """
+  Lead's pipeline row after sending (moves to «03 - Contactado» from Detectado/Seleccionado).
+  """
+  statusId: ID
+  pipelineStatus: String
+  firstContactDate: String
 }
 
 type SendWhatsAppMediaMessageResult {
@@ -16530,6 +16537,12 @@ type WhatsAppConversationSummary {
 
   """The vet answered «No me interesa» (tag «No le interesa»). Admins only."""
   petPlaceDeclined: Boolean
+
+  """
+  Lead's pipeline row for this company (lead conversations only; null when it has none).
+  """
+  pipelineStatusId: ID
+  pipelineStatus: String
 }
 
 type WhatsAppConversationsResult {
@@ -16570,6 +16583,22 @@ type WhatsappTemplateOption {
 
   """Cuántas {{n}} hay que rellenar en el cuerpo."""
   variableCount: Int!
+
+  """TEXT, IMAGE, VIDEO, DOCUMENT, or null without header."""
+  headerFormat: String
+
+  """
+  Image shown in the header: the one Kadesh sends (TEMPLATE_CONFIGS) or Meta's sample.
+  """
+  headerImageUrl: String
+
+  """Button texts, in order (fixed quick replies and links)."""
+  buttonTexts: [String!]!
+
+  """
+  Sample values registered in Meta, one per {{n}}: hints for what each variable means.
+  """
+  variableExamples: [String!]!
 }
 
 type CompanyWhatsappTemplatesResult {

@@ -11,12 +11,17 @@ import {
   templateHeaderImageLink,
   unsupportedHeaderReason,
 } from "../../../../utils/whatsapp/templatePayload";
+import { markLeadContacted, type LeadContactedResult } from "../../../../utils/whatsapp/leadContacted";
 import { resolveWhatsAppTarget } from "./target";
 
 const typeDefs = `
   type StartWhatsAppConversationResult {
     success: Boolean!
     message: String!
+    """Lead's pipeline row after sending (moves to «03 - Contactado» from Detectado/Seleccionado)."""
+    statusId: ID
+    pipelineStatus: String
+    firstContactDate: String
   }
 
   type Mutation {
@@ -28,8 +33,18 @@ const definition = `
   startWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String, templateName: String, templateLanguage: String, templateParams: [String!]): StartWhatsAppConversationResult!
 `;
 
-function toResult(success: boolean, message: string) {
-  return { success, message };
+function toResult(
+  success: boolean,
+  message: string,
+  status: LeadContactedResult = null,
+) {
+  return {
+    success,
+    message,
+    statusId: status?.statusId ?? null,
+    pipelineStatus: status?.pipelineStatus ?? null,
+    firstContactDate: status?.firstContactDate ?? null,
+  };
 }
 
 /** Sustituye `{{1}}`, `{{2}}`… por los valores que se mandaron, para guardar lo que de verdad leyó el destinatario. */
@@ -216,7 +231,12 @@ const resolver = {
         },
       });
 
-      return toResult(true, "Conversación iniciada");
+      // A lead that got a start message was contacted: move its pipeline (forward only).
+      const status = businessLeadId
+        ? await markLeadContacted(context, { leadId: businessLeadId, companyId: target.companyId })
+        : null;
+
+      return toResult(true, "Conversación iniciada", status);
     } catch (err) {
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: {

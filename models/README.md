@@ -178,3 +178,21 @@ Reglas: ningún parámetro de texto va con saltos de línea, tabulaciones o más
 Si algo falla, no se llama a la API y queda un mensaje `failed` en el chat con el motivo. Si Meta rechaza el envío, el payload se escribe en el log sin el token, que viaja en el header, y con el teléfono reducido a sus últimos 4 dígitos. El mensaje que queda en el chat guarda la imagen del encabezado (`mediaType: "image"`, `mediaLink`) para que se vea lo que recibió el destinatario, y el `waMessageId` para que el webhook de estados actualice las palomitas; antes no se guardaba ninguno de los dos. Prueba: `pnpm run test:whatsapp-templates`.
 
 Qué no hacer: no mandar los botones de respuesta rápida como componente. Para una plantilla nueva con imagen, documento o variables en botones, darla de alta en `TEMPLATE_CONFIGS` en lugar de armar `components` a mano en el resolver. La invitación a veterinarias (`utils/pet/petPlaceInvitation.ts`) arma los suyos por separado porque su botón URL lleva el slug; si se toca, pasarla a este mapa.
+
+### 2026-12-01 — WhatsApp: el mensaje de inicio mueve el lead a Contactado, y la etapa llega a la bandeja
+
+Qué: cuando `startWhatsAppConversation` manda una plantilla a un lead, `markLeadContacted` (`utils/whatsapp/leadContacted.ts`) mueve su fila de `TechStatusBusinessLead` a «03 - Contactado». Si el lead no tenía estatus en la empresa, la crea, y llena `firstContactDate` (día en México) si estaba vacío. Pasa por la API de la list y no por Prisma, para que `recordStageChange` escriba el historial de etapas. La respuesta de la mutación trae `statusId`, `pipelineStatus` y `firstContactDate`, y el front los escribe en su caché.
+
+Por qué solo hacia adelante: solo avanza desde Detectado, desde Seleccionado o sin estatus (`contactedAction`). Un segundo mensaje de inicio a un lead que ya estaba en Interesado, Propuesta o Cerrado no lo puede regresar. «Sin respuesta» también se respeta. Si falla, el envío no se marca como error: el mensaje ya salió.
+
+`companyWhatsappTemplates` agrega:
+- `headerFormat`;
+- `headerImageUrl`: la imagen de `TEMPLATE_CONFIGS`, o la de ejemplo de Meta, que es temporal y solo sirve para la vista previa;
+- `buttonTexts`;
+- `variableExamples`: los ejemplos que se registraron en Meta, que el front usa como pista de qué va en cada variable.
+
+También deja fuera las plantillas con encabezado multimedia que no se pueden mandar (`unsupportedHeaderReason`).
+
+`whatsappConversations` agrega `pipelineStatusId` y `pipelineStatus` en los chats de clientes. Salen de **una** consulta en lote (`businessLead.id in [...]` de la empresa), sin sudo, para que la etapa respete las mismas reglas de visibilidad que el estatus en el resto del CRM. La lista se sondea cada 15 s: no la cambies a una consulta por conversación.
+
+Pendiente: si el webhook avisa después que el mensaje falló (p. ej. 131049), el lead se queda en Contactado. La invitación a veterinarias sí lo regresa (`whatsappInvitationPreviousPipeline`); para los leads haría falta guardar la etapa anterior en el mensaje, con un campo nuevo y su migración.
