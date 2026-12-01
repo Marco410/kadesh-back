@@ -36,14 +36,46 @@ export type LeadContactedResult = {
   statusId: string;
   pipelineStatus: string;
   firstContactDate: string | null;
+  /**
+   * Set only when this send moved the stage: the stage to restore if Meta later reports the
+   * message as failed («01 - Detectado» when the lead had no status row).
+   */
+  previousPipeline: string | null;
+  /** This send filled an empty «Primer contacto». */
+  firstContactSet: boolean;
 } | null;
 
-function toResult(row: Record<string, unknown>): LeadContactedResult {
+function toResult(
+  row: Record<string, unknown>,
+  previousPipeline: string | null,
+  firstContactSet: boolean,
+): LeadContactedResult {
   return {
     statusId: row.id as string,
     pipelineStatus: row.pipelineStatus as string,
     firstContactDate: (row.firstContactDate as string | null) ?? null,
+    previousPipeline,
+    firstContactSet,
   };
+}
+
+/**
+ * Undo of a start message that Meta could not deliver. The stage goes back only if it is still
+ * «03 - Contactado» (someone may have moved it by hand since), and «Primer contacto» is cleared
+ * only if this send filled it and nobody changed it. `null` = nothing to write.
+ */
+export function leadFailureUpdate(
+  current: { pipelineStatus: string | null; firstContactDate: string | null },
+  sent: { previousPipeline: string; firstContactSet: boolean; sentDay: string },
+): { pipelineStatus?: string; firstContactDate?: null } | null {
+  const data: { pipelineStatus?: string; firstContactDate?: null } = {};
+  if (current.pipelineStatus === PIPELINE_STATUS.CONTACTADO && sent.previousPipeline !== PIPELINE_STATUS.CONTACTADO) {
+    data.pipelineStatus = sent.previousPipeline;
+  }
+  if (sent.firstContactSet && current.firstContactDate?.slice(0, 10) === sent.sentDay) {
+    data.firstContactDate = null;
+  }
+  return Object.keys(data).length > 0 ? data : null;
 }
 
 /**
@@ -73,6 +105,8 @@ export async function markLeadContacted(
             statusId: current.id,
             pipelineStatus: current.pipelineStatus ?? "",
             firstContactDate: current.firstContactDate,
+            previousPipeline: null,
+            firstContactSet: false,
           }
         : null;
     }
@@ -88,7 +122,7 @@ export async function markLeadContacted(
         },
         query: "id pipelineStatus firstContactDate",
       });
-      return toResult(created);
+      return toResult(created, PIPELINE_STATUS.DETECTADO, true);
     }
 
     const updated = await sudo.query.TechStatusBusinessLead.updateOne({
@@ -99,7 +133,11 @@ export async function markLeadContacted(
       },
       query: "id pipelineStatus firstContactDate",
     });
-    return toResult(updated);
+    return toResult(
+      updated,
+      current.pipelineStatus || PIPELINE_STATUS.DETECTADO,
+      !current.firstContactDate,
+    );
   } catch (err) {
     console.warn("[whatsapp] could not move the lead to Contactado", {
       leadId,

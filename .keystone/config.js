@@ -23576,6 +23576,22 @@ var TechWhatsAppMessage_default = (0, import_core121.list)({
         description: "Public URL of media sent by link (template image header). Used by mediaUrl when there is no mediaKey."
       }
     }),
+    leadPreviousPipeline: (0, import_fields121.text)({
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "Lead stage before this start template moved it to \xAB03 - Contactado\xBB. If Meta later reports the message as failed, the webhook puts it back. Cleared once handled."
+      }
+    }),
+    leadFirstContactSet: (0, import_fields121.checkbox)({
+      defaultValue: false,
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "This start template filled the lead's empty \xABPrimer contacto\xBB (cleared again if it fails)."
+      }
+    }),
     status: (0, import_fields121.select)({
       type: "string",
       options: [
@@ -45745,12 +45761,24 @@ function todayInMexico(now = /* @__PURE__ */ new Date()) {
     day: "2-digit"
   }).format(now);
 }
-function toResult7(row) {
+function toResult7(row, previousPipeline, firstContactSet) {
   return {
     statusId: row.id,
     pipelineStatus: row.pipelineStatus,
-    firstContactDate: row.firstContactDate ?? null
+    firstContactDate: row.firstContactDate ?? null,
+    previousPipeline,
+    firstContactSet
   };
+}
+function leadFailureUpdate(current, sent) {
+  const data = {};
+  if (current.pipelineStatus === PIPELINE_STATUS.CONTACTADO && sent.previousPipeline !== PIPELINE_STATUS.CONTACTADO) {
+    data.pipelineStatus = sent.previousPipeline;
+  }
+  if (sent.firstContactSet && current.firstContactDate?.slice(0, 10) === sent.sentDay) {
+    data.firstContactDate = null;
+  }
+  return Object.keys(data).length > 0 ? data : null;
 }
 async function markLeadContacted(context, { leadId, companyId }) {
   try {
@@ -45768,7 +45796,9 @@ async function markLeadContacted(context, { leadId, companyId }) {
       return current ? {
         statusId: current.id,
         pipelineStatus: current.pipelineStatus ?? "",
-        firstContactDate: current.firstContactDate
+        firstContactDate: current.firstContactDate,
+        previousPipeline: null,
+        firstContactSet: false
       } : null;
     }
     const today = todayInMexico();
@@ -45782,7 +45812,7 @@ async function markLeadContacted(context, { leadId, companyId }) {
         },
         query: "id pipelineStatus firstContactDate"
       });
-      return toResult7(created);
+      return toResult7(created, PIPELINE_STATUS.DETECTADO, true);
     }
     const updated = await sudo.query.TechStatusBusinessLead.updateOne({
       where: { id: current.id },
@@ -45792,7 +45822,11 @@ async function markLeadContacted(context, { leadId, companyId }) {
       },
       query: "id pipelineStatus firstContactDate"
     });
-    return toResult7(updated);
+    return toResult7(
+      updated,
+      current.pipelineStatus || PIPELINE_STATUS.DETECTADO,
+      !current.firstContactDate
+    );
   } catch (err) {
     console.warn("[whatsapp] could not move the lead to Contactado", {
       leadId,
@@ -45951,6 +45985,7 @@ var resolver70 = {
         components: built.template.components
       });
       const renderedBody = chosen ? renderTemplateBody(chosen.bodyText, params) : `Hola ${params[0]}, te escribe ${params[1]}. \xBFTienes un momento para platicar?`;
+      const status = businessLeadId ? await markLeadContacted(context, { leadId: businessLeadId, companyId: target.companyId }) : null;
       const headerImage = templateHeaderImageLink(built.template);
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: {
@@ -45958,10 +45993,13 @@ var resolver70 = {
           body: renderedBody,
           status: "sent",
           waMessageId: sent.id,
-          ...headerImage ? { mediaType: "image", mediaLink: headerImage } : {}
+          ...headerImage ? { mediaType: "image", mediaLink: headerImage } : {},
+          ...status?.previousPipeline ? {
+            leadPreviousPipeline: status.previousPipeline,
+            leadFirstContactSet: status.firstContactSet
+          } : {}
         }
       });
-      const status = businessLeadId ? await markLeadContacted(context, { leadId: businessLeadId, companyId: target.companyId }) : null;
       return toResult8(true, "Conversaci\xF3n iniciada", status);
     } catch (err) {
       await context.sudo().query.TechWhatsAppMessage.createOne({
@@ -61457,6 +61495,56 @@ async function updateMessageStatuses(companyId, statuses, context) {
     }
   }
 }
+async function revertFailedLeadContacts(companyId, statuses, context) {
+  const failedIds = (statuses ?? []).filter((s) => s.status === "failed" && s.id).map((s) => s.id);
+  if (failedIds.length === 0) return;
+  const prisma = context.sudo().prisma;
+  const messages = await prisma.techWhatsAppMessage.findMany({
+    where: {
+      waMessageId: { in: failedIds },
+      companyId,
+      businessLeadId: { not: null },
+      leadPreviousPipeline: { not: null }
+    },
+    select: {
+      id: true,
+      businessLeadId: true,
+      leadPreviousPipeline: true,
+      leadFirstContactSet: true,
+      createdAt: true
+    }
+  }).catch((e) => e);
+  if (!Array.isArray(messages)) return;
+  for (const message of messages) {
+    try {
+      const [status] = await context.sudo().query.TechStatusBusinessLead.findMany({
+        where: {
+          businessLead: { id: { equals: message.businessLeadId } },
+          saasCompany: { id: { equals: companyId } }
+        },
+        take: 1,
+        query: "id pipelineStatus firstContactDate"
+      });
+      const data = status ? leadFailureUpdate(status, {
+        previousPipeline: message.leadPreviousPipeline,
+        firstContactSet: message.leadFirstContactSet,
+        sentDay: todayInMexico(new Date(message.createdAt))
+      }) : null;
+      if (status && data) {
+        await context.sudo().query.TechStatusBusinessLead.updateOne({
+          where: { id: status.id },
+          data
+        });
+      }
+      await prisma.techWhatsAppMessage.update({
+        where: { id: message.id },
+        data: { leadPreviousPipeline: null, leadFirstContactSet: false }
+      });
+    } catch (err) {
+      console.warn(`[whatsapp webhook] no se pudo regresar la etapa del lead del mensaje ${message.id}`, err);
+    }
+  }
+}
 async function revertFailedInvitations(companyId, statuses, context) {
   const failed = (statuses ?? []).filter((s) => s.status === "failed" && s.id);
   if (failed.length === 0) return;
@@ -61709,6 +61797,7 @@ async function handleIncoming(req, res, context) {
     await recordWhatsappStatuses(context.sudo().prisma, change.value?.statuses);
     await updateMessageStatuses(company.id, change.value?.statuses, context);
     await revertFailedInvitations(company.id, change.value?.statuses, context);
+    await revertFailedLeadContacts(company.id, change.value?.statuses, context);
     const messages = change.value?.messages ?? [];
     if (messages.length === 0) {
       console.log(

@@ -15,6 +15,7 @@ import { recordWhatsappStatuses } from "../utils/notifications/delivery";
 import { messageStatusUpdate } from "../utils/whatsapp/messageStatus";
 import { phoneTail } from "../utils/whatsapp/matchPhone";
 import { invitationFailureUpdate, isDeclineReply } from "../utils/pet/petPlaceInvitation";
+import { leadFailureUpdate, todayInMexico } from "../utils/whatsapp/leadContacted";
 import { ACTIVITY_EVENT, ACTIVITY_SOURCE, categoryForType } from "../models/ActivityEvent/constants";
 import { logActivity } from "../utils/activity/logActivity";
 
@@ -188,6 +189,84 @@ async function updateMessageStatuses(
       .catch((e: unknown) => e);
     if (result instanceof Error) {
       console.warn(`[whatsapp webhook] no se pudo actualizar el estado de ${update.wamid}`, result);
+    }
+  }
+}
+
+type FailedLeadContact = {
+  id: string;
+  businessLeadId: string | null;
+  leadPreviousPipeline: string;
+  leadFirstContactSet: boolean;
+  createdAt: Date;
+};
+
+/**
+ * A start template to a lead that Meta accepted and then could not deliver (`failed`): the lead
+ * goes back to the stage it had before «03 - Contactado» (and «Primer contacto» is cleared if
+ * that send filled it). The stage is written through the list API so the stage history keeps the
+ * step back. The message forgets what to undo, so a repeated webhook does nothing.
+ */
+async function revertFailedLeadContacts(
+  companyId: string,
+  statuses: WhatsAppWebhookStatus[] | undefined,
+  context: KeystoneContext,
+) {
+  const failedIds = (statuses ?? [])
+    .filter((s) => s.status === "failed" && s.id)
+    .map((s) => s.id as string);
+  if (failedIds.length === 0) return;
+
+  const prisma = context.sudo().prisma as any;
+  const messages = await prisma.techWhatsAppMessage
+    .findMany({
+      where: {
+        waMessageId: { in: failedIds },
+        companyId,
+        businessLeadId: { not: null },
+        leadPreviousPipeline: { not: null },
+      },
+      select: {
+        id: true,
+        businessLeadId: true,
+        leadPreviousPipeline: true,
+        leadFirstContactSet: true,
+        createdAt: true,
+      },
+    })
+    .catch((e: unknown) => e);
+  if (!Array.isArray(messages)) return;
+
+  for (const message of messages as FailedLeadContact[]) {
+    try {
+      const [status] = (await context.sudo().query.TechStatusBusinessLead.findMany({
+        where: {
+          businessLead: { id: { equals: message.businessLeadId } },
+          saasCompany: { id: { equals: companyId } },
+        },
+        take: 1,
+        query: "id pipelineStatus firstContactDate",
+      })) as Array<{ id: string; pipelineStatus: string | null; firstContactDate: string | null }>;
+
+      const data = status
+        ? leadFailureUpdate(status, {
+            previousPipeline: message.leadPreviousPipeline,
+            firstContactSet: message.leadFirstContactSet,
+            sentDay: todayInMexico(new Date(message.createdAt)),
+          })
+        : null;
+      if (status && data) {
+        await context.sudo().query.TechStatusBusinessLead.updateOne({
+          where: { id: status.id },
+          data,
+        });
+      }
+      await prisma.techWhatsAppMessage.update({
+        where: { id: message.id },
+        data: { leadPreviousPipeline: null, leadFirstContactSet: false },
+      });
+    } catch (err) {
+      console.warn(`[whatsapp webhook] no se pudo regresar la etapa del lead del mensaje ${message.id}`, err);
     }
   }
 }
@@ -555,6 +634,8 @@ async function handleIncoming(
     await updateMessageStatuses(company.id, change.value?.statuses, context);
     // Vet invitation that failed after Meta accepted it: pipeline back to where it was.
     await revertFailedInvitations(company.id, change.value?.statuses, context);
+    // Start template to a lead that failed after Meta accepted it: same, for the lead's stage.
+    await revertFailedLeadContacts(company.id, change.value?.statuses, context);
 
     const messages = change.value?.messages ?? [];
     if (messages.length === 0) {

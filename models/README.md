@@ -195,4 +195,14 @@ También deja fuera las plantillas con encabezado multimedia que no se pueden ma
 
 `whatsappConversations` agrega `pipelineStatusId` y `pipelineStatus` en los chats de clientes. Salen de **una** consulta en lote (`businessLead.id in [...]` de la empresa), sin sudo, para que la etapa respete las mismas reglas de visibilidad que el estatus en el resto del CRM. La lista se sondea cada 15 s: no la cambies a una consulta por conversación.
 
-Pendiente: si el webhook avisa después que el mensaje falló (p. ej. 131049), el lead se queda en Contactado. La invitación a veterinarias sí lo regresa (`whatsappInvitationPreviousPipeline`); para los leads haría falta guardar la etapa anterior en el mensaje, con un campo nuevo y su migración.
+Si Meta falla el envío después (2026-12-01): un `failed` que llega por el webhook (p. ej. 131049) regresa el lead a su etapa anterior. Al enviar, el mensaje guarda dos campos nuevos de `TechWhatsAppMessage`:
+- `leadPreviousPipeline`: la etapa que tenía antes, o «01 - Detectado» si no tenía fila;
+- `leadFirstContactSet`: si este envío llenó «Primer contacto».
+
+El orden en `startWhatsAppConversation` es: primero se mueve el pipeline y luego se guarda el mensaje, para que el mensaje ya lleve esos campos. `revertFailedLeadContacts` (`webhooks/whatsapp.ts`) busca los mensajes fallidos por `waMessageId` y aplica `leadFailureUpdate`:
+- la etapa solo se regresa si sigue en Contactado;
+- «Primer contacto» solo se borra si lo puso este envío y sigue con esa fecha.
+
+Así no se deshace lo que alguien movió a mano. Escribe por la API de la list, para que el historial de etapas muestre el paso atrás, y luego limpia los campos del mensaje: un webhook repetido ya no hace nada. Los campos nuevos no llevan migración en el repo: `pnpm dev` sincroniza la base de desarrollo y el humano corre `pnpm migrate` antes del PR a prod.
+
+Caso que queda: si se mandan dos mensajes de inicio y el primero (el que movió la etapa) falla mientras el segundo sí llega, el lead regresa a la etapa anterior aunque el segundo se haya entregado.

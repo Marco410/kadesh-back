@@ -2607,34 +2607,36 @@ model TechLeadStageChange {
 }
 
 model TechWhatsAppMessage {
-  id                  String            @id @default(cuid())
-  company             SaasCompany?      @relation("TechWhatsAppMessage_company", fields: [companyId], references: [id])
-  companyId           String?           @map("company")
-  businessLead        TechBusinessLead? @relation("TechWhatsAppMessage_businessLead", fields: [businessLeadId], references: [id])
-  businessLeadId      String?           @map("businessLead")
-  teamMember          User?             @relation("TechWhatsAppMessage_teamMember", fields: [teamMemberId], references: [id])
-  teamMemberId        String?           @map("teamMember")
-  internalInitiator   User?             @relation("TechWhatsAppMessage_internalInitiator", fields: [internalInitiatorId], references: [id])
-  internalInitiatorId String?           @map("internalInitiator")
-  petPlace            PetPlace?         @relation("TechWhatsAppMessage_petPlace", fields: [petPlaceId], references: [id])
-  petPlaceId          String?           @map("petPlace")
-  direction           String
-  source              String?           @default("api")
-  senderLabel         String?
-  waMessageId         String?           @unique
-  fromPhone           String?
-  toPhone             String?
-  body                String            @default("")
-  messageKind         String?           @default("text")
-  mediaKey            String?
-  mediaType           String?
-  mediaFileName       String?
-  mediaLink           String?
-  status              String?           @default("sent")
-  sentBy              User?             @relation("TechWhatsAppMessage_sentBy", fields: [sentById], references: [id])
-  sentById            String?           @map("sentBy")
-  errorMessage        String?
-  createdAt           DateTime?         @default(now())
+  id                   String            @id @default(cuid())
+  company              SaasCompany?      @relation("TechWhatsAppMessage_company", fields: [companyId], references: [id])
+  companyId            String?           @map("company")
+  businessLead         TechBusinessLead? @relation("TechWhatsAppMessage_businessLead", fields: [businessLeadId], references: [id])
+  businessLeadId       String?           @map("businessLead")
+  teamMember           User?             @relation("TechWhatsAppMessage_teamMember", fields: [teamMemberId], references: [id])
+  teamMemberId         String?           @map("teamMember")
+  internalInitiator    User?             @relation("TechWhatsAppMessage_internalInitiator", fields: [internalInitiatorId], references: [id])
+  internalInitiatorId  String?           @map("internalInitiator")
+  petPlace             PetPlace?         @relation("TechWhatsAppMessage_petPlace", fields: [petPlaceId], references: [id])
+  petPlaceId           String?           @map("petPlace")
+  direction            String
+  source               String?           @default("api")
+  senderLabel          String?
+  waMessageId          String?           @unique
+  fromPhone            String?
+  toPhone              String?
+  body                 String            @default("")
+  messageKind          String?           @default("text")
+  mediaKey             String?
+  mediaType            String?
+  mediaFileName        String?
+  mediaLink            String?
+  leadPreviousPipeline String?
+  leadFirstContactSet  Boolean           @default(false)
+  status               String?           @default("sent")
+  sentBy               User?             @relation("TechWhatsAppMessage_sentBy", fields: [sentById], references: [id])
+  sentById             String?           @map("sentBy")
+  errorMessage         String?
+  createdAt            DateTime?         @default(now())
 
   @@index([companyId])
   @@index([businessLeadId])
