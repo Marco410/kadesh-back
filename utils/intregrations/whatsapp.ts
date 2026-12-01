@@ -277,6 +277,10 @@ export type WhatsAppTemplateSummary = {
   variableCount: number;
   /** Textos de los botones (respuesta rápida, URL…), en orden. */
   buttonTexts: string[];
+  /** Sample values given to Meta when the template was created, one per `{{n}}` (may be empty). */
+  variableExamples: string[];
+  /** Sample media of an IMAGE header (temporary Meta CDN link: preview only, never to send). */
+  headerExampleUrl: string | null;
 };
 
 type GraphTemplateComponent = {
@@ -284,6 +288,7 @@ type GraphTemplateComponent = {
   format?: string;
   text?: string;
   buttons?: Array<{ type?: string; text?: string }>;
+  example?: { body_text?: string[][]; header_handle?: string[] };
 };
 
 /** `{{1}} … {{3}}` → 3. Meta numera desde 1 y exige un parámetro por variable, en orden. */
@@ -323,6 +328,9 @@ function toTemplateSummary(raw: {
     buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? [])
       .map((b) => b.text?.trim() || "")
       .filter(Boolean),
+    variableExamples: (body?.example?.body_text?.[0] ?? []).map((v) => String(v ?? "")),
+    headerExampleUrl:
+      header?.format?.toUpperCase() === "IMAGE" ? header.example?.header_handle?.[0] || null : null,
   };
 }
 
