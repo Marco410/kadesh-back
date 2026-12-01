@@ -218,8 +218,14 @@ const resolver = {
         ? renderTemplateBody(chosen.bodyText, params)
         : `Hola ${params[0]}, te escribe ${params[1]}. ¿Tienes un momento para platicar?`;
 
-      // The header image goes with the message so the chat shows what the recipient got, and the
-      // wamid lets the status webhook move the ticks (delivered / read).
+      // A lead that got a start message was contacted: move its pipeline (forward only). Done
+      // before saving the message so the message can carry what to undo if Meta fails it later.
+      const status = businessLeadId
+        ? await markLeadContacted(context, { leadId: businessLeadId, companyId: target.companyId })
+        : null;
+
+      // The header image goes with the message so the chat shows what the recipient got; the
+      // wamid lets the status webhook move the ticks and, on «failed», restore the stage.
       const headerImage = templateHeaderImageLink(built.template);
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: {
@@ -228,13 +234,14 @@ const resolver = {
           status: "sent",
           waMessageId: sent.id,
           ...(headerImage ? { mediaType: "image", mediaLink: headerImage } : {}),
+          ...(status?.previousPipeline
+            ? {
+                leadPreviousPipeline: status.previousPipeline,
+                leadFirstContactSet: status.firstContactSet,
+              }
+            : {}),
         },
       });
-
-      // A lead that got a start message was contacted: move its pipeline (forward only).
-      const status = businessLeadId
-        ? await markLeadContacted(context, { leadId: businessLeadId, companyId: target.companyId })
-        : null;
 
       return toResult(true, "Conversación iniciada", status);
     } catch (err) {
