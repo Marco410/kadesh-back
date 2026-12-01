@@ -11544,6 +11544,8 @@ type TechWhatsAppMessage {
   mediaType: String
   mediaFileName: String
   mediaLink: String
+  leadPreviousPipeline: String
+  leadFirstContactSet: Boolean
   status: String
   sentBy: User
   errorMessage: String
@@ -11582,6 +11584,8 @@ input TechWhatsAppMessageWhereInput {
   mediaType: StringNullableFilter
   mediaFileName: StringNullableFilter
   mediaLink: StringNullableFilter
+  leadPreviousPipeline: StringNullableFilter
+  leadFirstContactSet: BooleanFilter
   status: StringNullableFilter
   sentBy: UserWhereInput
   errorMessage: StringNullableFilter
@@ -11602,6 +11606,8 @@ input TechWhatsAppMessageOrderByInput {
   mediaType: OrderDirection
   mediaFileName: OrderDirection
   mediaLink: OrderDirection
+  leadPreviousPipeline: OrderDirection
+  leadFirstContactSet: OrderDirection
   status: OrderDirection
   errorMessage: OrderDirection
   createdAt: OrderDirection
@@ -11625,6 +11631,8 @@ input TechWhatsAppMessageUpdateInput {
   mediaType: String
   mediaFileName: String
   mediaLink: String
+  leadPreviousPipeline: String
+  leadFirstContactSet: Boolean
   status: String
   sentBy: UserRelateToOneForUpdateInput
   errorMessage: String
@@ -11654,6 +11662,8 @@ input TechWhatsAppMessageCreateInput {
   mediaType: String
   mediaFileName: String
   mediaLink: String
+  leadPreviousPipeline: String
+  leadFirstContactSet: Boolean
   status: String
   sentBy: UserRelateToOneForCreateInput
   errorMessage: String

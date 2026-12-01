@@ -1,5 +1,5 @@
 import { list } from "@keystone-6/core";
-import { relationship, select, text, timestamp } from "@keystone-6/core/fields";
+import { checkbox, relationship, select, text, timestamp } from "@keystone-6/core/fields";
 import { techWhatsAppMessageAccess } from "./TechWhatsAppMessage.access";
 
 export default list({
@@ -122,6 +122,23 @@ export default list({
         itemView: { fieldMode: "read" },
         description:
           "Public URL of media sent by link (template image header). Used by mediaUrl when there is no mediaKey.",
+      },
+    }),
+    leadPreviousPipeline: text({
+      db: { isNullable: true },
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description:
+          "Lead stage before this start template moved it to «03 - Contactado». If Meta later reports the message as failed, the webhook puts it back. Cleared once handled.",
+      },
+    }),
+    leadFirstContactSet: checkbox({
+      defaultValue: false,
+      ui: {
+        createView: { fieldMode: "hidden" },
+        itemView: { fieldMode: "read" },
+        description: "This start template filled the lead's empty «Primer contacto» (cleared again if it fails).",
       },
     }),
     status: select({
