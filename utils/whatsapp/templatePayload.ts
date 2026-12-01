@@ -161,6 +161,19 @@ export function buildTemplatePayload({
   };
 }
 
+/** URL of the image header in a built payload, to keep it on the stored chat message. */
+export function templateHeaderImageLink(template: TemplatePayload): string | null {
+  for (const component of (template.components ?? []) as Array<{
+    type?: string;
+    parameters?: Array<{ type?: string; image?: { link?: string } }>;
+  }>) {
+    if (component.type !== "header") continue;
+    const link = component.parameters?.find((p) => p.type === "image")?.image?.link;
+    if (link) return link;
+  }
+  return null;
+}
+
 /** A template whose header is media can only be sent if it is configured above. */
 export function unsupportedHeaderReason(
   templateName: string,
