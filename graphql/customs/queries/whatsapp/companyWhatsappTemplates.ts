@@ -1,6 +1,10 @@
 import { KeystoneContext } from "@keystone-6/core/types";
 import { decrypt } from "../../../../utils/helpers/encryption";
 import { listWhatsAppTemplates } from "../../../../utils/intregrations/whatsapp";
+import {
+  configuredHeaderImageLink,
+  unsupportedHeaderReason,
+} from "../../../../utils/whatsapp/templatePayload";
 import { canUseCompanyWhatsapp } from "../../mutations/whatsapp/access";
 import { resolveWhatsAppTarget } from "../../mutations/whatsapp/target";
 
@@ -23,6 +27,14 @@ const typeDefs = `
     footerText: String
     """Cuántas {{n}} hay que rellenar en el cuerpo."""
     variableCount: Int!
+    """TEXT, IMAGE, VIDEO, DOCUMENT, or null without header."""
+    headerFormat: String
+    """Image shown in the header: the one Kadesh sends (TEMPLATE_CONFIGS) or Meta's sample."""
+    headerImageUrl: String
+    """Button texts, in order (fixed quick replies and links)."""
+    buttonTexts: [String!]!
+    """Sample values registered in Meta, one per {{n}}: hints for what each variable means."""
+    variableExamples: [String!]!
   }
 
   type CompanyWhatsappTemplatesResult {
@@ -104,12 +116,23 @@ const resolver = {
         accessToken: decrypt(company.whatsappAccessTokenEncrypted),
       });
 
-      // Sólo las que se pueden mandar hoy. Una plantilla con encabezado de imagen o documento
-      // necesita un parámetro de media que todavía no pedimos, así que se deja fuera en vez de
-      // ofrecerla y fallar al enviar.
+      // Only what can be sent today. A template with a media header Kadesh has no file for
+      // (see TEMPLATE_CONFIGS) is left out instead of offered and failing on send.
       const usable = templates
-        .filter((t) => t.status === "APPROVED" && t.bodyText)
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .filter(
+          (t) =>
+            t.status === "APPROVED" &&
+            t.bodyText &&
+            !unsupportedHeaderReason(t.name, t.headerFormat),
+        )
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((t) => ({
+          ...t,
+          headerImageUrl:
+            t.headerFormat === "IMAGE"
+              ? configuredHeaderImageLink(t.name) ?? t.headerExampleUrl
+              : null,
+        }));
 
       return {
         success: true,

@@ -47,7 +47,7 @@
     "whatsapp:admins-on:prod": "cross-env KADESH_ENV=prod tsx scripts/enableAdminWhatsappNotifications.ts",
     "test:meta-feed": "tsx --test utils/store/metaFeed.test.ts utils/store/feedImages.test.ts",
     "test:pet-place-invitation": "tsx --test utils/pet/petPlaceInvitation.test.ts",
-    "test:whatsapp-templates": "tsx --test utils/whatsapp/templatePayload.test.ts"
+    "test:whatsapp-templates": "tsx --test utils/whatsapp/templatePayload.test.ts utils/whatsapp/leadContacted.test.ts"
   },
   "dependencies": {
     "@graphql-tools/schema": "^10.0.23",

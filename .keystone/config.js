@@ -3161,7 +3161,9 @@ function toTemplateSummary(raw) {
     bodyText,
     footerText: footer?.text || null,
     variableCount: countTemplateVariables(bodyText),
-    buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? []).map((b) => b.text?.trim() || "").filter(Boolean)
+    buttonTexts: (components.find((c) => c.type?.toUpperCase() === "BUTTONS")?.buttons ?? []).map((b) => b.text?.trim() || "").filter(Boolean),
+    variableExamples: (body?.example?.body_text?.[0] ?? []).map((v) => String(v ?? "")),
+    headerExampleUrl: header2?.format?.toUpperCase() === "IMAGE" ? header2.example?.header_handle?.[0] || null : null
   };
 }
 async function listWhatsAppTemplates({
@@ -45676,7 +45678,7 @@ function buildTemplatePayload({
   );
   const components = [];
   if (config2.header) {
-    const link = env[config2.header.linkEnv]?.trim() || config2.header.defaultLink;
+    const link = configuredHeaderImageLink(templateName, env);
     if (!/^https:\/\//.test(link)) {
       return {
         ok: false,
@@ -45705,6 +45707,11 @@ function buildTemplatePayload({
     }
   };
 }
+function configuredHeaderImageLink(templateName, env = process.env) {
+  const header2 = getTemplateConfig(templateName)?.header;
+  if (!header2) return null;
+  return env[header2.linkEnv]?.trim() || header2.defaultLink;
+}
 function templateHeaderImageLink(template) {
   for (const component of template.components ?? []) {
     if (component.type !== "header") continue;
@@ -45720,11 +45727,91 @@ function unsupportedHeaderReason(templateName, headerFormat) {
   return `La plantilla "${templateName}" tiene encabezado de tipo ${format} y Kadesh todav\xEDa no sabe qu\xE9 archivo mandarle. Hay que darla de alta en TEMPLATE_CONFIGS.`;
 }
 
+// utils/whatsapp/leadContacted.ts
+var ADVANCES_TO_CONTACTED = /* @__PURE__ */ new Set([
+  PIPELINE_STATUS.DETECTADO,
+  PIPELINE_STATUS.SELECCIONADO
+]);
+function contactedAction(current) {
+  if (!current) return "create";
+  if (!current.pipelineStatus || ADVANCES_TO_CONTACTED.has(current.pipelineStatus)) return "update";
+  return null;
+}
+function todayInMexico(now = /* @__PURE__ */ new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: DEFAULT_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(now);
+}
+function toResult7(row) {
+  return {
+    statusId: row.id,
+    pipelineStatus: row.pipelineStatus,
+    firstContactDate: row.firstContactDate ?? null
+  };
+}
+async function markLeadContacted(context, { leadId, companyId }) {
+  try {
+    const sudo = context.sudo();
+    const [current] = await sudo.query.TechStatusBusinessLead.findMany({
+      where: {
+        businessLead: { id: { equals: leadId } },
+        saasCompany: { id: { equals: companyId } }
+      },
+      take: 1,
+      query: "id pipelineStatus firstContactDate"
+    });
+    const action = contactedAction(current ?? null);
+    if (!action) {
+      return current ? {
+        statusId: current.id,
+        pipelineStatus: current.pipelineStatus ?? "",
+        firstContactDate: current.firstContactDate
+      } : null;
+    }
+    const today = todayInMexico();
+    if (action === "create") {
+      const created = await sudo.query.TechStatusBusinessLead.createOne({
+        data: {
+          businessLead: { connect: { id: leadId } },
+          saasCompany: { connect: { id: companyId } },
+          pipelineStatus: PIPELINE_STATUS.CONTACTADO,
+          firstContactDate: today
+        },
+        query: "id pipelineStatus firstContactDate"
+      });
+      return toResult7(created);
+    }
+    const updated = await sudo.query.TechStatusBusinessLead.updateOne({
+      where: { id: current.id },
+      data: {
+        pipelineStatus: PIPELINE_STATUS.CONTACTADO,
+        ...current.firstContactDate ? {} : { firstContactDate: today }
+      },
+      query: "id pipelineStatus firstContactDate"
+    });
+    return toResult7(updated);
+  } catch (err) {
+    console.warn("[whatsapp] could not move the lead to Contactado", {
+      leadId,
+      companyId,
+      err: err instanceof Error ? err.message : err
+    });
+    return null;
+  }
+}
+
 // graphql/customs/mutations/whatsapp/startWhatsAppConversation.ts
 var typeDefs74 = `
   type StartWhatsAppConversationResult {
     success: Boolean!
     message: String!
+    """Lead's pipeline row after sending (moves to \xAB03 - Contactado\xBB from Detectado/Seleccionado)."""
+    statusId: ID
+    pipelineStatus: String
+    firstContactDate: String
   }
 
   type Mutation {
@@ -45734,8 +45821,14 @@ var typeDefs74 = `
 var definition70 = `
   startWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String, templateName: String, templateLanguage: String, templateParams: [String!]): StartWhatsAppConversationResult!
 `;
-function toResult7(success, message) {
-  return { success, message };
+function toResult8(success, message, status = null) {
+  return {
+    success,
+    message,
+    statusId: status?.statusId ?? null,
+    pipelineStatus: status?.pipelineStatus ?? null,
+    firstContactDate: status?.firstContactDate ?? null
+  };
 }
 function renderTemplateBody(bodyText, params) {
   return bodyText.replace(/\{\{\s*(\d+)\s*\}\}/g, (match, index) => {
@@ -45757,20 +45850,20 @@ var resolver70 = {
       { businessLeadId, teamMemberId, phone },
       context
     );
-    if (!target) return toResult7(false, error ?? "No se pudo resolver el destinatario");
+    if (!target) return toResult8(false, error ?? "No se pudo resolver el destinatario");
     const company = await context.sudo().query.SaasCompany.findOne({
       where: { id: target.companyId },
       query: "id name whatsappPhoneNumberId whatsappBusinessAccountId whatsappAccessTokenEncrypted whatsappTemplateName whatsappTemplateLanguage whatsappTemplateStatus"
     });
     if (!company?.whatsappPhoneNumberId || !company?.whatsappAccessTokenEncrypted) {
-      return toResult7(false, "WhatsApp no est\xE1 conectado para esta empresa");
+      return toResult8(false, "WhatsApp no est\xE1 conectado para esta empresa");
     }
     const accessToken = decrypt(company.whatsappAccessTokenEncrypted);
     const requestedName = templateName?.trim() || null;
     let chosen = null;
     if (requestedName) {
       if (!company.whatsappBusinessAccountId) {
-        return toResult7(false, "Falta el WhatsApp Business Account ID de la empresa");
+        return toResult8(false, "Falta el WhatsApp Business Account ID de la empresa");
       }
       try {
         const candidates = await listWhatsAppTemplates({
@@ -45781,23 +45874,23 @@ var resolver70 = {
         const exact = candidates.filter((t) => t.name === requestedName);
         chosen = templateLanguage && exact.find((t) => t.language === templateLanguage) || exact[0] || null;
       } catch (err) {
-        return toResult7(
+        return toResult8(
           false,
           err instanceof Error ? err.message.replace(/^\[whatsapp\] Graph API error[^:]*:\s*/, "") : "No se pudo leer la plantilla en Meta"
         );
       }
       if (!chosen) {
-        return toResult7(false, `La plantilla "${requestedName}" ya no existe en tu cuenta de Meta`);
+        return toResult8(false, `La plantilla "${requestedName}" ya no existe en tu cuenta de Meta`);
       }
       if (chosen.status !== "APPROVED") {
-        return toResult7(
+        return toResult8(
           false,
           `La plantilla "${requestedName}" no est\xE1 aprobada por Meta (estado: ${chosen.status})`
         );
       }
     } else if (company.whatsappTemplateStatus !== "approved" || !company.whatsappTemplateName) {
       const statusMessage = company.whatsappTemplateStatus === "rejected" ? "La plantilla para iniciar conversaciones fue rechazada por Meta. Contacta a soporte de Kadesh." : "La plantilla para iniciar conversaciones todav\xEDa est\xE1 pendiente de aprobaci\xF3n de Meta. Intenta de nuevo en un rato.";
-      return toResult7(false, statusMessage);
+      return toResult8(false, statusMessage);
     }
     const rawParams = chosen ? templateParams ?? [] : [target.displayName, company.name];
     const sendName = chosen?.name ?? company.whatsappTemplateName;
@@ -45819,7 +45912,7 @@ var resolver70 = {
           errorMessage: reason
         }
       });
-      return toResult7(false, reason);
+      return toResult8(false, reason);
     };
     if (chosen) {
       const headerProblem = unsupportedHeaderReason(chosen.name, chosen.headerFormat);
@@ -45843,7 +45936,7 @@ var resolver70 = {
       params: rawParams
     });
     if (!built.ok) {
-      if (built.code === "empty_param") return toResult7(false, built.error);
+      if (built.code === "empty_param") return toResult8(false, built.error);
       return failBeforeSending(built.error);
     }
     const params = built.params;
@@ -45868,7 +45961,8 @@ var resolver70 = {
           ...headerImage ? { mediaType: "image", mediaLink: headerImage } : {}
         }
       });
-      return toResult7(true, "Conversaci\xF3n iniciada");
+      const status = businessLeadId ? await markLeadContacted(context, { leadId: businessLeadId, companyId: target.companyId }) : null;
+      return toResult8(true, "Conversaci\xF3n iniciada", status);
     } catch (err) {
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: {
@@ -45878,7 +45972,7 @@ var resolver70 = {
           errorMessage: err instanceof Error ? err.message : "Error desconocido"
         }
       });
-      return toResult7(
+      return toResult8(
         false,
         err instanceof Error ? err.message : "No se pudo iniciar la conversaci\xF3n"
       );
@@ -45997,7 +46091,7 @@ async function streamToBuffer(stream) {
   }
   return Buffer.concat(chunks);
 }
-function toResult8(success, message, messageId = null) {
+function toResult9(success, message, messageId = null) {
   return { success, message, messageId };
 }
 var resolver71 = {
@@ -46013,7 +46107,7 @@ var resolver71 = {
       { businessLeadId, teamMemberId, phone },
       context
     );
-    if (!target) return toResult8(false, error ?? "No se pudo resolver el destinatario");
+    if (!target) return toResult9(false, error ?? "No se pudo resolver el destinatario");
     const effectiveCompanyId = target.companyId;
     const to = target.to;
     const company = await context.sudo().query.SaasCompany.findOne({
@@ -46021,7 +46115,7 @@ var resolver71 = {
       query: "id whatsappPhoneNumberId whatsappAccessTokenEncrypted"
     });
     if (!company?.whatsappPhoneNumberId || !company?.whatsappAccessTokenEncrypted) {
-      return toResult8(false, "WhatsApp no est\xE1 conectado para esta empresa");
+      return toResult9(false, "WhatsApp no est\xE1 conectado para esta empresa");
     }
     const { filename, mimetype, createReadStream } = await media;
     const buffer = await streamToBuffer(createReadStream());
@@ -46064,7 +46158,7 @@ var resolver71 = {
           sentBy: session2?.data?.id ? { connect: { id: session2.data.id } } : void 0
         }
       });
-      return toResult8(true, "Enviado", sent.id);
+      return toResult9(true, "Enviado", sent.id);
     } catch (err) {
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: {
@@ -46080,7 +46174,7 @@ var resolver71 = {
           sentBy: session2?.data?.id ? { connect: { id: session2.data.id } } : void 0
         }
       });
-      return toResult8(false, err instanceof Error ? err.message : "No se pudo enviar el archivo");
+      return toResult9(false, err instanceof Error ? err.message : "No se pudo enviar el archivo");
     }
   }
 };
@@ -46100,7 +46194,7 @@ var typeDefs76 = `
 var definition72 = `
   assignWhatsAppConversation(businessLeadId: ID!, salesPersonId: ID): AssignWhatsAppConversationResult!
 `;
-function toResult9(success, message) {
+function toResult10(success, message) {
   return { success, message };
 }
 var resolver72 = {
@@ -46114,13 +46208,13 @@ var resolver72 = {
       where: { id: businessLeadId },
       query: "id businessName saasCompany { id }"
     });
-    if (!lead) return toResult9(false, "No se encontr\xF3 el lead");
+    if (!lead) return toResult10(false, "No se encontr\xF3 el lead");
     const leadCompanyIds = (lead.saasCompany ?? []).map(
       (c) => c.id
     );
     const effectiveCompanyId = companyId && leadCompanyIds.includes(companyId) ? companyId : null;
     if (!effectiveCompanyId || !canManageCompanyWhatsapp(session2, effectiveCompanyId)) {
-      return toResult9(false, denyCompanyWhatsappAccessMessage(session2));
+      return toResult10(false, denyCompanyWhatsappAccessMessage(session2));
     }
     if (salesPersonId) {
       const person = await context.sudo().query.User.findOne({
@@ -46128,7 +46222,7 @@ var resolver72 = {
         query: "id name lastName company { id }"
       });
       if (!person || person.company?.id !== effectiveCompanyId) {
-        return toResult9(false, "Esa persona no es de tu empresa");
+        return toResult10(false, "Esa persona no es de tu empresa");
       }
       await context.sudo().query.TechBusinessLead.updateOne({
         where: { id: businessLeadId },
@@ -46143,7 +46237,7 @@ var resolver72 = {
         summary: `Asign\xF3 el chat de ${lead.businessName ?? "un lead"} a ${name || "un vendedor"}`,
         metadata: { toUserId: salesPersonId, to: name || null }
       });
-      return toResult9(true, `Chat asignado a ${name || "el vendedor"}`);
+      return toResult10(true, `Chat asignado a ${name || "el vendedor"}`);
     }
     await context.sudo().query.TechBusinessLead.updateOne({
       where: { id: businessLeadId },
@@ -46157,7 +46251,7 @@ var resolver72 = {
       summary: `Dej\xF3 sin asignar el chat de ${lead.businessName ?? "un lead"}`,
       metadata: { toUserId: null, to: null }
     });
-    return toResult9(true, "Chat sin asignar. Solo lo ven los administradores.");
+    return toResult10(true, "Chat sin asignar. Solo lo ven los administradores.");
   }
 };
 var assignWhatsAppConversation_default = { typeDefs: typeDefs76, definition: definition72, resolver: resolver72 };
@@ -46173,7 +46267,7 @@ var typeDefs77 = `
 var definition73 = `
   deleteWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String): DeleteWhatsAppConversationResult!
 `;
-function toResult10(success, message, deletedCount = 0) {
+function toResult11(success, message, deletedCount = 0) {
   return { success, message, deletedCount };
 }
 var resolver73 = {
@@ -46185,11 +46279,11 @@ var resolver73 = {
     const session2 = context.session;
     const companyId = getSessionCompanyId(session2);
     if (!companyId || !canManageCompanyWhatsapp(session2, companyId)) {
-      return toResult10(false, denyCompanyWhatsappAccessMessage(session2));
+      return toResult11(false, denyCompanyWhatsappAccessMessage(session2));
     }
     const given = [businessLeadId, teamMemberId, phone].filter(Boolean).length;
     if (given !== 1) {
-      return toResult10(false, "Indica un cliente, un miembro del equipo o un tel\xE9fono (solo uno).");
+      return toResult11(false, "Indica un cliente, un miembro del equipo o un tel\xE9fono (solo uno).");
     }
     let conversation;
     let label;
@@ -46201,7 +46295,7 @@ var resolver73 = {
       label = "un miembro del equipo";
     } else {
       const tail = phoneTail(phone);
-      if (tail.length < 8) return toResult10(false, "Ese tel\xE9fono no es v\xE1lido.");
+      if (tail.length < 8) return toResult11(false, "Ese tel\xE9fono no es v\xE1lido.");
       conversation = {
         businessLeadId: null,
         teamMemberId: null,
@@ -46215,11 +46309,11 @@ var resolver73 = {
       where: { ...where, mediaKey: { not: null } },
       select: { mediaKey: true }
     });
-    if (withFiles instanceof Error) return toResult10(false, "No se pudo borrar la conversaci\xF3n.");
+    if (withFiles instanceof Error) return toResult11(false, "No se pudo borrar la conversaci\xF3n.");
     const deleted = await prisma.techWhatsAppMessage.deleteMany({ where });
-    if (deleted instanceof Error) return toResult10(false, "No se pudo borrar la conversaci\xF3n.");
+    if (deleted instanceof Error) return toResult11(false, "No se pudo borrar la conversaci\xF3n.");
     const count2 = deleted?.count ?? 0;
-    if (count2 === 0) return toResult10(false, "Esa conversaci\xF3n ya no tiene mensajes.");
+    if (count2 === 0) return toResult11(false, "Esa conversaci\xF3n ya no tiene mensajes.");
     const keys = withFiles.map((m) => m.mediaKey).filter((k) => Boolean(k));
     let failedFiles = 0;
     try {
@@ -46236,7 +46330,7 @@ var resolver73 = {
       summary: `Borr\xF3 el chat con ${label} (${count2} mensaje${count2 === 1 ? "" : "s"})`,
       metadata: { messages: count2, files: keys.length, filesNotDeleted: failedFiles }
     });
-    return toResult10(
+    return toResult11(
       true,
       `Conversaci\xF3n borrada (${count2} mensaje${count2 === 1 ? "" : "s"}).`,
       count2
@@ -46260,7 +46354,7 @@ var typeDefs78 = `
 var definition74 = `
   linkWhatsAppContactToLead(businessLeadId: ID!, phone: String!): LinkWhatsAppContactToLeadResult!
 `;
-function toResult11(success, message, linked = 0) {
+function toResult12(success, message, linked = 0) {
   return { success, message, linked };
 }
 var resolver74 = {
@@ -46268,10 +46362,10 @@ var resolver74 = {
     const session2 = context.session;
     const companyId = getSessionCompanyId(session2);
     if (!companyId || !canManageCompanyWhatsapp(session2, companyId)) {
-      return toResult11(false, denyCompanyWhatsappAccessMessage(session2));
+      return toResult12(false, denyCompanyWhatsappAccessMessage(session2));
     }
     const tail = phoneTail(phone);
-    if (tail.length < 8) return toResult11(false, "Ese tel\xE9fono no es v\xE1lido");
+    if (tail.length < 8) return toResult12(false, "Ese tel\xE9fono no es v\xE1lido");
     const lead = await context.sudo().query.TechBusinessLead.findOne({
       where: { id: businessLeadId },
       query: "id saasCompany { id }"
@@ -46279,7 +46373,7 @@ var resolver74 = {
     const inCompany = (lead?.saasCompany ?? []).some(
       (c) => c.id === companyId
     );
-    if (!lead || !inCompany) return toResult11(false, "No se encontr\xF3 el cliente");
+    if (!lead || !inCompany) return toResult12(false, "No se encontr\xF3 el cliente");
     const { count: count2 } = await context.sudo().prisma.techWhatsAppMessage.updateMany({
       where: {
         companyId,
@@ -46297,7 +46391,7 @@ var resolver74 = {
       summary: `Enlaz\xF3 una conversaci\xF3n de WhatsApp a un cliente (${count2} mensajes)`,
       metadata: { linkedMessages: count2 }
     });
-    return toResult11(true, "Conversaci\xF3n enlazada al cliente", count2);
+    return toResult12(true, "Conversaci\xF3n enlazada al cliente", count2);
   }
 };
 var linkWhatsAppContactToLead_default = { typeDefs: typeDefs78, definition: definition74, resolver: resolver74 };
@@ -51140,6 +51234,9 @@ var typeDefs108 = `
     petPlaceId: ID
     """The vet answered \xABNo me interesa\xBB (tag \xABNo le interesa\xBB). Admins only."""
     petPlaceDeclined: Boolean
+    """Lead's pipeline row for this company (lead conversations only; null when it has none)."""
+    pipelineStatusId: ID
+    pipelineStatus: String
   }
 
   type WhatsAppConversationsResult {
@@ -51219,6 +51316,26 @@ var resolver104 = {
       if (c.kind === "phone") {
         c.name = (place?.name ? `${place.name.trim()} \xB7 Kadesh Pet` : null) || phoneNames.get(c.phoneKey) || c.phone || "N\xFAmero sin nombre";
       }
+    }
+    const leadIds = conversations.map((c) => c.leadId).filter((id) => Boolean(id));
+    const statusByLead = /* @__PURE__ */ new Map();
+    if (leadIds.length > 0) {
+      const statuses = await context.query.TechStatusBusinessLead.findMany({
+        where: {
+          businessLead: { id: { in: leadIds } },
+          saasCompany: { id: { equals: companyId } }
+        },
+        take: leadIds.length,
+        query: "id pipelineStatus businessLead { id }"
+      });
+      for (const status of statuses) {
+        if (status.businessLead) statusByLead.set(status.businessLead.id, status);
+      }
+    }
+    for (const c of conversations) {
+      const status = c.leadId ? statusByLead.get(c.leadId) : void 0;
+      c.pipelineStatusId = status?.id ?? null;
+      c.pipelineStatus = status?.pipelineStatus ?? null;
     }
     return { success: true, message: "OK", conversations };
   }
@@ -51347,6 +51464,14 @@ var typeDefs111 = `
     footerText: String
     """Cu\xE1ntas {{n}} hay que rellenar en el cuerpo."""
     variableCount: Int!
+    """TEXT, IMAGE, VIDEO, DOCUMENT, or null without header."""
+    headerFormat: String
+    """Image shown in the header: the one Kadesh sends (TEMPLATE_CONFIGS) or Meta's sample."""
+    headerImageUrl: String
+    """Button texts, in order (fixed quick replies and links)."""
+    buttonTexts: [String!]!
+    """Sample values registered in Meta, one per {{n}}: hints for what each variable means."""
+    variableExamples: [String!]!
   }
 
   type CompanyWhatsappTemplatesResult {
@@ -51406,7 +51531,12 @@ var resolver107 = {
         wabaId: company.whatsappBusinessAccountId,
         accessToken: decrypt(company.whatsappAccessTokenEncrypted)
       });
-      const usable = templates.filter((t) => t.status === "APPROVED" && t.bodyText).sort((a, b) => a.name.localeCompare(b.name));
+      const usable = templates.filter(
+        (t) => t.status === "APPROVED" && t.bodyText && !unsupportedHeaderReason(t.name, t.headerFormat)
+      ).sort((a, b) => a.name.localeCompare(b.name)).map((t) => ({
+        ...t,
+        headerImageUrl: t.headerFormat === "IMAGE" ? configuredHeaderImageLink(t.name) ?? t.headerExampleUrl : null
+      }));
       return {
         success: true,
         message: "OK",

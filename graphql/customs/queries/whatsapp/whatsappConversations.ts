@@ -62,6 +62,9 @@ const typeDefs = `
     petPlaceId: ID
     """The vet answered «No me interesa» (tag «No le interesa»). Admins only."""
     petPlaceDeclined: Boolean
+    """Lead's pipeline row for this company (lead conversations only; null when it has none)."""
+    pipelineStatusId: ID
+    pipelineStatus: String
   }
 
   type WhatsAppConversationsResult {
@@ -184,6 +187,32 @@ const resolver = {
           (c.phone as string) ||
           "Número sin nombre";
       }
+    }
+
+    // Pipeline stage of every lead in the list, in ONE query (never one per conversation: this
+    // list is polled every 15 s). Without sudo, so the stage follows the same visibility rules
+    // as the lead's status everywhere else.
+    const leadIds = conversations
+      .map((c) => c.leadId as string | null)
+      .filter((id): id is string => Boolean(id));
+    const statusByLead = new Map<string, { id: string; pipelineStatus: string | null }>();
+    if (leadIds.length > 0) {
+      const statuses = (await context.query.TechStatusBusinessLead.findMany({
+        where: {
+          businessLead: { id: { in: leadIds } },
+          saasCompany: { id: { equals: companyId } },
+        },
+        take: leadIds.length,
+        query: "id pipelineStatus businessLead { id }",
+      })) as Array<{ id: string; pipelineStatus: string | null; businessLead: { id: string } | null }>;
+      for (const status of statuses) {
+        if (status.businessLead) statusByLead.set(status.businessLead.id, status);
+      }
+    }
+    for (const c of conversations) {
+      const status = c.leadId ? statusByLead.get(c.leadId as string) : undefined;
+      c.pipelineStatusId = status?.id ?? null;
+      c.pipelineStatus = status?.pipelineStatus ?? null;
     }
 
     return { success: true, message: "OK", conversations };

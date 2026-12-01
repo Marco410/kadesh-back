@@ -129,7 +129,7 @@ export function buildTemplatePayload({
   const components: unknown[] = [];
 
   if (config.header) {
-    const link = env[config.header.linkEnv]?.trim() || config.header.defaultLink;
+    const link = configuredHeaderImageLink(templateName, env) as string;
     if (!/^https:\/\//.test(link)) {
       return {
         ok: false,
@@ -159,6 +159,16 @@ export function buildTemplatePayload({
       ...(components.length > 0 ? { components } : {}),
     },
   };
+}
+
+/** Image Kadesh sends in a configured template's header (env var, else the default link). */
+export function configuredHeaderImageLink(
+  templateName: string,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  const header = getTemplateConfig(templateName)?.header;
+  if (!header) return null;
+  return env[header.linkEnv]?.trim() || header.defaultLink;
 }
 
 /** URL of the image header in a built payload, to keep it on the stored chat message. */
