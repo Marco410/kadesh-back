@@ -206,11 +206,11 @@ describe("helpers", () => {
 });
 
 describe("invitationFailureUpdate", () => {
-  it("restores the previous pipeline and frees the button", () => {
+  it("moves the vet to «02 - Seleccionado» and frees the button", () => {
     assert.deepEqual(
       invitationFailureUpdate({
         pipelineStatus: "03 - Contactado",
-        whatsappInvitationPreviousPipeline: "02 - Seleccionado",
+        whatsappInvitationPreviousPipeline: "01 - Detectado",
       }),
       {
         pipelineStatus: "02 - Seleccionado",
@@ -221,11 +221,11 @@ describe("invitationFailureUpdate", () => {
     );
   });
 
-  it("falls back to «01 - Detectado» when there was no previous pipeline", () => {
+  it("uses «02 - Seleccionado» when there was no previous pipeline", () => {
     assert.equal(
       invitationFailureUpdate({ pipelineStatus: "03 - Contactado", whatsappInvitationPreviousPipeline: null })
         .pipelineStatus,
-      "01 - Detectado",
+      "02 - Seleccionado",
     );
   });
 

@@ -162,8 +162,9 @@ export function isDeclineReply(text: string | null | undefined): boolean {
 
 /**
  * Meta accepted the invitation and then reported it failed (webhook `failed`): undo what the
- * send did. The pipeline goes back only if it is still «03 - Contactado» (an admin may have
- * moved it since); the invitation date and wamid are cleared so the button works again.
+ * send did. If the pipeline is still «03 - Contactado» (an admin may have moved it since) it goes
+ * to «02 - Seleccionado», not back to where it was: the vet was already chosen to be contacted, so
+ * it stays in line for a retry. The invitation date and wamid are cleared so the button works again.
  */
 export function invitationFailureUpdate(place: {
   pipelineStatus: string | null;
@@ -176,9 +177,7 @@ export function invitationFailureUpdate(place: {
 } {
   const stillContacted = place.pipelineStatus === PIPELINE_STATUS.CONTACTADO;
   return {
-    pipelineStatus: stillContacted
-      ? place.whatsappInvitationPreviousPipeline || PIPELINE_STATUS.DETECTADO
-      : place.pipelineStatus,
+    pipelineStatus: stillContacted ? PIPELINE_STATUS.SELECCIONADO : place.pipelineStatus,
     whatsappInvitationSentAt: null,
     whatsappInvitationWamid: null,
     whatsappInvitationPreviousPipeline: null,
