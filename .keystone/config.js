@@ -3157,6 +3157,7 @@ function toTemplateSummary(raw) {
     status: (raw.status || "PENDING").toUpperCase(),
     category: (raw.category || "").toUpperCase(),
     headerText: header2?.format?.toUpperCase() === "TEXT" ? header2.text || null : null,
+    headerFormat: header2?.format?.toUpperCase() || null,
     bodyText,
     footerText: footer?.text || null,
     variableCount: countTemplateVariables(bodyText),
@@ -3210,6 +3211,25 @@ async function sendWhatsAppTemplateMessage({
   bodyParams,
   components
 }) {
+  const payload = {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template: {
+      name: templateName,
+      language: { code: language },
+      // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
+      // `parameters: []` con "number of parameters does not match".
+      ...components && components.length > 0 ? { components } : bodyParams.length > 0 ? {
+        components: [
+          {
+            type: "body",
+            parameters: bodyParams.map((text109) => ({ type: "text", text: text109 }))
+          }
+        ]
+      } : {}
+    }
+  };
   const response = await fetch(
     `https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`,
     {
@@ -3218,29 +3238,17 @@ async function sendWhatsAppTemplateMessage({
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to,
-        type: "template",
-        template: {
-          name: templateName,
-          language: { code: language },
-          // Una plantilla sin variables tiene que ir SIN `components`: Meta rechaza un
-          // `parameters: []` con "number of parameters does not match".
-          ...components && components.length > 0 ? { components } : bodyParams.length > 0 ? {
-            components: [
-              {
-                type: "body",
-                parameters: bodyParams.map((text109) => ({ type: "text", text: text109 }))
-              }
-            ]
-          } : {}
-        }
-      })
+      body: JSON.stringify(payload)
     }
   );
   const bodyText = await response.text();
   if (!response.ok) {
+    console.error(
+      "[whatsapp] template rejected by Meta; payload sent:",
+      JSON.stringify({ ...payload, to: `***${to.slice(-4)}` }),
+      "response:",
+      bodyText
+    );
     throw graphError("[whatsapp] Graph API error:", bodyText);
   }
   let parsed = null;
@@ -45606,6 +45614,104 @@ var resolver69 = {
 };
 var importWhatsAppChatExport_default = { typeDefs: typeDefs73, definition: definition69, resolver: resolver69 };
 
+// utils/whatsapp/templatePayload.ts
+var TEMPLATE_CONFIGS = {
+  servicios_software_presentacion: {
+    language: "es_MX",
+    header: {
+      type: "image",
+      linkEnv: "WHATSAPP_TEMPLATE_SERVICIOS_IMAGE_URL",
+      defaultLink: "https://cdn.kadesh.com.mx/estaticas/presentacion_kadesh_negocios.png"
+    },
+    bodyParams: [
+      { label: "nombre del contacto", fallback: "buen d\xEDa" },
+      { label: "nombre del negocio", fallback: "su negocio" }
+    ]
+  }
+};
+function getTemplateConfig(templateName) {
+  return TEMPLATE_CONFIGS[templateName] ?? null;
+}
+function sanitizeTemplateParam(value) {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+function buildTemplatePayload({
+  templateName,
+  language,
+  params,
+  env = process.env
+}) {
+  const config2 = getTemplateConfig(templateName);
+  if (!config2) {
+    const clean7 = params.map(sanitizeTemplateParam);
+    if (clean7.some((p) => !p)) {
+      return { ok: false, code: "empty_param", error: "Faltan datos por llenar en la plantilla" };
+    }
+    return {
+      ok: true,
+      params: clean7,
+      template: {
+        name: templateName,
+        language: { code: language },
+        // A template without variables must go WITHOUT `components`: Meta rejects
+        // `parameters: []` with "number of parameters does not match".
+        ...clean7.length > 0 ? {
+          components: [
+            { type: "body", parameters: clean7.map((text109) => ({ type: "text", text: text109 })) }
+          ]
+        } : {}
+      }
+    };
+  }
+  const expected = config2.bodyParams.length;
+  if (params.length !== expected) {
+    return {
+      ok: false,
+      code: "param_count",
+      error: `La plantilla "${templateName}" pide ${expected} dato(s) (${config2.bodyParams.map((p) => p.label).join(", ")}) y se mandaron ${params.length}. No se envi\xF3.`
+    };
+  }
+  const clean6 = config2.bodyParams.map(
+    (param, i) => sanitizeTemplateParam(params[i]) || param.fallback
+  );
+  const components = [];
+  if (config2.header) {
+    const link = env[config2.header.linkEnv]?.trim() || config2.header.defaultLink;
+    if (!/^https:\/\//.test(link)) {
+      return {
+        ok: false,
+        code: "header",
+        error: `La imagen del encabezado de "${templateName}" no es una URL p\xFAblica https (${config2.header.linkEnv}). No se envi\xF3.`
+      };
+    }
+    components.push({
+      type: "header",
+      parameters: [{ type: "image", image: { link } }]
+    });
+  }
+  if (clean6.length > 0) {
+    components.push({
+      type: "body",
+      parameters: clean6.map((text109) => ({ type: "text", text: text109 }))
+    });
+  }
+  return {
+    ok: true,
+    params: clean6,
+    template: {
+      name: templateName,
+      language: { code: config2.language },
+      ...components.length > 0 ? { components } : {}
+    }
+  };
+}
+function unsupportedHeaderReason(templateName, headerFormat) {
+  const format = headerFormat?.toUpperCase();
+  if (!format || format === "TEXT") return null;
+  if (getTemplateConfig(templateName)?.header) return null;
+  return `La plantilla "${templateName}" tiene encabezado de tipo ${format} y Kadesh todav\xEDa no sabe qu\xE9 archivo mandarle. Hay que darla de alta en TEMPLATE_CONFIGS.`;
+}
+
 // graphql/customs/mutations/whatsapp/startWhatsAppConversation.ts
 var typeDefs74 = `
   type StartWhatsAppConversationResult {
@@ -45685,16 +45791,7 @@ var resolver70 = {
       const statusMessage = company.whatsappTemplateStatus === "rejected" ? "La plantilla para iniciar conversaciones fue rechazada por Meta. Contacta a soporte de Kadesh." : "La plantilla para iniciar conversaciones todav\xEDa est\xE1 pendiente de aprobaci\xF3n de Meta. Intenta de nuevo en un rato.";
       return toResult7(false, statusMessage);
     }
-    const params = chosen ? (templateParams ?? []).map((p) => p.trim()) : [target.displayName, company.name];
-    if (chosen && params.length !== chosen.variableCount) {
-      return toResult7(
-        false,
-        `La plantilla "${chosen.name}" pide ${chosen.variableCount} dato(s) y se mandaron ${params.length}`
-      );
-    }
-    if (params.some((p) => !p)) {
-      return toResult7(false, "Faltan datos por llenar en la plantilla");
-    }
+    const rawParams = chosen ? templateParams ?? [] : [target.displayName, company.name];
     const sendName = chosen?.name ?? company.whatsappTemplateName;
     const sendLanguage = chosen?.language || company.whatsappTemplateLanguage || "es_MX";
     const baseData = {
@@ -45705,16 +45802,54 @@ var resolver70 = {
       toPhone: target.to,
       sentBy: session2?.data?.id ? { connect: { id: session2.data.id } } : void 0
     };
+    const failBeforeSending = async (reason) => {
+      await context.sudo().query.TechWhatsAppMessage.createOne({
+        data: {
+          ...baseData,
+          body: `(plantilla "${sendName}")`,
+          status: "failed",
+          errorMessage: reason
+        }
+      });
+      return toResult7(false, reason);
+    };
+    if (chosen) {
+      const headerProblem = unsupportedHeaderReason(chosen.name, chosen.headerFormat);
+      if (headerProblem) return failBeforeSending(headerProblem);
+      const config2 = getTemplateConfig(chosen.name);
+      const expected = config2 ? config2.bodyParams.length : chosen.variableCount;
+      if (config2 && chosen.variableCount !== expected) {
+        return failBeforeSending(
+          `La plantilla "${chosen.name}" en Meta pide ${chosen.variableCount} dato(s), pero Kadesh la tiene configurada con ${expected}. No se envi\xF3.`
+        );
+      }
+      if (rawParams.length !== expected) {
+        return failBeforeSending(
+          `La plantilla "${chosen.name}" pide ${expected} dato(s) y se mandaron ${rawParams.length}. No se envi\xF3.`
+        );
+      }
+    }
+    const built = buildTemplatePayload({
+      templateName: sendName,
+      language: sendLanguage,
+      params: rawParams
+    });
+    if (!built.ok) {
+      if (built.code === "empty_param") return toResult7(false, built.error);
+      return failBeforeSending(built.error);
+    }
+    const params = built.params;
     try {
       await sendWhatsAppTemplateMessage({
         phoneNumberId: company.whatsappPhoneNumberId,
         accessToken,
         to: target.to,
-        templateName: sendName,
-        language: sendLanguage,
-        bodyParams: params
+        templateName: built.template.name,
+        language: built.template.language.code,
+        bodyParams: [],
+        components: built.template.components
       });
-      const renderedBody = chosen ? renderTemplateBody(chosen.bodyText, params) : `Hola ${target.displayName}, te escribe ${company.name}. \xBFTienes un momento para platicar?`;
+      const renderedBody = chosen ? renderTemplateBody(chosen.bodyText, params) : `Hola ${params[0]}, te escribe ${params[1]}. \xBFTienes un momento para platicar?`;
       await context.sudo().query.TechWhatsAppMessage.createOne({
         data: { ...baseData, body: renderedBody, status: "sent" }
       });
