@@ -163,3 +163,18 @@ Requiere `yarn migrate`. No lo corre el agente.
 Qué: `parseWhatsAppChatExport` decide el formato de fecha con todo el archivo (`detectDateOrder`): si algún primer número pasa de 12 es DD/MM, si algún segundo pasa de 12 es MM/DD, y si es ambiguo gana el orden sin fechas futuras y cronológico; empate → DD/MM.
 
 Por qué: se asumía DD/MM por línea. Un chat exportado desde un teléfono en inglés de EE. UU. ("9/12/26" = 12 de septiembre) quedó como 9 de diciembre: fechas futuras que, al ordenar la Actividad de Operaciones por fecha, tapaban todo lo de hoy en "Todo". Además, `adminActivityFeed` ya no devuelve nada con fecha futura. Los ya importados se corrigen con `yarn whatsapp:fix-import-dates` (en la consola del back: usa la zona horaria con la que se importaron).
+
+### 2026-11-30 — Plantillas de WhatsApp con encabezado de imagen (`TEMPLATE_CONFIGS`)
+
+Qué: `servicios_software_presentacion` fallaba con #132012 ("Parameter format does not match format in the created template"). El envío (`sendWhatsAppTemplateMessage`, vía `startWhatsAppConversation`) solo armaba el componente `body`; la plantilla está aprobada con encabezado de imagen, y Meta exige mandar ese `header` en cada envío. Ahora el payload lo arma `buildTemplatePayload` (`utils/whatsapp/templatePayload.ts`) con un mapa por nombre, `TEMPLATE_CONFIGS`: idioma, encabezado (la imagen sale de `WHATSAPP_TEMPLATE_SERVICIOS_IMAGE_URL`; sin la variable usa la URL del CDN) y un valor de respaldo por cada variable del cuerpo ("buen día", "su negocio"). Las plantillas que no están en el mapa siguen igual: solo cuerpo, sin `components` si no tienen variables.
+
+Por qué así: el catálogo de Meta dice que el encabezado es de imagen, pero no qué imagen mandar, así que eso va por configuración. Los botones de respuesta rápida con texto fijo ya vienen en la plantilla aprobada y no llevan componente; mandarlos también provoca un error de Meta.
+
+Reglas: ningún parámetro de texto va con saltos de línea, tabulaciones o más de 4 espacios seguidos (`sanitizeTemplateParam` deja cualquier tramo de espacios en uno solo). Antes de llamar a Meta se valida:
+- que la cantidad de parámetros coincida con la configuración;
+- que la cantidad de variables en Meta coincida con la configuración;
+- que la plantilla no tenga un encabezado multimedia sin configurar (`unsupportedHeaderReason`).
+
+Si algo falla, no se llama a la API y queda un mensaje `failed` en el chat con el motivo. Si Meta rechaza el envío, el payload se escribe en el log sin el token, que viaja en el header, y con el teléfono reducido a sus últimos 4 dígitos. Prueba: `pnpm run test:whatsapp-templates`.
+
+Qué no hacer: no mandar los botones de respuesta rápida como componente. Para una plantilla nueva con imagen, documento o variables en botones, darla de alta en `TEMPLATE_CONFIGS` en lugar de armar `components` a mano en el resolver. La invitación a veterinarias (`utils/pet/petPlaceInvitation.ts`) arma los suyos por separado porque su botón URL lleva el slug; si se toca, pasarla a este mapa.
