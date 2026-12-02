@@ -89,6 +89,7 @@ Dato de Keystone 6.5 que explica casi todos los N+1 de este repo: las relaciones
 | Pool de los scripts | 2 | `scripts/*.ts` |
 | URLs firmadas de R2 | 1 h (3600 s) | `keystone.ts` (`s3Common.signed.expiry`) y `getSignedStorageUrl` |
 | Sesión | 30 días; "entrar como" 1 h | `auth/auth.ts`, `auth/impersonation.ts` |
+| Contraseñas (enlace y cambio desde el perfil) | enlace: vence en 1 h, un solo uso; 3 correos por cuenta por hora, 10 pedidos y 20 cambios por IP por hora. Perfil: 10 cambios por persona por hora y 5 contraseñas actuales equivocadas cada 15 min | `utils/auth/passwordReset.ts`, `graphql/customs/mutations/auth/passwordReset.ts`, `utils/security/constants.ts` |
 | Caché de `landingStats` | 6 h | `graphql/customs/queries/landingStats.ts` |
 | Caché de `petLandingStats` | 1 h | `graphql/customs/queries/petLandingStats.ts` |
 | Lista de IPs bloqueadas | se relee cada 60 s | `utils/security/blockedIps.ts` |

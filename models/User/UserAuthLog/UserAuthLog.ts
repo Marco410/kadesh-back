@@ -41,6 +41,7 @@ export default list({
           label: "authenticateUserWithGoogle",
           value: USER_AUTH_LOG_SOURCE.GOOGLE_AUTH,
         },
+        { label: "passwordReset", value: USER_AUTH_LOG_SOURCE.PASSWORD_RESET },
       ],
       ui: { description: "Mutación / flujo" },
     }),

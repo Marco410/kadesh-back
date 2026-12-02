@@ -974,7 +974,7 @@ export async function sendPetFamilyAccountEmail({
       )}
       ${emailCallout(
         "pet",
-        `Para entrar usa este correo (<strong>${escapeHtml(trimmedTo)}</strong>). Tu contraseña la eligió ${escapeHtml(inviterName)}: pídesela.`,
+        `Para entrar usa este correo (<strong>${escapeHtml(trimmedTo)}</strong>). Tu contraseña la eligió ${escapeHtml(inviterName)}: pídesela, o crea la tuya con «¿Olvidaste tu contraseña?» al iniciar sesión.`,
       )}
       ${emailButton("pet", "Ver cartilla", url)}`,
     footerNote: `Recibiste este correo porque ${inviterName} te registró en Kadesh Pet.`,
@@ -1257,5 +1257,86 @@ export async function sendAdminSecurityAlertEmail({
       footerNote: "Mensaje automático. No respondas a este correo.",
     }),
     fromName: EMAIL_BRANDS[brand].name,
+  });
+}
+
+/**
+ * «¿Olvidaste tu contraseña?»: the link to set a new one, branded as the site where it was asked.
+ * It lasts `minutes` and works once. Never says whether the account has a password (accounts made
+ * by a vet or with Google have none).
+ */
+export async function sendPasswordResetEmail({
+  to,
+  displayName,
+  url,
+  minutes,
+  brand,
+}: {
+  to: string;
+  displayName: string;
+  url: string;
+  minutes: number;
+  brand: EmailBrand;
+}): Promise<void> {
+  const appName = EMAIL_BRANDS[brand].name;
+  await sendEmail({
+    to,
+    subject: `Crea una contraseña nueva para ${appName}`,
+    html: renderEmailLayout({
+      brand,
+      preheader: `El enlace vale ${minutes} minutos y se usa una sola vez.`,
+      eyebrow: "Tu cuenta",
+      title: "Crea una contraseña nueva",
+      bodyHtml: `
+        ${emailGreeting(displayName)}
+        ${emailParagraph(
+          `Pediste cambiar la contraseña de tu cuenta (<strong>${escapeHtml(to)}</strong>). Toca el botón y escribe la nueva.`,
+        )}
+        ${emailButton(brand, "Crear contraseña nueva", url)}
+        ${emailCallout(
+          brand,
+          `El enlace vale <strong>${minutes} minutos</strong> y se usa una sola vez. Si no lo pediste tú, ignora este correo: tu contraseña no cambia.`,
+        )}`,
+      footerNote: `Recibiste este correo porque alguien pidió cambiar la contraseña de esta cuenta en ${appName}.`,
+    }),
+    fromName: appName,
+  });
+}
+
+/** After a reset or a change from the profile: tells the owner, in case it was not them. */
+export async function sendPasswordChangedEmail({
+  to,
+  displayName,
+  helpUrl,
+  brand,
+}: {
+  to: string;
+  displayName: string;
+  /** Where to ask for a link if it was not them («¿Olvidaste tu contraseña?» of that site). */
+  helpUrl: string;
+  brand: EmailBrand;
+}): Promise<void> {
+  const appName = EMAIL_BRANDS[brand].name;
+  await sendEmail({
+    to,
+    subject: `Tu contraseña de ${appName} cambió`,
+    html: renderEmailLayout({
+      brand,
+      preheader: "Si no fuiste tú, cámbiala de nuevo.",
+      eyebrow: "Tu cuenta",
+      title: "Tu contraseña cambió",
+      bodyHtml: `
+        ${emailGreeting(displayName)}
+        ${emailParagraph(
+          "Acabas de poner una contraseña nueva en tu cuenta. Por seguridad, cerramos tus sesiones en otros dispositivos.",
+        )}
+        ${emailCallout(
+          brand,
+          "¿No fuiste tú? Pide un enlace con «¿Olvidaste tu contraseña?», pon una contraseña nueva y cambia también la de tu correo.",
+        )}
+        ${emailButton(brand, "Pedir un enlace", helpUrl)}`,
+      footerNote: "Mensaje automático. No respondas a este correo.",
+    }),
+    fromName: appName,
   });
 }

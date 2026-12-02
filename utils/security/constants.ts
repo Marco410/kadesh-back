@@ -56,6 +56,32 @@ export const RATE_LIMIT_RULES: readonly RateLimitRule[] = [
     anonymousOnly: true,
   },
   {
+    // Cada intento manda un correo. Por correo hay otro tope (3 por hora) en passwordReset.ts.
+    key: "password_reset_request_ip",
+    label: "Enlaces para cambiar contraseña por IP",
+    fields: ["requestPasswordReset"],
+    scope: "ip",
+    limit: 10,
+    windowMs: HOUR,
+  },
+  {
+    key: "password_reset_ip",
+    label: "Cambios de contraseña con enlace por IP",
+    fields: ["resetPassword"],
+    scope: "ip",
+    limit: 20,
+    windowMs: HOUR,
+  },
+  {
+    // Las contraseñas actuales equivocadas además se topan en 5 cada 15 min (passwordReset.ts).
+    key: "password_change_user",
+    label: "Cambios de contraseña desde el perfil por persona",
+    fields: ["changeMyPassword"],
+    scope: "user",
+    limit: 10,
+    windowMs: HOUR,
+  },
+  {
     key: "animal_report_user",
     label: "Reportes de animales por persona",
     fields: ["createAnimal", "createAnimalReport"],

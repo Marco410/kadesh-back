@@ -38,6 +38,8 @@ import adminNotifications from "./admin/adminNotifications";
 import companyAnalytics from "./analytics/companyAnalytics";
 import landingStats from "./landingStats";
 import petLandingStats from "./petLandingStats";
+import passwordResetTokenStatus from "./auth/passwordResetTokenStatus";
+import myAccountHasPassword from "./auth/myAccountHasPassword";
 import petReunionStories from "./petReunionStories";
 import petEvents from "./petEvents";
 import rescueAllies from "./rescueAllies";
@@ -92,6 +94,8 @@ const customQuery = {
     ${companyAnalytics.typeDefs}
     ${landingStats.typeDefs}
     ${petLandingStats.typeDefs}
+    ${passwordResetTokenStatus.typeDefs}
+    ${myAccountHasPassword.typeDefs}
     ${petReunionStories.typeDefs}
     ${rescueAllies.typeDefs}
     ${mostViewedPosts.typeDefs}
@@ -148,6 +152,8 @@ const customQuery = {
     ${companyAnalytics.definition}
     ${landingStats.definition}
     ${petLandingStats.definition}
+    ${passwordResetTokenStatus.definition}
+    ${myAccountHasPassword.definition}
     ${petReunionStories.definition}
     ${petEvents.definition}
     ${rescueAllies.definition}
@@ -204,6 +210,8 @@ const customQuery = {
     ...companyAnalytics.resolver,
     ...landingStats.resolver,
     ...petLandingStats.resolver,
+    ...passwordResetTokenStatus.resolver,
+    ...myAccountHasPassword.resolver,
     ...petReunionStories.resolver,
     ...petEvents.resolver,
     ...rescueAllies.resolver,
