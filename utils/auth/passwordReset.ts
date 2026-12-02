@@ -9,6 +9,7 @@ import { PRODUCT, type SingleProduct } from "../constants/product";
  * link sent before) stops working: one use, without storing anything. See `models/User/README.md`.
  */
 
+/** The link lasts 1 hour; the password lengths are the same as the sign-up form. */
 export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 export const PASSWORD_MIN_LENGTH = 8;
 export const PASSWORD_MAX_LENGTH = 128;
