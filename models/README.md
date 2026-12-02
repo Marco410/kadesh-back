@@ -206,3 +206,9 @@ El orden en `startWhatsAppConversation` es: primero se mueve el pipeline y luego
 Así no se deshace lo que alguien movió a mano. Escribe por la API de la list, para que el historial de etapas muestre el paso atrás, y luego limpia los campos del mensaje: un webhook repetido ya no hace nada. Los campos nuevos no llevan migración en el repo: `pnpm dev` sincroniza la base de desarrollo y el humano corre `pnpm migrate` antes del PR a prod.
 
 Caso que queda: si se mandan dos mensajes de inicio y el primero (el que movió la etapa) falla mientras el segundo sí llega, el lead regresa a la etapa anterior aunque el segundo se haya entregado.
+
+### 2026-12-02 — Plantilla `invitacion_prueba_kadesh` (invitar a probar Kadesh)
+
+Qué: segunda plantilla con encabezado de imagen en `TEMPLATE_CONFIGS`. Invita a un prospecto a la prueba de 7 días (70 créditos, sin tarjeta). La imagen sale de `WHATSAPP_TEMPLATE_TRIAL_IMAGE_URL`; sin la variable usa `https://cdn.kadesh.com.mx/estaticas/kadesh_business_presentation.png`.
+
+Variables, en orden de lectura (Meta exige numerarlas así): {{1}} contacto o saludo («buen día» si va vacío), {{2}} quien envía («un asesor»), {{3}} nombre del negocio («su negocio»). Quien envía es variable para que cualquier vendedor la mande con su nombre; en el selector del front se llena con «Mi nombre». Mientras Meta no la apruebe, `companyWhatsappTemplates` no la lista y no se puede elegir.

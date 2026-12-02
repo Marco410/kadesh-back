@@ -42,6 +42,22 @@ export const TEMPLATE_CONFIGS: Record<string, TemplateConfig> = {
       { label: "nombre del negocio", fallback: "su negocio" },
     ],
   },
+  // Invitation to try Kadesh (7-day free trial): "Hola {{1}}, soy {{2}}, de Kadesh. Podemos
+  // ayudar a {{3}}…". The sender is a variable so any salesperson can send it (the picker's
+  // «Mi nombre»). Meta wants placeholders numbered in reading order, hence sender before business.
+  invitacion_prueba_kadesh: {
+    language: "es_MX",
+    header: {
+      type: "image",
+      linkEnv: "WHATSAPP_TEMPLATE_TRIAL_IMAGE_URL",
+      defaultLink: "https://cdn.kadesh.com.mx/estaticas/kadesh_business_presentation.png",
+    },
+    bodyParams: [
+      { label: "nombre del contacto", fallback: "buen día" },
+      { label: "nombre de quien envía", fallback: "un asesor" },
+      { label: "nombre del negocio", fallback: "su negocio" },
+    ],
+  },
 };
 
 export function getTemplateConfig(templateName: string): TemplateConfig | null {
