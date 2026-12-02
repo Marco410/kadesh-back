@@ -38,6 +38,42 @@ test("servicios_software_presentacion: exact payload with image header and 2 bod
   });
 });
 
+test("invitacion_prueba_kadesh: exact payload with its own image and 3 body params", () => {
+  const trialImage = "https://cdn.kadesh.com.mx/estaticas/kadesh_business_presentation.png";
+  const result = buildTemplatePayload({
+    templateName: "invitacion_prueba_kadesh",
+    language: "es",
+    params: ["buenas tardes", "Marco", "Ferretería El Clavo"],
+    env: {},
+  });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.ok && result.template, {
+    name: "invitacion_prueba_kadesh",
+    language: { code: "es_MX" },
+    components: [
+      { type: "header", parameters: [{ type: "image", image: { link: trialImage } }] },
+      {
+        type: "body",
+        parameters: [
+          { type: "text", text: "buenas tardes" },
+          { type: "text", text: "Marco" },
+          { type: "text", text: "Ferretería El Clavo" },
+        ],
+      },
+    ],
+  });
+  assert.equal(unsupportedHeaderReason("invitacion_prueba_kadesh", "IMAGE"), null);
+
+  const empty = buildTemplatePayload({
+    templateName: "invitacion_prueba_kadesh",
+    language: "es_MX",
+    params: ["", " ", null],
+    env: {},
+  });
+  assert.deepEqual(empty.ok && empty.params, ["buen día", "un asesor", "su negocio"]);
+});
+
 test("servicios_software_presentacion: empty values take their fallbacks", () => {
   const result = buildTemplatePayload({
     templateName: "servicios_software_presentacion",
