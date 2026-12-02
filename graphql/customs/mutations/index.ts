@@ -1,5 +1,6 @@
 import authenticateUserWithGoogle from "./auth/authenticateUserWithGoogle";
 import registerUser from "./auth/registerUser";
+import passwordReset from "./auth/passwordReset";
 import importBusinessLeadFromGoogle from "./importBusinessLeadFromGoogle";
 import importPetPlace from "./importPetPlace";
 import syncLeadsFront from "./syncLeadsFront";
@@ -73,6 +74,7 @@ const customMutation = {
   typeDefs: `
     ${authenticateUserWithGoogle.typeDefs}
     ${registerUser.typeDefs}
+    ${passwordReset.typeDefs}
     ${importPetPlace.typeDefs}
     ${importBusinessLeadFromGoogle.typeDefs}
     ${syncBusinessLeadsFromGoogle.typeDefs}
@@ -145,6 +147,7 @@ const customMutation = {
   definitions: `
     ${authenticateUserWithGoogle.definition}
     ${registerUser.definition}
+    ${passwordReset.definition}
     ${importPetPlace.definition}
     ${importBusinessLeadFromGoogle.definition}
     ${syncBusinessLeadsFromGoogle.definition}
@@ -217,6 +220,7 @@ const customMutation = {
   resolvers: {
     ...authenticateUserWithGoogle.resolver,
     ...registerUser.resolver,
+    ...passwordReset.resolver,
     ...importPetPlace.resolver,
     ...importBusinessLeadFromGoogle.resolver,
     ...syncBusinessLeadsFromGoogle.resolver,

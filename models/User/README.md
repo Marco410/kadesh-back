@@ -100,3 +100,34 @@ Por qué: quien ayuda quiere que se vea, y quien encuentra a un animal quiere sa
 Qué no hacer: no exponer `username`, apellido completo, teléfono o correo por otra vía; para listas, `getPublicUserCards`.
 
 Requiere `yarn migrate` (cuatro columnas nuevas en `User`). No lo corre el agente.
+
+### 2026-12-02 — Contraseñas: «¿Olvidaste tu contraseña?» y «Cambiar contraseña»
+
+Qué:
+- `requestPasswordReset(email, product)` manda por correo un enlace a `<sitio>/auth/restablecer?token=…`.
+- `passwordResetTokenStatus(token)` dice si el enlace sirve (`valid`, `expired`, `invalid`).
+- `resetPassword(token, password, product)` pone la contraseña nueva y responde el correo de la cuenta para que el front inicie sesión.
+- `changeMyPassword(currentPassword, newPassword, product)` (con sesión) pide la actual y responde un `sessionToken` nuevo.
+- `myAccountHasPassword` dice si la cuenta tiene contraseña (si no, el perfil ofrece el enlace en vez del formulario).
+- Código en `utils/auth/passwordReset.ts`, `graphql/customs/mutations/auth/passwordReset.ts` y `graphql/customs/queries/auth/`. Todo queda en `UserAuthLog` con `source: PASSWORD_RESET`.
+
+`product` es el sitio que pide (`pet` o `saas`; sin valor, `pet`): el enlace lleva a ese dominio (`PET_FRONTEND_URL` o `SAAS_FRONTEND_URL`) y los correos llevan su marca. Kadesh Negocios nunca manda a Kadesh Pet ni al revés. Los dos fronts sirven las mismas rutas, `/auth/recuperar` y `/auth/restablecer`.
+
+Por qué sin tabla: el token es `<userId>.<vence>.<firma>`, y la firma (HMAC con `SESSION_SECRET`) cubre el hash actual de la contraseña y `sessionVersion`. Al cambiar la contraseña la firma ya no coincide, así que el enlace es de un solo uso y anula cualquier otro enviado antes, sin guardar nada ni migración. Vence en 1 hora. Si cambia `SESSION_SECRET`, los enlaces pendientes dejan de valer (como las sesiones).
+
+Al guardar una contraseña (con enlace o desde el perfil) se sube `sessionVersion`, que cierra **todas** las sesiones, también la del dispositivo que la cambió. Por eso `changeMyPassword` firma un token nuevo con `context.sessionStrategy.start` (ya con la versión nueva) y el front lo guarda. Después sale el correo «Tu contraseña cambió» con un enlace a «¿Olvidaste tu contraseña?» del mismo sitio.
+
+Reglas:
+- `requestPasswordReset` responde `true` siempre, exista o no la cuenta, y manda el correo en segundo plano: no sirve para saber si un correo tiene cuenta.
+- Cuentas suspendidas o anonimizadas no reciben enlace ni pueden usarlo.
+- La contraseña actual se compara con `bcryptjs`, la misma librería con la que Keystone la guarda (dependencia declarada en `package.json` en la misma versión que usa Keystone).
+- Topes:
+  - 3 correos por cuenta por hora (en memoria, sin avisar).
+  - 10 pedidos de enlace y 20 cambios con enlace por IP por hora.
+  - 10 cambios desde el perfil por persona por hora.
+  - 5 contraseñas actuales equivocadas cada 15 min; luego espera, como el login.
+  - Los de IP y persona están en `utils/security/constants.ts` (`password_*`).
+- La contraseña: de 8 a 128 caracteres, como el registro. La nueva debe ser distinta de la actual.
+- Sirve también a quien no tiene contraseña (pacientes que dio de alta una veterinaria, cuentas de Google): con el enlace se crea una. `changeMyPassword` la rechaza para esas cuentas.
+
+Qué no hacer: no meter el token en logs ni en `UserAuthLog`; no responder distinto cuando el correo no existe; no armar los enlaces con `petSiteUrl` (manda todo a Kadesh Pet).

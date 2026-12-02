@@ -13875,6 +13875,9 @@ type Mutation {
   unblockUser(userId: ID!): Boolean!
   authenticateUserWithGoogle(idToken: String!, referrerCode: String, product: String, attribution: JSON): AuthenticateUserWithGoogleResult!
   registerUser(data: UserCreateInput!, referrerCode: String, companyName: String, attribution: JSON): User
+  requestPasswordReset(email: String!, product: String): Boolean!
+  resetPassword(token: String!, password: String!, product: String): PasswordResetResult!
+  changeMyPassword(currentPassword: String!, newPassword: String!, product: String): ChangeMyPasswordResult!
   generateDailyDigest(companyId: ID!, force: Boolean): DailyDigestResult!
   generateAiPlaybook(companyId: ID!, force: Boolean): DailyDigestResult!
   generateCompanyAiBrief(companyId: ID!, force: Boolean): CompanyAiBriefResult!
@@ -14415,6 +14418,8 @@ type Query {
   adminZoneAlertPreview(lat: Float!, lng: Float!): AdminZonePreview!
   landingStats: LandingStats!
   petLandingStats: PetLandingStats!
+  passwordResetTokenStatus(token: String!): String!
+  myAccountHasPassword: Boolean!
   petReunionStories(take: Int): [PetReunionStory!]!
   petEventsFeed(input: PetEventsFeedInput!): PetEventsFeedResult!
   petEventFacets: [PetEventStateFacet!]!
@@ -14625,6 +14630,14 @@ type UserAuthenticationWithGoogleFailure {
 }
 
 union AuthenticateUserWithGoogleResult = UserAuthenticationWithGoogleSuccess | UserAuthenticationWithGoogleFailure
+
+type PasswordResetResult {
+  email: String!
+}
+
+type ChangeMyPasswordResult {
+  sessionToken: String!
+}
 
 input ImportPetPlaceInput {
   inputValue: String!
