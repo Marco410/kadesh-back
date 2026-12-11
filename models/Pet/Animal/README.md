@@ -222,6 +222,12 @@ Por qué: pedir 10 costaba lo mismo que pedir 500, y lo llamaban `/animales`, la
 Qué no hacer: no volver a cargar todos los animales para filtrar en Node. No pedir fotos, autores ni avistamientos antes de paginar. No subir `MAX_PINS`: si una zona se acerca a 1000, hay que agrupar en el servidor.
 
 
+### 2026-12-11 — Todos los casos con hogar (`petHomeCases`)
+
+Qué: consulta pública `petHomeCases(take, skip, storiesFirst)` → `{ total, cases }` (`graphql/customs/queries/petHomeCases.ts`). Trae **todos** los casos cerrados con hogar (`HOME_OUTCOMES`, sin repetidos unidos a otro), haya historia o no: `story` sale solo con `storyConsent` (misma limpieza de `publicStoryText`) y si no, en null. `take` por defecto 12, tope 24; `skip` hasta 10 000. `storiesFirst: true` pone primero los que traen historia (la portada); sin él, del cierre más reciente al más viejo (`/reencuentros`). El total viaja en la misma consulta (`COUNT(*) OVER ()`) y las portadas en lote (`getAnimalCoverUrls`): dos consultas por página. Caché en memoria de 10 min por combinación de argumentos, con tope de 30 entradas.
+
+Por qué: la portada solo tenía 3 historias con permiso de publicar, aunque había 11 casos con hogar, y no había dónde verlos todos. `petReunionStories` se queda igual para no romper a quien ya la llame.
+
 ### 2026-11-17 — Reencuentros en la portada (`petReunionStories`)
 
 Qué: consulta pública `petReunionStories(take)`, con tope de 12 y caché de 10 min en memoria. Devuelve casos cerrados con hogar (`HOME_OUTCOMES`) con `storyConsent` y `outcomeStory` no vacío, del cierre más reciente al más viejo. Cada uno trae nombre o descripción, desenlace, fecha de cierre, ciudad, foto de portada y la historia. La historia sale recortada a 280 caracteres y sin teléfonos, correos ni enlaces (`publicStoryText`). `getAnimalCoverUrls` pasó a `utils/pet/animalCovers.ts` (la usan los pines del mapa y esta consulta).
