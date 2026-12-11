@@ -41,6 +41,7 @@ import petLandingStats from "./petLandingStats";
 import passwordResetTokenStatus from "./auth/passwordResetTokenStatus";
 import myAccountHasPassword from "./auth/myAccountHasPassword";
 import petReunionStories from "./petReunionStories";
+import petHomeCases from "./petHomeCases";
 import petEvents from "./petEvents";
 import rescueAllies from "./rescueAllies";
 import mostViewedPosts from "./blog/mostViewedPosts";
@@ -97,6 +98,7 @@ const customQuery = {
     ${passwordResetTokenStatus.typeDefs}
     ${myAccountHasPassword.typeDefs}
     ${petReunionStories.typeDefs}
+    ${petHomeCases.typeDefs}
     ${rescueAllies.typeDefs}
     ${mostViewedPosts.typeDefs}
     ${myActiveReportsCount.typeDefs}
@@ -155,6 +157,7 @@ const customQuery = {
     ${passwordResetTokenStatus.definition}
     ${myAccountHasPassword.definition}
     ${petReunionStories.definition}
+    ${petHomeCases.definition}
     ${petEvents.definition}
     ${rescueAllies.definition}
     ${mostViewedPosts.definition}
@@ -213,6 +216,7 @@ const customQuery = {
     ...passwordResetTokenStatus.resolver,
     ...myAccountHasPassword.resolver,
     ...petReunionStories.resolver,
+    ...petHomeCases.resolver,
     ...petEvents.resolver,
     ...rescueAllies.resolver,
     ...mostViewedPosts.resolver,
