@@ -201,6 +201,14 @@ export const ACTIVITY_EVENT = {
   ADMIN_STORE_SHIPMENT_UPDATED: "admin.store_shipment_updated",
   ADMIN_STORE_ORDER_CANCELLED: "admin.store_order_cancelled",
   ADMIN_STORE_ORDER_REFUNDED: "admin.store_order_refunded",
+  // Kadesh POS: only sensitive actions (a sale is already its own record in PosSale).
+  POS_ACTIVATED: "pos.activated",
+  POS_DISCOUNT_AUTHORIZED: "pos.discount_authorized",
+  POS_SALE_CANCELLED: "pos.sale_cancelled",
+  POS_CASH_MOVED: "pos.cash_moved",
+  POS_SHIFT_CLOSED: "pos.shift_closed",
+  POS_STOCK_ADJUSTED: "pos.stock_adjusted",
+  POS_PIN_SET: "pos.pin_set",
   // Eventos (campañas, jornadas): publicar, editar, revisar (admin) y cancelar.
   PET_EVENT_SUBMITTED: "pet.event_submitted",
   PET_EVENT_UPDATED: "pet.event_updated",
@@ -289,6 +297,7 @@ export const ACTIVITY_APP = {
   PET_WEB: "pet-web",
   BUSINESS_WEB: "business-web",
   PET_MOBILE: "pet-mobile",
+  POS_WEB: "pos-web",
 } as const;
 
 export type ActivityApp = (typeof ACTIVITY_APP)[keyof typeof ACTIVITY_APP];

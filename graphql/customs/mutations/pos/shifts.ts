@@ -1,0 +1,222 @@
+import type { KeystoneContext } from "@keystone-6/core/types";
+import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
+import { POS_CASH_MOVEMENT_TYPE, POS_SHIFT_STATUS } from "../../../../models/Pos/constants";
+import { POS_PERMISSION } from "../../../../models/Pos/permissions";
+import { logActivity } from "../../../../utils/activity/logActivity";
+import { isUniqueViolation } from "../../../../utils/store/orders";
+import {
+  authorizeAction,
+  requireBranch,
+  requirePosActor,
+  requirePosPermission,
+  type PosActor,
+} from "../../../../utils/pos/actor";
+import { assertPosWritable } from "../../../../utils/pos/app";
+import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
+import { buildShiftSummary, computeShiftNumbers, loadShift } from "../../../../utils/pos/shifts";
+
+/**
+ * Shifts and cash.
+ *
+ * - posOpenShift: opens a shift on a register with the opening cash. One open shift per register
+ *   (`PosShift.openKey` is unique).
+ * - posCashMovement: cash in or out of the drawer. Without `cash.move`, a supervisor PIN.
+ * - posCloseShift (Z cut): the cashier types what they counted; the server works out the
+ *   expected cash and the difference. With a blind cut the answer does not show them.
+ *
+ * Queries: open 2; cash movement 2; close 1 + 3 grouped + 1 update.
+ */
+
+const typeDefs = `
+  type PosOpenShiftResult {
+    shiftId: ID!
+    openedAt: String!
+    alreadyOpen: Boolean!
+  }
+
+  type PosCashMovementResult {
+    id: ID!
+    type: String!
+    amountCents: Int!
+  }
+`;
+
+const definition = `
+  posOpenShift(registerId: ID!, openingCashCents: Int!): PosOpenShiftResult!
+  posCashMovement(shiftId: ID!, type: String!, amountCents: Int!, reason: String!, supervisorPin: String): PosCashMovementResult!
+  posCloseShift(shiftId: ID!, countedCashCents: Int!, note: String): PosShiftSummary!
+`;
+
+const MAX_CASH_CENTS = 100_000_000; // $1,000,000
+
+function requireStaff(actor: PosActor): string {
+  if (!actor.staffId) throw posRuleError("Da de alta tu usuario en Personal para abrir caja.", "no_staff");
+  return actor.staffId;
+}
+
+const resolver = {
+  posOpenShift: async (
+    _root: unknown,
+    { registerId, openingCashCents }: { registerId: string; openingCashCents: number },
+    context: KeystoneContext,
+  ) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SHIFT_MANAGE, "Tu rol no puede abrir caja.");
+    const staffId = requireStaff(actor);
+    await assertPosWritable(context, actor.companyId);
+    if (!Number.isInteger(openingCashCents) || openingCashCents < 0 || openingCashCents > MAX_CASH_CENTS) {
+      throw posRuleError("Fondo inicial no válido.", "bad_amount");
+    }
+    const prisma = posPrisma(context);
+    const register = unwrap(
+      await prisma.posRegister.findFirst({
+        where: { id: registerId, companyId: actor.companyId, isActive: true },
+        select: { id: true, branchId: true },
+      }),
+    ) as { id: string; branchId: string | null } | null;
+    if (!register?.branchId) throw posRuleError("Esta caja no existe o está desactivada.", "no_register");
+    requireBranch(actor, register.branchId);
+
+    const created = await prisma.posShift.create({
+      data: {
+        company: { connect: { id: actor.companyId } },
+        branch: { connect: { id: register.branchId } },
+        register: { connect: { id: register.id } },
+        staff: { connect: { id: staffId } },
+        status: POS_SHIFT_STATUS.OPEN,
+        openKey: register.id,
+        openingCashCents,
+      },
+      select: { id: true, openedAt: true },
+    });
+    if (created instanceof Error) {
+      if (!isUniqueViolation(created)) throw created;
+      const open = unwrap(
+        await prisma.posShift.findFirst({
+          where: { openKey: register.id },
+          select: { id: true, openedAt: true, staffId: true },
+        }),
+      ) as { id: string; openedAt: Date; staffId: string | null } | null;
+      if (!open) throw posRuleError("No pudimos abrir el turno. Intenta de nuevo.", "race");
+      if (open.staffId !== staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
+        throw posRuleError("Esta caja ya tiene un turno abierto de otra persona. Pide que lo cierre.", "open_by_other");
+      }
+      return { shiftId: open.id, openedAt: open.openedAt.toISOString(), alreadyOpen: true };
+    }
+    return { shiftId: created.id, openedAt: created.openedAt.toISOString(), alreadyOpen: false };
+  },
+
+  posCashMovement: async (
+    _root: unknown,
+    args: { shiftId: string; type: string; amountCents: number; reason: string; supervisorPin?: string | null },
+    context: KeystoneContext,
+  ) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SHIFT_MANAGE, "Tu rol no maneja efectivo.");
+    const staffId = requireStaff(actor);
+    await assertPosWritable(context, actor.companyId);
+    if (args.type !== POS_CASH_MOVEMENT_TYPE.IN && args.type !== POS_CASH_MOVEMENT_TYPE.OUT) {
+      throw posRuleError("Tipo de movimiento no válido.", "bad_type");
+    }
+    if (!Number.isInteger(args.amountCents) || args.amountCents <= 0 || args.amountCents > MAX_CASH_CENTS) {
+      throw posRuleError("Monto no válido.", "bad_amount");
+    }
+    const reason = (args.reason ?? "").trim().slice(0, 200);
+    if (!reason) throw posRuleError("Escribe el motivo del movimiento.", "no_reason");
+
+    const prisma = posPrisma(context);
+    const shift = await loadShift(prisma, actor.companyId, args.shiftId);
+    if (shift.status !== POS_SHIFT_STATUS.OPEN) throw posRuleError("El turno ya está cerrado.", "shift_closed");
+    if (shift.staffId !== staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
+      throw posRuleError("Este turno es de otra persona.", "not_your_shift");
+    }
+    const authorizedById = await authorizeAction(
+      context,
+      actor,
+      POS_PERMISSION.CASH_MOVE,
+      args.supervisorPin,
+      "Las entradas y salidas de efectivo necesitan el PIN de un gerente.",
+    );
+
+    const row = unwrap(
+      await prisma.posCashMovement.create({
+        data: {
+          company: { connect: { id: actor.companyId } },
+          shift: { connect: { id: shift.id } },
+          type: args.type,
+          amountCents: args.amountCents,
+          reason,
+          staff: { connect: { id: staffId } },
+          ...(authorizedById ? { authorizedBy: { connect: { id: authorizedById } } } : {}),
+        },
+        select: { id: true, type: true, amountCents: true },
+      }),
+    ) as { id: string; type: string; amountCents: number };
+
+    void logActivity(context, {
+      type: ACTIVITY_EVENT.POS_CASH_MOVED,
+      summary: `${args.type === POS_CASH_MOVEMENT_TYPE.IN ? "Entrada" : "Salida"} de efectivo de ${args.amountCents / 100} MXN`,
+      entityType: "PosCashMovement",
+      entityId: row.id,
+      metadata: { shiftId: shift.id, staffId, authorizedById },
+    });
+    return row;
+  },
+
+  posCloseShift: async (
+    _root: unknown,
+    { shiftId, countedCashCents, note }: { shiftId: string; countedCashCents: number; note?: string | null },
+    context: KeystoneContext,
+  ) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SHIFT_MANAGE, "Tu rol no puede cerrar caja.");
+    const staffId = requireStaff(actor);
+    await assertPosWritable(context, actor.companyId);
+    if (!Number.isInteger(countedCashCents) || countedCashCents < 0 || countedCashCents > MAX_CASH_CENTS) {
+      throw posRuleError("Efectivo contado no válido.", "bad_amount");
+    }
+    const prisma = posPrisma(context);
+    const shift = await loadShift(prisma, actor.companyId, shiftId);
+    if (shift.status !== POS_SHIFT_STATUS.OPEN) throw posRuleError("Este turno ya se cerró.", "shift_closed");
+    if (shift.staffId !== staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
+      throw posRuleError("Solo quien abrió el turno o un gerente puede cerrarlo.", "not_your_shift");
+    }
+
+    const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
+    const differenceCents = countedCashCents - numbers.expectedCashCents;
+    const closedAt = new Date();
+    // `status: open` in the where: if two people close at once, only one wins.
+    const updated = unwrap(
+      await prisma.posShift.updateMany({
+        where: { id: shift.id, status: POS_SHIFT_STATUS.OPEN },
+        data: {
+          status: POS_SHIFT_STATUS.CLOSED,
+          openKey: null,
+          closedAt,
+          closedById: staffId,
+          expectedCashCents: numbers.expectedCashCents,
+          countedCashCents,
+          differenceCents,
+          closingNote: (note ?? "").trim().slice(0, 500),
+        },
+      }),
+    ) as { count: number };
+    if (!updated.count) throw posRuleError("Este turno ya se cerró.", "shift_closed");
+
+    void logActivity(context, {
+      type: ACTIVITY_EVENT.POS_SHIFT_CLOSED,
+      summary: `Corte Z: diferencia de ${differenceCents / 100} MXN`,
+      entityType: "PosShift",
+      entityId: shift.id,
+      metadata: { staffId, salesCount: numbers.salesCount, differenceCents },
+    });
+
+    return buildShiftSummary(
+      actor,
+      { ...shift, status: POS_SHIFT_STATUS.CLOSED, closedAt, countedCashCents, differenceCents, expectedCashCents: numbers.expectedCashCents },
+      numbers,
+    );
+  },
+};
+
+export default { typeDefs, definition, resolver };

@@ -49,6 +49,7 @@ import pawLeaderboard from "./pawLeaderboard";
 import myPaws from "./myPaws";
 import publicProfile from "./publicProfile";
 import storeQueries from "./store";
+import posQueries from "./pos";
 import donationQueries from "./donations";
 import adminStore from "./admin/adminStore";
 import adminStoreOrders from "./admin/adminStoreOrders";
@@ -105,6 +106,7 @@ const customQuery = {
     ${myPaws.typeDefs}
     ${publicProfile.typeDefs}
     ${storeQueries.typeDefs}
+    ${posQueries.typeDefs}
     ${donationQueries.typeDefs}
     ${adminStore.typeDefs}
     ${adminStoreOrders.typeDefs}
@@ -163,6 +165,7 @@ const customQuery = {
     ${myPaws.definition}
     ${publicProfile.definition}
     ${storeQueries.definition}
+    ${posQueries.definition}
     ${donationQueries.definition}
     ${adminStore.definition}
     ${adminStoreOrders.definition}
@@ -221,6 +224,7 @@ const customQuery = {
     ...myPaws.resolver,
     ...publicProfile.resolver,
     ...storeQueries.resolver,
+    ...posQueries.resolver,
     ...donationQueries.resolver,
     ...adminStore.resolver,
     ...adminStoreOrders.resolver,

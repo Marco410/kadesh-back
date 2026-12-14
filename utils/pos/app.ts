@@ -1,0 +1,84 @@
+import type { KeystoneContext } from "@keystone-6/core/types";
+import { POS_APP_STATE_CACHE_MS } from "../../models/Pos/constants";
+import {
+  COMPANY_APP,
+  effectiveCompanyAppStatus,
+  isCompanyAppReadable,
+  isCompanyAppWritable,
+  type CompanyAppStatus,
+} from "../../models/Saas/SaasCompanyApp/constants";
+import { posPrisma, posRuleError, unwrap } from "./errors";
+
+/**
+ * Is the POS on for a company? Every POS mutation asks, so the row is kept in memory for
+ * `POS_APP_STATE_CACHE_MS` per company (one value per company, swept on read). A change to
+ * `SaasCompanyApp` clears the entry (hook in the list).
+ */
+
+export type PosAppState = {
+  status: CompanyAppStatus | null;
+  trialEndsAt: Date | null;
+  graceEndsAt: Date | null;
+};
+
+type Row = { status: string | null; trialEndsAt: Date | null; graceEndsAt: Date | null };
+
+const cache = new Map<string, { at: number; row: Row | null }>();
+const MAX_ENTRIES = 5_000;
+
+export function clearPosAppStateCache(companyId?: string | null): void {
+  if (companyId) cache.delete(companyId);
+  else cache.clear();
+}
+
+function sweep(now: number) {
+  if (cache.size < MAX_ENTRIES) return;
+  for (const [key, entry] of cache) {
+    if (now - entry.at >= POS_APP_STATE_CACHE_MS) cache.delete(key);
+  }
+  if (cache.size >= MAX_ENTRIES) cache.clear();
+}
+
+async function loadRow(context: KeystoneContext, companyId: string): Promise<Row | null> {
+  const now = Date.now();
+  const hit = cache.get(companyId);
+  if (hit && now - hit.at < POS_APP_STATE_CACHE_MS) return hit.row;
+  const row = unwrap(
+    await posPrisma(context).saasCompanyApp.findFirst({
+      where: { companyId, app: COMPANY_APP.POS },
+      select: { status: true, trialEndsAt: true, graceEndsAt: true },
+    }),
+  ) as Row | null;
+  sweep(now);
+  cache.set(companyId, { at: now, row });
+  return row;
+}
+
+export async function getPosAppState(context: KeystoneContext, companyId: string): Promise<PosAppState> {
+  const row = await loadRow(context, companyId);
+  return {
+    status: effectiveCompanyAppStatus(row),
+    trialEndsAt: row?.trialEndsAt ?? null,
+    graceEndsAt: row?.graceEndsAt ?? null,
+  };
+}
+
+/** Throws unless the POS can sell (trial, active or grace). */
+export async function assertPosWritable(context: KeystoneContext, companyId: string): Promise<void> {
+  const { status } = await getPosAppState(context, companyId);
+  if (!status) throw posRuleError("Este negocio aún no activa Kadesh POS.", "not_activated");
+  if (!isCompanyAppWritable(status)) {
+    throw posRuleError("La caja está pausada. Avisa al dueño del negocio.", "paused");
+  }
+}
+
+/** Throws unless the POS data can be read (writable or read-only). */
+export async function assertPosReadable(context: KeystoneContext, companyId: string): Promise<void> {
+  const { status } = await getPosAppState(context, companyId);
+  if (!isCompanyAppReadable(status)) throw posRuleError("Este negocio no tiene Kadesh POS activo.", "not_activated");
+}
+
+export async function isPosReadable(context: KeystoneContext, companyId: string): Promise<boolean> {
+  const { status } = await getPosAppState(context, companyId);
+  return isCompanyAppReadable(status);
+}

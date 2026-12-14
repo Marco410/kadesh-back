@@ -106,6 +106,11 @@ const storage: Record<string, any> = {
           type: "image",
           pathPrefix: prefix("store/"),
         },
+        s3_pos: {
+          ...s3Common,
+          type: "image",
+          pathPrefix: prefix("pos/"),
+        },
         s3_tech_files: {
           ...s3Common,
           type: "file",
@@ -173,6 +178,12 @@ const storage: Record<string, any> = {
           storagePath: "public/images",
         },
         s3_store: {
+          kind: "local",
+          type: "image",
+          serverRoute: { path: "/images" },
+          storagePath: "public/images",
+        },
+        s3_pos: {
           kind: "local",
           type: "image",
           serverRoute: { path: "/images" },

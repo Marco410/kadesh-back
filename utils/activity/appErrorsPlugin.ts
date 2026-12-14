@@ -23,7 +23,8 @@ const MAX_VARIABLE_NAMES = 20;
 const MAX_VARIABLE_DEPTH = 2;
 
 /** Errores que no son fallas: bloqueos a propósito ("entrar como", IP bloqueada, límites). */
-const IGNORED_CODES = new Set(["IMPERSONATION_READ_ONLY", "IP_BLOCKED", "RATE_LIMITED"]);
+// POS_RULE: a POS rule said no (no stock, wrong PIN, paused register); see utils/pos/errors.ts.
+const IGNORED_CODES = new Set(["IMPERSONATION_READ_ONLY", "IP_BLOCKED", "RATE_LIMITED", "POS_RULE"]);
 
 const shouldLog = createDeduper(REPEAT_MS);
 const anonymousPerIp = createRateLimiter(ANONYMOUS_LIMIT);
