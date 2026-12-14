@@ -16105,6 +16105,7 @@ type Query {
   posTicket(saleId: ID!): PosTicket
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
   posLowStock(branchId: ID!, take: Int, skip: Int): PosLowStockPage!
+  posDashboard(branchId: ID!, days: Int): PosDashboard!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -20683,6 +20684,40 @@ type PosLowStockRow {
 type PosLowStockPage {
   items: [PosLowStockRow!]!
   total: Int!
+}
+
+type PosDashboardDay {
+  day: String!
+  totalCents: Int!
+  salesCount: Int!
+}
+
+type PosDashboardHour {
+  hour: Int!
+  todayCents: Int!
+  lastWeekCents: Int!
+}
+
+type PosDashboardShift {
+  shiftId: ID!
+  registerName: String
+  staffName: String
+  openedAt: String
+}
+
+type PosDashboard {
+  branchId: ID!
+  timeZone: String!
+  today: String!
+  days: [PosDashboardDay!]!
+  periodTotalCents: Int!
+  previousPeriodTotalCents: Int!
+  hours: [PosDashboardHour!]!
+  lastWeekDay: String!
+  lastWeekSoFarCents: Int!
+  lastWeekSoFarCount: Int!
+  openShifts: [PosDashboardShift!]!
+  lowStockCount: Int!
 }
 
 type DonationWallEntry {

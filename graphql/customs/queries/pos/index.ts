@@ -1,9 +1,10 @@
 import context from "./context";
 import catalog from "./catalog";
 import sales from "./sales";
+import dashboard from "./dashboard";
 
 /** Kadesh POS, read side. Shared types live in graphql/customs/mutations/pos/index.ts. */
-const modules = [context, catalog, sales];
+const modules = [context, catalog, sales, dashboard];
 
 const posQueries = {
   typeDefs: modules.map((m) => m.typeDefs).join("\n"),

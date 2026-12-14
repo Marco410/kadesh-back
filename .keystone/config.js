@@ -63346,8 +63346,165 @@ var resolver153 = {
 };
 var sales_default = { typeDefs: typeDefs156, definition: definition153, resolver: resolver153 };
 
+// graphql/customs/queries/pos/dashboard.ts
+var typeDefs157 = `
+  type PosDashboardDay {
+    day: String!
+    totalCents: Int!
+    salesCount: Int!
+  }
+
+  type PosDashboardHour {
+    hour: Int!
+    todayCents: Int!
+    lastWeekCents: Int!
+  }
+
+  type PosDashboardShift {
+    shiftId: ID!
+    registerName: String
+    staffName: String
+    openedAt: String
+  }
+
+  type PosDashboard {
+    branchId: ID!
+    timeZone: String!
+    today: String!
+    days: [PosDashboardDay!]!
+    periodTotalCents: Int!
+    previousPeriodTotalCents: Int!
+    hours: [PosDashboardHour!]!
+    lastWeekDay: String!
+    lastWeekSoFarCents: Int!
+    lastWeekSoFarCount: Int!
+    openShifts: [PosDashboardShift!]!
+    lowStockCount: Int!
+  }
+`;
+var definition154 = `
+  posDashboard(branchId: ID!, days: Int): PosDashboard!
+`;
+var ALLOWED_DAYS = /* @__PURE__ */ new Set([7, 30]);
+var LOCAL = `(s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE $3::text)`;
+var resolver154 = {
+  posDashboard: async (_root, args, context) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.REPORTS_VIEW, "Tu rol no puede ver reportes.");
+    await assertPosReadable(context, actor.companyId);
+    if (!canUseBranch(actor, args.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+    const prisma = posPrisma(context);
+    const branch = unwrap2(
+      await prisma.posBranch.findFirst({ where: { id: args.branchId, companyId: actor.companyId }, select: { id: true, timeZone: true } })
+    );
+    if (!branch) throw posRuleError("No encontramos esa sucursal.", "no_branch");
+    const days = ALLOWED_DAYS.has(args.days ?? 0) ? args.days : 7;
+    const tz = branch.timeZone;
+    const now = /* @__PURE__ */ new Date();
+    const today = localToday(tz, now);
+    const periodStart2 = shiftDayString(today, -(days - 1));
+    const previousStart = shiftDayString(periodStart2, -days);
+    const lastWeekDay = shiftDayString(today, -7);
+    const rangeStart = localDayStart(previousStart, tz);
+    const rangeEnd = localDayStart(shiftDayString(today, 1), tz);
+    const lastWeekStart = localDayStart(lastWeekDay, tz);
+    const todayStart = localDayStart(today, tz);
+    const lastWeekNow = new Date(now.getTime() - 7 * 864e5);
+    const [dailyRows, hourRows, shifts, lowStock] = await Promise.all([
+      prisma.$queryRawUnsafe(
+        `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day",
+           COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents", COUNT(*)::int AS "salesCount"
+         FROM "PosSale" s
+         WHERE s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text
+           AND s."createdAt" >= $5 AND s."createdAt" < $6
+         GROUP BY 1`,
+        actor.companyId,
+        branch.id,
+        tz,
+        POS_SALE_STATUS.PAID,
+        rangeStart,
+        rangeEnd
+      ),
+      prisma.$queryRawUnsafe(
+        `SELECT (s."createdAt" >= $7) AS "isToday", EXTRACT(HOUR FROM ${LOCAL})::int AS "hour",
+           COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents",
+           COALESCE(SUM(s."totalCents") FILTER (WHERE s."createdAt" < $8), 0)::int AS "soFarCents",
+           (COUNT(*) FILTER (WHERE s."createdAt" < $8))::int AS "soFarCount"
+         FROM "PosSale" s
+         WHERE s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text
+           AND ((s."createdAt" >= $5 AND s."createdAt" < $6) OR s."createdAt" >= $7)
+         GROUP BY 1, 2`,
+        actor.companyId,
+        branch.id,
+        tz,
+        POS_SALE_STATUS.PAID,
+        lastWeekStart,
+        localDayStart(shiftDayString(lastWeekDay, 1), tz),
+        todayStart,
+        lastWeekNow
+      ),
+      prisma.posShift.findMany({
+        where: { companyId: actor.companyId, branchId: branch.id, status: "open" },
+        select: { id: true, openedAt: true, register: { select: { name: true } }, staff: { select: { displayName: true } } },
+        orderBy: { openedAt: "asc" },
+        take: 50
+      }),
+      prisma.$queryRawUnsafe(
+        `SELECT count(*)::int AS "n" FROM "PosStock" s
+         JOIN "PosVariant" v ON v."id" = s."variant"
+         JOIN "PosProduct" p ON p."id" = v."product"
+         WHERE s."company" = $1::text AND s."branch" = $2::text AND s."minMilli" > 0 AND s."quantityMilli" <= s."minMilli"
+           AND v."isActive" AND p."isActive"`,
+        actor.companyId,
+        branch.id
+      )
+    ]);
+    const byDay = new Map(unwrap2(dailyRows).map((r) => [r.day, r]));
+    const series = Array.from({ length: days }, (_, i) => {
+      const day = shiftDayString(periodStart2, i);
+      const row = byDay.get(day);
+      return { day, totalCents: row?.totalCents ?? 0, salesCount: row?.salesCount ?? 0 };
+    });
+    let previousPeriodTotalCents = 0;
+    for (const [day, row] of byDay) if (day < periodStart2) previousPeriodTotalCents += row.totalCents;
+    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, todayCents: 0, lastWeekCents: 0 }));
+    let lastWeekSoFarCents = 0;
+    let lastWeekSoFarCount = 0;
+    for (const r of unwrap2(hourRows)) {
+      const slot = hours[r.hour];
+      if (!slot) continue;
+      if (r.isToday) slot.todayCents += r.totalCents;
+      else {
+        slot.lastWeekCents += r.totalCents;
+        lastWeekSoFarCents += r.soFarCents;
+        lastWeekSoFarCount += r.soFarCount;
+      }
+    }
+    return {
+      branchId: branch.id,
+      timeZone: tz,
+      today,
+      days: series,
+      periodTotalCents: series.reduce((sum, d) => sum + d.totalCents, 0),
+      previousPeriodTotalCents,
+      hours,
+      lastWeekDay,
+      lastWeekSoFarCents,
+      lastWeekSoFarCount,
+      openShifts: unwrap2(shifts).map((s) => ({
+        shiftId: s.id,
+        registerName: s.register?.name ?? null,
+        staffName: s.staff?.displayName ?? null,
+        openedAt: s.openedAt ? new Date(s.openedAt).toISOString() : null
+      })),
+      lowStockCount: unwrap2(lowStock)[0]?.n ?? 0
+    };
+  }
+};
+var dashboard_default = { typeDefs: typeDefs157, definition: definition154, resolver: resolver154 };
+
 // graphql/customs/queries/pos/index.ts
-var modules2 = [context_default, catalog_default, sales_default];
+var modules2 = [context_default, catalog_default, sales_default, dashboard_default];
 var posQueries = {
   typeDefs: modules2.map((m) => m.typeDefs).join("\n"),
   definition: modules2.map((m) => m.definition).join("\n"),
@@ -63357,7 +63514,7 @@ var pos_default2 = posQueries;
 
 // graphql/customs/queries/donations/index.ts
 var ANONYMOUS_NAME = "Alguien an\xF3nimo";
-var typeDefs157 = `
+var typeDefs158 = `
   type DonationWallEntry {
     id: ID!
     "\xABMarco C.\xBB or \xABAlguien an\xF3nimo\xBB."
@@ -63391,7 +63548,7 @@ var typeDefs157 = `
     wallMessages: Int!
   }
 `;
-var definition154 = `
+var definition155 = `
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -63487,7 +63644,7 @@ async function loadSummary(context) {
     wallMessages: Number(row?.wallMessages ?? 0)
   };
 }
-var resolver154 = {
+var resolver155 = {
   donationWall: async (_root, args, context) => {
     const take = clamp5(args.take, DONATION_WALL_MAX_TAKE, 1, DONATION_WALL_MAX_TAKE);
     const skip = clamp5(args.skip, 0, 0, 1e4);
@@ -63531,10 +63688,10 @@ var resolver154 = {
     return summaryCache?.value ?? { supporters: 0, units: 0, wallMessages: 0 };
   }
 };
-var donations_default = { typeDefs: typeDefs157, definition: definition154, resolver: resolver154 };
+var donations_default = { typeDefs: typeDefs158, definition: definition155, resolver: resolver155 };
 
 // graphql/customs/queries/admin/adminStore.ts
-var typeDefs158 = `
+var typeDefs159 = `
   type AdminStoreProductRow {
     id: ID!
     name: String!
@@ -63570,7 +63727,7 @@ var typeDefs158 = `
     statusCounts: [AdminCount!]!
   }
 `;
-var definition155 = `
+var definition156 = `
   adminStoreProducts(
     search: String
     source: String
@@ -63583,7 +63740,7 @@ var definition155 = `
     skip: Int
   ): AdminStoreProductsResult!
 `;
-var resolver155 = {
+var resolver156 = {
   adminStoreProducts: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -63684,10 +63841,10 @@ var resolver155 = {
     };
   }
 };
-var adminStore_default = { typeDefs: typeDefs158, definition: definition155, resolver: resolver155 };
+var adminStore_default = { typeDefs: typeDefs159, definition: definition156, resolver: resolver156 };
 
 // graphql/customs/queries/admin/adminStoreOrders.ts
-var typeDefs159 = `
+var typeDefs160 = `
   type AdminStoreOrderRow {
     id: ID!
     number: String!
@@ -63805,7 +63962,7 @@ var typeDefs159 = `
     events: [AdminStoreOrderEvent!]!
   }
 `;
-var definition156 = `
+var definition157 = `
   adminStoreOrders(
     search: String
     "toReview | toFulfill | awaitingPayment | shipped | completed | cancelled"
@@ -63865,7 +64022,7 @@ function toRow2(order) {
     expiresAt: toIso(order.expiresAt)
   };
 }
-var resolver156 = {
+var resolver157 = {
   adminStoreOrders: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -64093,11 +64250,11 @@ var resolver156 = {
     };
   }
 };
-var adminStoreOrders_default = { typeDefs: typeDefs159, definition: definition156, resolver: resolver156 };
+var adminStoreOrders_default = { typeDefs: typeDefs160, definition: definition157, resolver: resolver157 };
 
 // graphql/customs/queries/admin/adminStoreSummary.ts
 var import_client6 = require("@prisma/client");
-var typeDefs160 = `
+var typeDefs161 = `
   type AdminStoreSummaryPoint {
     "YYYY-MM-DD (seriesUnit day) or YYYY-MM (month)."
     key: String!
@@ -64187,7 +64344,7 @@ var typeDefs160 = `
     topViewed: [AdminStoreSummaryViewed!]!
   }
 `;
-var definition157 = `
+var definition158 = `
   adminStoreSummary(days: Int): AdminStoreSummary!
 `;
 var cache9 = /* @__PURE__ */ new Map();
@@ -64351,7 +64508,7 @@ async function computeSummary(context, days) {
     }))
   };
 }
-var resolver157 = {
+var resolver158 = {
   adminStoreSummary: async (_root, { days }, context) => {
     assertPlatformAdmin(context);
     const period = STORE_SUMMARY_DAYS.includes(Number(days)) ? Number(days) : STORE_SUMMARY_DEFAULT_DAYS;
@@ -64362,11 +64519,11 @@ var resolver157 = {
     return value;
   }
 };
-var adminStoreSummary_default = { typeDefs: typeDefs160, definition: definition157, resolver: resolver157 };
+var adminStoreSummary_default = { typeDefs: typeDefs161, definition: definition158, resolver: resolver158 };
 
 // graphql/customs/queries/admin/adminAds.ts
 var import_client7 = require("@prisma/client");
-var typeDefs161 = `
+var typeDefs162 = `
   type AdminAdRow {
     id: ID!
     kind: String!
@@ -64434,7 +64591,7 @@ var typeDefs161 = `
     lng: Float
   }
 `;
-var definition158 = `
+var definition159 = `
   adminAds(take: Int, skip: Int, status: String, kind: String, search: String, days: Int): AdminAdList!
   adminAdStats(days: Int, adId: ID): AdminAdStats!
   adminAdTargets(kind: String!, search: String): [AdminAdTarget!]!
@@ -64452,7 +64609,7 @@ function parseCoord(value) {
   const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
   return Number.isFinite(n) ? n : null;
 }
-var resolver158 = {
+var resolver159 = {
   adminAds: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -64688,10 +64845,10 @@ var resolver158 = {
     return [];
   }
 };
-var adminAds_default = { typeDefs: typeDefs161, definition: definition158, resolver: resolver158 };
+var adminAds_default = { typeDefs: typeDefs162, definition: definition159, resolver: resolver159 };
 
 // graphql/customs/queries/pet/activeAds.ts
-var typeDefs162 = `
+var typeDefs163 = `
   type PublicAd {
     id: ID!
     "house | store_product | pet_place | animal | brand"
@@ -64718,8 +64875,8 @@ var typeDefs162 = `
     radiusKm: Int
   }
 `;
-var definition159 = `activeAds: [PublicAd!]!`;
-var resolver159 = {
+var definition160 = `activeAds: [PublicAd!]!`;
+var resolver160 = {
   activeAds: async (_root, _args, context) => {
     try {
       return await getActiveAds(context);
@@ -64729,7 +64886,7 @@ var resolver159 = {
     }
   }
 };
-var activeAds_default = { typeDefs: typeDefs162, definition: definition159, resolver: resolver159 };
+var activeAds_default = { typeDefs: typeDefs163, definition: definition160, resolver: resolver160 };
 
 // graphql/customs/queries/index.ts
 var customQuery = {
