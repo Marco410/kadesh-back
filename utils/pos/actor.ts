@@ -1,0 +1,221 @@
+import type { KeystoneContext } from "@keystone-6/core/types";
+import {
+  POS_PIN_ATTEMPTS_PER_COMPANY,
+  POS_PIN_ATTEMPTS_PER_REGISTER,
+  POS_STAFF_TOKEN_HEADER,
+} from "../../models/Pos/constants";
+import {
+  ALL_POS_PERMISSIONS,
+  POS_SYSTEM_ROLE,
+  POS_SYSTEM_ROLES,
+  sanitizePermissions,
+  type PosPermission,
+} from "../../models/Pos/permissions";
+import { Role } from "../../models/Role/constants";
+import { hasRole } from "../../auth/permissions";
+import { getSessionCompanyId, getSessionUserId } from "../access/tenant";
+import { createRateLimiter } from "../security/rateLimit";
+import { posPrisma, posRuleError, unwrap } from "./errors";
+import { isValidPin, pinLookupFor, verifyPosStaffToken } from "./pin";
+
+/**
+ * Who is acting in the POS. A device is always signed in as a person of the company (Bearer
+ * session). On top of that:
+ *
+ * 1. `x-pos-staff` header: a cashier unlocked the register with their PIN (utils/pos/pin.ts).
+ * 2. Otherwise, the `PosStaff` linked to the signed-in user (a cashier with their own account).
+ * 3. Otherwise, a company admin acts as owner and Gerencia as manager (the panel, before or
+ *    without a staff row).
+ *
+ * The actor is worked out once per request (WeakMap on the request), so list access rules and
+ * resolvers can ask for it freely.
+ */
+
+export type PosActor = {
+  companyId: string;
+  userId: string | null;
+  staffId: string | null;
+  staffName: string;
+  roleKey: string | null;
+  permissions: Set<PosPermission>;
+  maxDiscountPercent: number;
+  /** Branches the person works in; `null` = every branch. */
+  branchIds: string[] | null;
+  /** Register where the PIN was typed (token only). */
+  registerId: string | null;
+  viaToken: boolean;
+};
+
+export type PosActorResult = { actor: PosActor | null; reason: "no_session" | "no_company" | "token_invalid" | "no_staff" | null };
+
+const perRequest = new WeakMap<object, Promise<PosActorResult>>();
+
+export const pinAttemptsPerRegister = createRateLimiter(POS_PIN_ATTEMPTS_PER_REGISTER);
+export const pinAttemptsPerCompany = createRateLimiter(POS_PIN_ATTEMPTS_PER_COMPANY);
+
+const STAFF_SELECT = {
+  id: true,
+  displayName: true,
+  maxDiscountPercent: true,
+  userId: true,
+  role: { select: { key: true, permissions: true } },
+  branches: { select: { id: true } },
+} as const;
+
+type StaffRow = {
+  id: string;
+  displayName: string;
+  maxDiscountPercent: number | null;
+  userId: string | null;
+  role: { key: string | null; permissions: unknown } | null;
+  branches: Array<{ id: string }>;
+};
+
+function actorFromStaff(row: StaffRow, companyId: string, userId: string | null, registerId: string | null): PosActor {
+  return {
+    companyId,
+    userId: row.userId ?? userId,
+    staffId: row.id,
+    staffName: row.displayName,
+    roleKey: row.role?.key ?? null,
+    permissions: new Set(sanitizePermissions(row.role?.permissions)),
+    maxDiscountPercent: Math.max(0, Math.min(100, row.maxDiscountPercent ?? 0)),
+    branchIds: row.branches.length ? row.branches.map((b) => b.id) : null,
+    registerId,
+    viaToken: !!registerId,
+  };
+}
+
+function implicitActor(companyId: string, userId: string, session: any): PosActor | null {
+  const roleKey = hasRole(session, [Role.ADMIN_COMPANY])
+    ? POS_SYSTEM_ROLE.OWNER
+    : hasRole(session, [Role.GERENCIA])
+      ? POS_SYSTEM_ROLE.MANAGER
+      : null;
+  if (!roleKey) return null;
+  const role = POS_SYSTEM_ROLES.find((r) => r.key === roleKey)!;
+  return {
+    companyId,
+    userId,
+    staffId: null,
+    staffName: session?.data?.name ?? "",
+    roleKey,
+    permissions: new Set(roleKey === POS_SYSTEM_ROLE.OWNER ? ALL_POS_PERMISSIONS : role.permissions),
+    maxDiscountPercent: role.maxDiscountPercent,
+    branchIds: null,
+    registerId: null,
+    viaToken: false,
+  };
+}
+
+function headerToken(context: KeystoneContext): string | null {
+  const raw = (context.req?.headers as Record<string, string | string[] | undefined> | undefined)?.[POS_STAFF_TOKEN_HEADER];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value && value.trim() ? value.trim() : null;
+}
+
+async function resolveActor(context: KeystoneContext): Promise<PosActorResult> {
+  const session = context.session as any;
+  const userId = getSessionUserId(session);
+  if (!userId) return { actor: null, reason: "no_session" };
+  const companyId = getSessionCompanyId(session);
+  if (!companyId) return { actor: null, reason: "no_company" };
+  const prisma = posPrisma(context);
+
+  const token = headerToken(context);
+  if (token) {
+    const payload = verifyPosStaffToken(token);
+    if (!payload || payload.cid !== companyId) return { actor: null, reason: "token_invalid" };
+    const row = unwrap(
+      await prisma.posStaff.findFirst({ where: { id: payload.sid, companyId, isActive: true }, select: STAFF_SELECT }),
+    ) as StaffRow | null;
+    if (!row) return { actor: null, reason: "token_invalid" };
+    return { actor: actorFromStaff(row, companyId, null, payload.rid), reason: null };
+  }
+
+  const linked = unwrap(
+    await prisma.posStaff.findFirst({ where: { userId, companyId, isActive: true }, select: STAFF_SELECT }),
+  ) as StaffRow | null;
+  if (linked) return { actor: actorFromStaff(linked, companyId, userId, null), reason: null };
+
+  const implicit = implicitActor(companyId, userId, session);
+  return implicit ? { actor: implicit, reason: null } : { actor: null, reason: "no_staff" };
+}
+
+export function getPosActor(context: KeystoneContext): Promise<PosActorResult> {
+  const key = (context.req as object | undefined) ?? context;
+  let pending = perRequest.get(key);
+  if (!pending) {
+    pending = resolveActor(context);
+    perRequest.set(key, pending);
+  }
+  return pending;
+}
+
+/** The actor, or a message the register can show. */
+export async function requirePosActor(context: KeystoneContext): Promise<PosActor> {
+  const { actor, reason } = await getPosActor(context);
+  if (actor) return actor;
+  if (reason === "no_session") throw posRuleError("Inicia sesión para usar la caja.", reason);
+  if (reason === "no_company") throw posRuleError("Tu cuenta no pertenece a ningún negocio.", reason);
+  if (reason === "token_invalid") throw posRuleError("Tu turno de cajero venció. Vuelve a escribir tu PIN.", reason);
+  throw posRuleError("No tienes acceso a Kadesh POS en este negocio.", reason ?? "no_staff");
+}
+
+export function hasPosPermission(actor: PosActor | null, permission: PosPermission): boolean {
+  return !!actor?.permissions.has(permission);
+}
+
+export function requirePosPermission(actor: PosActor, permission: PosPermission, message?: string): void {
+  if (!actor.permissions.has(permission)) {
+    throw posRuleError(message ?? "Tu rol no tiene permiso para esta acción.", "forbidden");
+  }
+}
+
+export function canUseBranch(actor: PosActor, branchId: string): boolean {
+  return actor.branchIds === null || actor.branchIds.includes(branchId);
+}
+
+export function requireBranch(actor: PosActor, branchId: string): void {
+  if (!canUseBranch(actor, branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+}
+
+/**
+ * Lets an action through when the actor has `permission`, or when a supervisor of the same
+ * company whose role has it types their PIN. Returns the supervisor's staff id (or null when the
+ * actor needed no one) so the row records who authorized it.
+ */
+export async function authorizeAction(
+  context: KeystoneContext,
+  actor: PosActor,
+  permission: PosPermission,
+  supervisorPin: string | null | undefined,
+  deniedMessage: string,
+  options: { actorAllowed?: boolean; minDiscountPercent?: number } = {},
+): Promise<string | null> {
+  const actorAllowed = options.actorAllowed ?? actor.permissions.has(permission);
+  if (actorAllowed) return null;
+  if (!supervisorPin) throw posRuleError(deniedMessage, "needs_supervisor");
+  if (!isValidPin(supervisorPin)) throw posRuleError("El PIN debe tener de 4 a 6 números.", "pin_format");
+
+  const companyKey = `auth:${actor.companyId}`;
+  const limited = pinAttemptsPerCompany.peek(companyKey);
+  if (!limited.ok) {
+    throw posRuleError(`Demasiados PIN incorrectos. Espera ${limited.retryAfterSec} s.`, "rate_limited");
+  }
+  const supervisor = unwrap(
+    await posPrisma(context).posStaff.findFirst({
+      where: { companyId: actor.companyId, pinLookup: pinLookupFor(actor.companyId, supervisorPin), isActive: true },
+      select: { id: true, maxDiscountPercent: true, role: { select: { permissions: true } } },
+    }),
+  ) as { id: string; maxDiscountPercent: number | null; role: { permissions: unknown } | null } | null;
+  const allowed =
+    !!supervisor &&
+    sanitizePermissions(supervisor.role?.permissions).includes(permission) &&
+    (options.minDiscountPercent === undefined || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
+  if (!supervisor || !allowed) {
+    pinAttemptsPerCompany.hit(companyKey);
+    throw posRuleError("Ese PIN no puede autorizar esta acción.", "bad_supervisor_pin");
+  }
+  return supervisor.id;
+}

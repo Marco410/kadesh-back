@@ -1,0 +1,178 @@
+import { POS_CASH_MOVEMENT_TYPE, POS_PAYMENT_METHOD, POS_SALE_STATUS } from "../../models/Pos/constants";
+import { POS_PERMISSION } from "../../models/Pos/permissions";
+import type { PosActor } from "./actor";
+import { posRuleError, unwrap } from "./errors";
+
+/**
+ * The numbers of a shift (X cut while open, Z cut when closing). Three grouped queries, however
+ * many sales the shift has: payments by method, cash movements by type, sales by status.
+ */
+
+export const POS_SHIFT_SUMMARY_TYPEDEFS = `
+  type PosMethodTotal {
+    method: String!
+    "Received minus change."
+    netCents: Int!
+    count: Int!
+  }
+
+  type PosShiftSummary {
+    shiftId: ID!
+    status: String!
+    registerId: ID
+    branchId: ID
+    staffId: ID
+    staffName: String
+    openedAt: String
+    closedAt: String
+    openingCashCents: Int!
+    salesCount: Int!
+    "Null in a blind cut: with the card and transfer totals it gives away the cash."
+    salesTotalCents: Int
+    cancelledCount: Int!
+    "Null in a blind cut."
+    cashInCents: Int
+    "Null in a blind cut."
+    cashOutCents: Int
+    "In a blind cut, without the cash line."
+    byMethod: [PosMethodTotal!]!
+    "Null when the role does a blind cut (no cash.viewExpected)."
+    expectedCashCents: Int
+    countedCashCents: Int
+    differenceCents: Int
+  }
+`;
+
+export type ShiftNumbers = {
+  salesCount: number;
+  salesTotalCents: number;
+  cancelledCount: number;
+  cashInCents: number;
+  cashOutCents: number;
+  byMethod: Array<{ method: string; netCents: number; count: number }>;
+  expectedCashCents: number;
+};
+
+export async function computeShiftNumbers(prisma: any, shiftId: string, openingCashCents: number): Promise<ShiftNumbers> {
+  const [payments, cashMoves, sales] = await Promise.all([
+    prisma.posPayment.groupBy({
+      by: ["method"],
+      where: { shiftId, sale: { status: POS_SALE_STATUS.PAID } },
+      _sum: { amountCents: true, changeCents: true },
+      _count: { _all: true },
+    }),
+    prisma.posCashMovement.groupBy({
+      by: ["type"],
+      where: { shiftId },
+      _sum: { amountCents: true },
+    }),
+    prisma.posSale.groupBy({
+      by: ["status"],
+      where: { shiftId },
+      _sum: { totalCents: true },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const byMethod = (unwrap(payments) as any[]).map((row) => ({
+    method: row.method as string,
+    netCents: (row._sum.amountCents ?? 0) - (row._sum.changeCents ?? 0),
+    count: row._count._all as number,
+  }));
+  let cashInCents = 0;
+  let cashOutCents = 0;
+  for (const row of unwrap(cashMoves) as any[]) {
+    if (row.type === POS_CASH_MOVEMENT_TYPE.IN) cashInCents = row._sum.amountCents ?? 0;
+    if (row.type === POS_CASH_MOVEMENT_TYPE.OUT) cashOutCents = row._sum.amountCents ?? 0;
+  }
+  let salesCount = 0;
+  let salesTotalCents = 0;
+  let cancelledCount = 0;
+  for (const row of unwrap(sales) as any[]) {
+    if (row.status === POS_SALE_STATUS.PAID) {
+      salesCount = row._count._all;
+      salesTotalCents = row._sum.totalCents ?? 0;
+    } else if (row.status === POS_SALE_STATUS.CANCELLED) {
+      cancelledCount = row._count._all;
+    }
+  }
+  const cashNet = byMethod.find((m) => m.method === POS_PAYMENT_METHOD.CASH)?.netCents ?? 0;
+  return {
+    salesCount,
+    salesTotalCents,
+    cancelledCount,
+    cashInCents,
+    cashOutCents,
+    byMethod,
+    expectedCashCents: openingCashCents + cashNet + cashInCents - cashOutCents,
+  };
+}
+
+export type ShiftRow = {
+  id: string;
+  status: string;
+  registerId: string | null;
+  branchId: string | null;
+  staffId: string | null;
+  staffName: string | null;
+  openedAt: Date | null;
+  closedAt: Date | null;
+  openingCashCents: number;
+  expectedCashCents: number | null;
+  countedCashCents: number | null;
+  differenceCents: number | null;
+};
+
+export async function loadShift(prisma: any, companyId: string, shiftId: string): Promise<ShiftRow> {
+  const row = unwrap(
+    await prisma.posShift.findFirst({
+      where: { id: shiftId, companyId },
+      select: {
+        id: true,
+        status: true,
+        registerId: true,
+        branchId: true,
+        staffId: true,
+        openedAt: true,
+        closedAt: true,
+        openingCashCents: true,
+        expectedCashCents: true,
+        countedCashCents: true,
+        differenceCents: true,
+        staff: { select: { displayName: true } },
+      },
+    }),
+  ) as any;
+  if (!row) throw posRuleError("No encontramos ese turno.", "no_shift");
+  return { ...row, staffName: row.staff?.displayName ?? null };
+}
+
+/**
+ * The X/Z cut as the register shows it. Blind cut (no `cash.viewExpected`): nothing from which
+ * the expected cash can be worked out by hand: no expected cash or difference, and neither the
+ * cash collected, the cash in and out, nor the sales total (total minus card and transfer is the
+ * cash). The sales count and the card and transfer totals stay, to check them against the terminal.
+ */
+export function buildShiftSummary(actor: PosActor, shift: ShiftRow, numbers: ShiftNumbers) {
+  const canSee = actor.permissions.has(POS_PERMISSION.CASH_VIEW_EXPECTED);
+  return {
+    shiftId: shift.id,
+    status: shift.status,
+    registerId: shift.registerId,
+    branchId: shift.branchId,
+    staffId: shift.staffId,
+    staffName: shift.staffName,
+    openedAt: shift.openedAt ? new Date(shift.openedAt).toISOString() : null,
+    closedAt: shift.closedAt ? new Date(shift.closedAt).toISOString() : null,
+    openingCashCents: shift.openingCashCents,
+    salesCount: numbers.salesCount,
+    salesTotalCents: canSee ? numbers.salesTotalCents : null,
+    cancelledCount: numbers.cancelledCount,
+    cashInCents: canSee ? numbers.cashInCents : null,
+    cashOutCents: canSee ? numbers.cashOutCents : null,
+    byMethod: canSee ? numbers.byMethod : numbers.byMethod.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
+    expectedCashCents: canSee ? numbers.expectedCashCents : null,
+    countedCashCents: shift.countedCashCents,
+    differenceCents: canSee ? shift.differenceCents : null,
+  };
+}

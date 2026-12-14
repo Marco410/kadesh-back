@@ -28,6 +28,7 @@ import closeAnimalReport from "./pet/closeAnimalReport";
 import animalSightings from "./pet/animalSightings";
 import petPaws from "./pet/paws";
 import storeMutations from "./store";
+import posMutations from "./pos";
 import startDonation from "./donations/startDonation";
 import settleDonation from "./donations/settleDonation";
 import sendAnimalFollowUps from "./pet/sendAnimalFollowUps";
@@ -102,6 +103,7 @@ const customMutation = {
     ${animalSightings.typeDefs}
     ${petPaws.typeDefs}
     ${storeMutations.typeDefs}
+    ${posMutations.typeDefs}
     ${startDonation.typeDefs}
     ${settleDonation.typeDefs}
     ${sendAnimalFollowUps.typeDefs}
@@ -175,6 +177,7 @@ const customMutation = {
     ${animalSightings.definition}
     ${petPaws.definition}
     ${storeMutations.definition}
+    ${posMutations.definition}
     ${startDonation.definition}
     ${settleDonation.definition}
     ${sendAnimalFollowUps.definition}
@@ -248,6 +251,7 @@ const customMutation = {
     ...animalSightings.resolver,
     ...petPaws.resolver,
     ...storeMutations.resolver,
+    ...posMutations.resolver,
     ...startDonation.resolver,
     ...settleDonation.resolver,
     ...sendAnimalFollowUps.resolver,
