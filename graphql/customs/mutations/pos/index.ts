@@ -8,13 +8,14 @@ import checkout from "./checkout";
 import cancelSale from "./cancelSale";
 import stock from "./stock";
 import products from "./products";
+import billing from "./billing";
 
 /**
  * Kadesh POS, write side. See models/Pos/README.md.
  * The types shared by POS queries and mutations (ticket, catalog item, shift summary) are
  * declared here, once.
  */
-const modules = [activate, staff, shifts, checkout, cancelSale, stock, products];
+const modules = [activate, staff, shifts, checkout, cancelSale, stock, products, billing];
 
 const posMutations = {
   typeDefs: `

@@ -11,6 +11,7 @@ import remainingCredits from "./subcription/remainingCredits";
 import purchaseCredits from "./credits/purchaseCredits";
 import grantAdminCredits from "./credits/grantAdminCredits";
 import updatePlanFeatureCatalog from "./saas/updatePlanFeatureCatalog";
+import companyBilling from "./saas/companyBilling";
 import sendTestEmail from "./sendTestEmail";
 import sendAdminBroadcastEmail from "./sendAdminBroadcastEmail";
 import updateCompanyAiSettings from "./ai/updateCompanyAiSettings";
@@ -86,6 +87,7 @@ const customMutation = {
     ${purchaseCredits.typeDefs}
     ${grantAdminCredits.typeDefs}
     ${updatePlanFeatureCatalog.typeDefs}
+    ${companyBilling.typeDefs}
     ${sendTestEmail.typeDefs}
     ${sendAdminBroadcastEmail.typeDefs}
     ${updateCompanyAiSettings.typeDefs}
@@ -160,6 +162,7 @@ const customMutation = {
     ${purchaseCredits.definition}
     ${grantAdminCredits.definition}
     ${updatePlanFeatureCatalog.definition}
+    ${companyBilling.definition}
     ${sendTestEmail.definition}
     ${sendAdminBroadcastEmail.definition}
     ${updateCompanyAiSettings.definition}
@@ -234,6 +237,7 @@ const customMutation = {
     ...purchaseCredits.resolver,
     ...grantAdminCredits.resolver,
     ...updatePlanFeatureCatalog.resolver,
+    ...companyBilling.resolver,
     ...sendTestEmail.resolver,
     ...sendAdminBroadcastEmail.resolver,
     ...updateCompanyAiSettings.resolver,

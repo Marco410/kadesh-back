@@ -44,12 +44,23 @@ const typeDefs = `
     currentPeriodEnd: String
   }
 
+  type SubscriptionCard {
+    brand: String
+    last4: String
+    expMonth: Int
+    expYear: Int
+  }
+
   type SubscriptionStatusResult {
     success: Boolean!
     message: String
     daysUntilNextBilling: Int
     subscriptionActive: Boolean
     subscription: SubscriptionData
+    "Stripe will not renew it: it ends at currentPeriodEnd. Null when Stripe did not answer."
+    cancelAtPeriodEnd: Boolean
+    "The card Stripe charges for this plan (from the same Stripe call)."
+    card: SubscriptionCard
   }
 
   type Query {
@@ -97,7 +108,11 @@ const resolver = {
     const [subscription] = await context.sudo().query.SaasCompanySubscription.findMany({
       where: {
         company: { id: { equals: companyIdToUse } },
-        status: { in: [SUBSCRIPTION_STATUS.ACTIVE, SUBSCRIPTION_STATUS.TRIALING] },
+        // A paid plan past due still shows, so its owner can change the card and pay it.
+        OR: [
+          { status: { in: [SUBSCRIPTION_STATUS.ACTIVE, SUBSCRIPTION_STATUS.TRIALING] } },
+          { status: { equals: SUBSCRIPTION_STATUS.PAST_DUE }, stripeSubscriptionId: { not: null } },
+        ],
       },
       orderBy: [{ activatedAt: "desc" }],
       take: 1,
@@ -134,6 +149,8 @@ const resolver = {
     let newStatus = sub.status;
     let periodEnd: string | null = sub.currentPeriodEnd;
     let subscriptionActive = false;
+    let cancelAtPeriodEnd: boolean | null = null;
+    let card: { brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null } | null = null;
 
     const localRef = {
       id: sub.id,
@@ -153,6 +170,8 @@ const resolver = {
           sub.status === SUBSCRIPTION_STATUS.ACTIVE || sub.status === SUBSCRIPTION_STATUS.TRIALING;
       } else {
         subscriptionActive = stripeInfo.active;
+        cancelAtPeriodEnd = stripeInfo.cancelAtPeriodEnd;
+        card = stripeInfo.card;
         const stripePeriodEnd = unixToDay(stripeInfo.currentPeriodEnd);
         if (stripePeriodEnd) periodEnd = stripePeriodEnd;
         newStatus = stripeStatusToLocal(stripeInfo.status);
@@ -216,6 +235,8 @@ const resolver = {
       daysUntilNextBilling,
       subscriptionActive,
       subscription: subscriptionData,
+      cancelAtPeriodEnd,
+      card,
     };
   },
 };

@@ -112,6 +112,8 @@ export const POS_PIN_ATTEMPTS_PER_COMPANY = { limit: 20, windowMs: 5 * 60_000 };
 export const POS_APP_STATE_CACHE_MS = 60_000;
 
 export const POS_TRIAL_DAYS = 14;
+
+/** Days the POS keeps selling after a renewal charge fails; then it turns read-only. */
 export const POS_GRACE_DAYS = 7;
 
 /** GraphQL error code for business-rule rejections (not logged as app errors). */

@@ -19,9 +19,19 @@ export type PosAppState = {
   status: CompanyAppStatus | null;
   trialEndsAt: Date | null;
   graceEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean;
+  subscribed: boolean;
 };
 
-type Row = { status: string | null; trialEndsAt: Date | null; graceEndsAt: Date | null };
+type Row = {
+  status: string | null;
+  trialEndsAt: Date | null;
+  graceEndsAt: Date | null;
+  currentPeriodEnd: Date | null;
+  cancelAtPeriodEnd: boolean | null;
+  stripeSubscriptionId: string | null;
+};
 
 const cache = new Map<string, { at: number; row: Row | null }>();
 const MAX_ENTRIES = 5_000;
@@ -46,7 +56,14 @@ async function loadRow(context: KeystoneContext, companyId: string): Promise<Row
   const row = unwrap(
     await posPrisma(context).saasCompanyApp.findFirst({
       where: { companyId, app: COMPANY_APP.POS },
-      select: { status: true, trialEndsAt: true, graceEndsAt: true },
+      select: {
+        status: true,
+        trialEndsAt: true,
+        graceEndsAt: true,
+        currentPeriodEnd: true,
+        cancelAtPeriodEnd: true,
+        stripeSubscriptionId: true,
+      },
     }),
   ) as Row | null;
   sweep(now);
@@ -60,6 +77,9 @@ export async function getPosAppState(context: KeystoneContext, companyId: string
     status: effectiveCompanyAppStatus(row),
     trialEndsAt: row?.trialEndsAt ?? null,
     graceEndsAt: row?.graceEndsAt ?? null,
+    currentPeriodEnd: row?.currentPeriodEnd ?? null,
+    cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
+    subscribed: Boolean(row?.stripeSubscriptionId),
   };
 }
 

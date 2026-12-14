@@ -6772,12 +6772,24 @@ type SaasCompanyApp {
   trialEndsAt: DateTime
   graceEndsAt: DateTime
   planName: String
+  plan: SaasPlan
+  planCost: Float
+  planFrequency: String
+  planCurrency: String
+  planStripePriceId: String
+  billingUser: User
+  paymentMethod: SaasPaymentMethod
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
   activatedAt: DateTime
   createdAt: DateTime
 }
 
 input SaasCompanyAppWhereUniqueInput {
   id: ID
+  stripeSubscriptionId: String
 }
 
 input SaasCompanyAppWhereInput {
@@ -6791,6 +6803,17 @@ input SaasCompanyAppWhereInput {
   trialEndsAt: DateTimeNullableFilter
   graceEndsAt: DateTimeNullableFilter
   planName: StringFilter
+  plan: SaasPlanWhereInput
+  planCost: FloatNullableFilter
+  planFrequency: StringFilter
+  planCurrency: StringFilter
+  planStripePriceId: StringFilter
+  billingUser: UserWhereInput
+  paymentMethod: SaasPaymentMethodWhereInput
+  stripeCustomerId: StringNullableFilter
+  stripeSubscriptionId: StringNullableFilter
+  currentPeriodEnd: DateTimeNullableFilter
+  cancelAtPeriodEnd: BooleanFilter
   activatedAt: DateTimeNullableFilter
   createdAt: DateTimeNullableFilter
 }
@@ -6802,6 +6825,14 @@ input SaasCompanyAppOrderByInput {
   trialEndsAt: OrderDirection
   graceEndsAt: OrderDirection
   planName: OrderDirection
+  planCost: OrderDirection
+  planFrequency: OrderDirection
+  planCurrency: OrderDirection
+  planStripePriceId: OrderDirection
+  stripeCustomerId: OrderDirection
+  stripeSubscriptionId: OrderDirection
+  currentPeriodEnd: OrderDirection
+  cancelAtPeriodEnd: OrderDirection
   activatedAt: OrderDirection
   createdAt: OrderDirection
 }
@@ -6813,8 +6844,25 @@ input SaasCompanyAppUpdateInput {
   trialEndsAt: DateTime
   graceEndsAt: DateTime
   planName: String
+  plan: SaasPlanRelateToOneForUpdateInput
+  planCost: Float
+  planFrequency: String
+  planCurrency: String
+  planStripePriceId: String
+  billingUser: UserRelateToOneForUpdateInput
+  paymentMethod: SaasPaymentMethodRelateToOneForUpdateInput
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
   activatedAt: DateTime
   createdAt: DateTime
+}
+
+input SaasPaymentMethodRelateToOneForUpdateInput {
+  create: SaasPaymentMethodCreateInput
+  connect: SaasPaymentMethodWhereUniqueInput
+  disconnect: Boolean
 }
 
 input SaasCompanyAppUpdateArgs {
@@ -6829,8 +6877,24 @@ input SaasCompanyAppCreateInput {
   trialEndsAt: DateTime
   graceEndsAt: DateTime
   planName: String
+  plan: SaasPlanRelateToOneForCreateInput
+  planCost: Float
+  planFrequency: String
+  planCurrency: String
+  planStripePriceId: String
+  billingUser: UserRelateToOneForCreateInput
+  paymentMethod: SaasPaymentMethodRelateToOneForCreateInput
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
   activatedAt: DateTime
   createdAt: DateTime
+}
+
+input SaasPaymentMethodRelateToOneForCreateInput {
+  create: SaasPaymentMethodCreateInput
+  connect: SaasPaymentMethodWhereUniqueInput
 }
 
 type PosBranch {
@@ -8311,12 +8375,6 @@ input SaasPaymentUpdateInput {
   updatedAt: DateTime
 }
 
-input SaasPaymentMethodRelateToOneForUpdateInput {
-  create: SaasPaymentMethodCreateInput
-  connect: SaasPaymentMethodWhereUniqueInput
-  disconnect: Boolean
-}
-
 input SaasPaymentUpdateArgs {
   where: SaasPaymentWhereUniqueInput!
   data: SaasPaymentUpdateInput!
@@ -8335,11 +8393,6 @@ input SaasPaymentCreateInput {
   subscription: SaasCompanySubscriptionRelateToOneForCreateInput
   createdAt: DateTime
   updatedAt: DateTime
-}
-
-input SaasPaymentMethodRelateToOneForCreateInput {
-  create: SaasPaymentMethodCreateInput
-  connect: SaasPaymentMethodWhereUniqueInput
 }
 
 type SaasPaymentMethod {
@@ -8445,6 +8498,7 @@ input SaasPaymentMethodCreateInput {
 type SaasPlan {
   id: ID!
   name: String
+  app: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -8480,6 +8534,7 @@ input SaasPlanWhereInput {
   NOT: [SaasPlanWhereInput!]
   id: IDFilter
   name: StringFilter
+  app: StringFilter
   cost: FloatNullableFilter
   costOld: FloatNullableFilter
   referralUpfrontCommissionPct: FloatNullableFilter
@@ -8508,6 +8563,7 @@ input SaasCompanyManyRelationFilter {
 input SaasPlanOrderByInput {
   id: OrderDirection
   name: OrderDirection
+  app: OrderDirection
   cost: OrderDirection
   costOld: OrderDirection
   referralUpfrontCommissionPct: OrderDirection
@@ -8525,6 +8581,7 @@ input SaasPlanOrderByInput {
 
 input SaasPlanUpdateInput {
   name: String
+  app: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -8559,6 +8616,7 @@ input SaasPlanUpdateArgs {
 
 input SaasPlanCreateInput {
   name: String
+  app: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -15393,6 +15451,7 @@ type Mutation {
   syncBusinessLeadsFromGoogle(input: SyncBusinessLeadsFromGoogleInput!): SyncBusinessLeadsFromGoogleResult!
   syncLeadsFront(input: SyncLeadsFrontInput!): SyncLeadsFrontResult!
   createCompanySubscription(input: CreateCompanySubscriptionInput!): CreateCompanySubscriptionResult!
+  confirmCompanySubscription(stripeSubscriptionId: String!): CreateCompanySubscriptionResult!
   addOwnLead(input: AddOwnLeadInput!): AddOwnLeadResult!
   remainingCredits(companyId: ID): RemainingCreditsResult!
   purchaseCredits(input: PurchaseCreditsInput!): PurchaseCreditsResult!
@@ -15461,6 +15520,9 @@ type Mutation {
   requestPasswordReset(email: String!, product: String): Boolean!
   resetPassword(token: String!, password: String!, product: String): PasswordResetResult!
   changeMyPassword(currentPassword: String!, newPassword: String!, product: String): ChangeMyPasswordResult!
+  cancelCompanySubscription(companyId: ID, immediately: Boolean): CompanyBillingResult!
+  resumeCompanySubscription(companyId: ID): CompanyBillingResult!
+  changeCompanyPaymentMethod(companyId: ID, paymentMethodId: String!): CompanyBillingResult!
   generateDailyDigest(companyId: ID!, force: Boolean): DailyDigestResult!
   generateAiPlaybook(companyId: ID!, force: Boolean): DailyDigestResult!
   generateCompanyAiBrief(companyId: ID!, force: Boolean): CompanyAiBriefResult!
@@ -15510,6 +15572,12 @@ type Mutation {
   posQuickAddProduct(branchId: ID!, name: String!, priceCents: Int!, barcode: String, type: String, unit: String): PosCatalogItem!
   posSaveProduct(input: PosProductInput!): PosSaveProductResult!
   posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!): PosImportResult!
+  posSubscribe(planId: ID!, paymentMethodId: String!): PosBillingResult!
+  posSyncSubscription: PosBillingResult!
+  posChangePaymentMethod(paymentMethodId: String!): PosBillingResult!
+  posChangePlan(planId: ID!): PosBillingResult!
+  posCancelSubscription: PosBillingResult!
+  posResumeSubscription: PosBillingResult!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -16049,6 +16117,7 @@ type Query {
   adminSalesVelocity(input: AdminSalesVelocityInput): AdminSalesVelocity!
   companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
   findAnimalReportDuplicates(phone: String, phone2: String, animalTypeId: ID, name: String, sourceUrl: String, lat: Float, lng: Float, status: String, sex: String, color: String, breedId: ID, description: String, lostDate: DateTime, excludeAnimalId: ID): [AnimalReportDuplicate!]!
+  companyPayments(companyId: ID): [CompanyPayment!]!
   dailyDigest(companyId: ID!): DailyDigestResult!
   aiPlaybook(companyId: ID!): DailyDigestResult!
   companyAiBrief(companyId: ID!): CompanyAiBriefResult!
@@ -16106,6 +16175,7 @@ type Query {
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
   posLowStock(branchId: ID!, take: Int, skip: Int): PosLowStockPage!
   posDashboard(branchId: ID!, days: Int): PosDashboard!
+  posBilling: PosBilling!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -16365,11 +16435,20 @@ input CreateCompanySubscriptionInput {
   noDuplicatePaymentMethod: Boolean
 }
 
+"""
+requiresAction: the bank asks to confirm the charge (3D Secure). The browser confirms
+clientSecret with Stripe.js (intent "payment": confirmCardPayment, "setup": confirmCardSetup) and
+then calls confirmCompanySubscription(stripeSubscriptionId). Nothing changes until then.
+"""
 type CreateCompanySubscriptionResult {
   success: Boolean!
   message: String!
   subscriptionId: String
   paymentId: String
+  requiresAction: Boolean
+  clientSecret: String
+  intent: String
+  stripeSubscriptionId: String
 }
 
 input AddOwnLeadInput {
@@ -16465,6 +16544,13 @@ type UpdatePlanFeatureCatalogResult {
   message: String!
   plansUpdated: Int
   subscriptionsUpdated: Int
+}
+
+type CompanyBillingResult {
+  success: Boolean!
+  message: String!
+  clientSecret: String
+  intent: String
 }
 
 type SendTestEmailResult {
@@ -17538,6 +17624,13 @@ type PosImportResult {
   errors: [PosImportError!]!
 }
 
+type PosBillingResult {
+  status: String
+  clientSecret: String
+  intent: String
+  message: String
+}
+
 input StartDonationInput {
   """Patitas (1 = $25 MXN), 1 to 400."""
   unitCount: Int!
@@ -18406,12 +18499,36 @@ type SubscriptionData {
   currentPeriodEnd: String
 }
 
+type SubscriptionCard {
+  brand: String
+  last4: String
+  expMonth: Int
+  expYear: Int
+}
+
 type SubscriptionStatusResult {
   success: Boolean!
   message: String
   daysUntilNextBilling: Int
   subscriptionActive: Boolean
   subscription: SubscriptionData
+
+  """
+  Stripe will not renew it: it ends at currentPeriodEnd. Null when Stripe did not answer.
+  """
+  cancelAtPeriodEnd: Boolean
+
+  """The card Stripe charges for this plan (from the same Stripe call)."""
+  card: SubscriptionCard
+}
+
+type CompanyPayment {
+  id: ID!
+  amount: Float!
+  status: String!
+  createdAt: String!
+  notes: String
+  cardLast4: String
 }
 
 type PreviewWhatsAppChatExportResult {
@@ -20596,6 +20713,9 @@ type PosContextApp {
   status: String
   trialEndsAt: String
   graceEndsAt: String
+  currentPeriodEnd: String
+  cancelAtPeriodEnd: Boolean
+  subscribed: Boolean
 }
 
 type PosContextActor {
@@ -20718,6 +20838,48 @@ type PosDashboard {
   lastWeekSoFarCount: Int!
   openShifts: [PosDashboardShift!]!
   lowStockCount: Int!
+}
+
+type PosBillingPlan {
+  id: ID!
+  name: String!
+  priceCents: Int!
+  previousPriceCents: Int
+  currency: String!
+  frequency: String!
+  features: JSON
+  bestSeller: Boolean!
+}
+
+type PosBillingCard {
+  brand: String
+  last4: String
+  expMonth: String
+  expYear: String
+}
+
+type PosBillingPayment {
+  id: ID!
+  amountCents: Int!
+  status: String!
+  createdAt: String!
+  note: String
+}
+
+type PosBilling {
+  status: String
+  trialEndsAt: String
+  graceEndsAt: String
+  currentPeriodEnd: String
+  cancelAtPeriodEnd: Boolean!
+  subscribed: Boolean!
+  currentPlanId: ID
+  currentPlanName: String
+  currentPlanPriceCents: Int
+  currentPlanFrequency: String
+  card: PosBillingCard
+  plans: [PosBillingPlan!]!
+  payments: [PosBillingPayment!]!
 }
 
 type DonationWallEntry {

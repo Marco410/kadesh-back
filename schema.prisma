@@ -1419,19 +1419,36 @@ model SaasCompanySubscription {
 }
 
 model SaasCompanyApp {
-  id          String       @id @default(cuid())
-  company     SaasCompany? @relation("SaasCompanyApp_company", fields: [companyId], references: [id])
-  companyId   String?      @map("company")
-  app         String
-  status      String       @default("trial")
-  trialEndsAt DateTime?
-  graceEndsAt DateTime?
-  planName    String       @default("")
-  activatedAt DateTime?    @default(now())
-  createdAt   DateTime?    @default(now())
+  id                   String             @id @default(cuid())
+  company              SaasCompany?       @relation("SaasCompanyApp_company", fields: [companyId], references: [id])
+  companyId            String?            @map("company")
+  app                  String
+  status               String             @default("trial")
+  trialEndsAt          DateTime?
+  graceEndsAt          DateTime?
+  planName             String             @default("")
+  plan                 SaasPlan?          @relation("SaasCompanyApp_plan", fields: [planId], references: [id])
+  planId               String?            @map("plan")
+  planCost             Float?
+  planFrequency        String             @default("")
+  planCurrency         String             @default("")
+  planStripePriceId    String             @default("")
+  billingUser          User?              @relation("SaasCompanyApp_billingUser", fields: [billingUserId], references: [id])
+  billingUserId        String?            @map("billingUser")
+  paymentMethod        SaasPaymentMethod? @relation("SaasCompanyApp_paymentMethod", fields: [paymentMethodId], references: [id])
+  paymentMethodId      String?            @map("paymentMethod")
+  stripeCustomerId     String?
+  stripeSubscriptionId String?            @unique
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  activatedAt          DateTime?          @default(now())
+  createdAt            DateTime?          @default(now())
 
   @@unique([companyId, app])
   @@index([companyId])
+  @@index([planId])
+  @@index([billingUserId])
+  @@index([paymentMethodId])
 }
 
 model PosBranch {
@@ -1845,22 +1862,23 @@ model SaasPayment {
 }
 
 model SaasPaymentMethod {
-  id                    String        @id @default(cuid())
-  user                  User?         @relation("SaasPaymentMethod_user", fields: [userId], references: [id])
-  userId                String?       @map("user")
-  cardType              String        @default("")
-  lastFourDigits        String        @default("")
-  expMonth              String        @default("")
-  expYear               String        @default("")
-  stripeProcessorId     String        @default("")
-  stripePaymentMethodId String        @unique @default("")
-  address               String?
-  postalCode            String?
-  ownerName             String        @default("")
-  country               String?
-  saasPayments          SaasPayment[] @relation("SaasPayment_paymentMethod")
-  createdAt             DateTime?     @default(now())
-  updatedAt             DateTime?     @updatedAt
+  id                                String           @id @default(cuid())
+  user                              User?            @relation("SaasPaymentMethod_user", fields: [userId], references: [id])
+  userId                            String?          @map("user")
+  cardType                          String           @default("")
+  lastFourDigits                    String           @default("")
+  expMonth                          String           @default("")
+  expYear                           String           @default("")
+  stripeProcessorId                 String           @default("")
+  stripePaymentMethodId             String           @unique @default("")
+  address                           String?
+  postalCode                        String?
+  ownerName                         String           @default("")
+  country                           String?
+  saasPayments                      SaasPayment[]    @relation("SaasPayment_paymentMethod")
+  createdAt                         DateTime?        @default(now())
+  updatedAt                         DateTime?        @updatedAt
+  from_SaasCompanyApp_paymentMethod SaasCompanyApp[] @relation("SaasCompanyApp_paymentMethod")
 
   @@index([userId])
 }
@@ -1868,6 +1886,7 @@ model SaasPaymentMethod {
 model SaasPlan {
   id                               String                    @id @default(cuid())
   name                             String                    @default("")
+  app                              String                    @default("negocios")
   cost                             Float?
   costOld                          Float?
   referralUpfrontCommissionPct     Float?
@@ -1886,9 +1905,11 @@ model SaasPlan {
   saasSubscriptionLogs             SaasSubscriptionLog[]     @relation("SaasSubscriptionLog_plan")
   createdAt                        DateTime?                 @default(now())
   updatedAt                        DateTime?                 @updatedAt
+  from_SaasCompanyApp_plan         SaasCompanyApp[]          @relation("SaasCompanyApp_plan")
   from_SaasReferralCommission_plan SaasReferralCommission[]  @relation("SaasReferralCommission_plan")
 
   @@index([name])
+  @@index([app])
 }
 
 model SaasCredit {
@@ -3358,6 +3379,7 @@ model User {
   from_Review_user                         Review[]                   @relation("Review_user")
   from_SaasCompany_accountManager          SaasCompany[]              @relation("SaasCompany_accountManager")
   from_SaasCompanyNote_author              SaasCompanyNote[]          @relation("SaasCompanyNote_author")
+  from_SaasCompanyApp_billingUser          SaasCompanyApp[]           @relation("SaasCompanyApp_billingUser")
   from_PosStaff_user                       PosStaff[]                 @relation("PosStaff_user")
   from_SaasReferralCommission_referrer     SaasReferralCommission[]   @relation("SaasReferralCommission_referrer")
   from_SaasReferralCommission_referredUser SaasReferralCommission[]   @relation("SaasReferralCommission_referredUser")

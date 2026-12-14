@@ -1,5 +1,5 @@
 import { list } from "@keystone-6/core";
-import { relationship, select, text, timestamp } from "@keystone-6/core/fields";
+import { checkbox, float, relationship, select, text, timestamp } from "@keystone-6/core/fields";
 import { adminOnly, nobody } from "../../../utils/access/presets";
 import { getSessionCompanyId, isPlatformAdmin } from "../../../utils/access/tenant";
 import { clearPosAppStateCache } from "../../../utils/pos/app";
@@ -31,7 +31,9 @@ export default list({
   graphql: { maxTake: 100 },
   ui: {
     label: "Apps de la empresa",
-    listView: { initialColumns: ["company", "app", "status", "trialEndsAt", "graceEndsAt", "planName"] },
+    listView: {
+      initialColumns: ["company", "app", "status", "trialEndsAt", "graceEndsAt", "planName", "currentPeriodEnd"],
+    },
   },
   db: {
     extendPrismaSchema: (schema) => schema.replace(/\n\}\s*$/, "\n  @@unique([companyId, app])\n}"),
@@ -53,6 +55,23 @@ export default list({
     trialEndsAt: timestamp(),
     graceEndsAt: timestamp(),
     planName: text(),
+    /**
+     * Paid plan (Stripe subscription). Only the server writes these: `posSubscribe` and the Stripe
+     * webhook (utils/pos/billing.ts). `plan*` are a snapshot of what was contracted.
+     */
+    plan: relationship({ ref: "SaasPlan", many: false }),
+    planCost: float(),
+    planFrequency: text(),
+    planCurrency: text(),
+    planStripePriceId: text(),
+    /** Who pays: the account whose card and Stripe customer are used. */
+    billingUser: relationship({ ref: "User", many: false }),
+    paymentMethod: relationship({ ref: "SaasPaymentMethod", many: false }),
+    stripeCustomerId: text({ db: { isNullable: true } }),
+    stripeSubscriptionId: text({ isIndexed: "unique", db: { isNullable: true } }),
+    currentPeriodEnd: timestamp(),
+    /** The owner cancelled: it keeps working until `currentPeriodEnd`, then turns read-only. */
+    cancelAtPeriodEnd: checkbox({ defaultValue: false }),
     activatedAt: timestamp({ defaultValue: { kind: "now" } }),
     createdAt: timestamp({ defaultValue: { kind: "now" } }),
   },

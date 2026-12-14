@@ -20,6 +20,9 @@ const typeDefs = `
     status: String
     trialEndsAt: String
     graceEndsAt: String
+    currentPeriodEnd: String
+    cancelAtPeriodEnd: Boolean
+    subscribed: Boolean
   }
 
   type PosContextActor {
@@ -79,6 +82,9 @@ const resolver = {
       status: app.status,
       trialEndsAt: app.trialEndsAt?.toISOString() ?? null,
       graceEndsAt: app.graceEndsAt?.toISOString() ?? null,
+      currentPeriodEnd: app.currentPeriodEnd?.toISOString() ?? null,
+      cancelAtPeriodEnd: app.cancelAtPeriodEnd,
+      subscribed: app.subscribed,
     };
     const { actor, reason } = actorResult;
     if (!app.status || !actor) {

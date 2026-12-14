@@ -4,6 +4,7 @@ import nearbyPetPlaces from "./nearbyPetPlaces";
 import stripePaymentMethods from "./saas/stripePaymentMethods";
 import stripePlanCheck from "./saas/stripePlanCheck";
 import subscriptionStatus from "./saas/subscriptionStatus";
+import companyPayments from "./saas/companyPayments";
 import dailyDigest from "../ai/dailyDigest";
 import companyBrief from "../ai/companyBrief";
 import generateMarketInsight from "../ai/generateMarketInsight";
@@ -65,6 +66,7 @@ const customQuery = {
     ${stripePaymentMethods.typeDefs}
     ${stripePlanCheck.typeDefs}
     ${subscriptionStatus.typeDefs}
+    ${companyPayments.typeDefs}
     ${previewWhatsAppChatExport.typeDefs}
     ${companyWhatsappWebhookInfo.typeDefs}
     ${whatsappConversations.typeDefs}
@@ -121,6 +123,7 @@ const customQuery = {
     ${stripePaymentMethods.definition}
     ${stripePlanCheck.definition}
     ${subscriptionStatus.definition}
+    ${companyPayments.definition}
     ${dailyDigest.queryDefinition}
     ${companyBrief.queryDefinition}
     ${generateMarketInsight.queryDefinition}
@@ -180,6 +183,7 @@ const customQuery = {
     ...stripePaymentMethods.resolver,
     ...stripePlanCheck.resolver,
     ...subscriptionStatus.resolver,
+    ...companyPayments.resolver,
     ...dailyDigest.queryResolver,
     ...companyBrief.queryResolver,
     ...generateMarketInsight.queryResolver,

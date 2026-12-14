@@ -466,7 +466,8 @@ export const userWelcomeEmailHook = {
       await sendUserWelcomeEmail({
         to: String(email),
         displayName,
-        brand: userEmailBrand(item),
+        // A sign-up from Kadesh POS (attribution `app: "pos"`) gets the POS welcome, in its colors.
+        brand: item.signupAttribution?.app === "pos" ? "pos" : userEmailBrand(item),
       });
     } catch (err) {
       console.error("Error enviando correo de bienvenida:", err);
