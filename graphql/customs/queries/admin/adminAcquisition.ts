@@ -1,5 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { attributionChannel, type SignupAttribution } from "../../../../utils/analytics/attribution";
+import { attributionChannel, attributionLanding, type SignupAttribution } from "../../../../utils/analytics/attribution";
 import { loadCompanyMilestones } from "./milestones";
 import { adminPrisma, analyticsExcludedCompanyIds, assertPlatformAdmin, clampInt, daysAgo } from "./shared";
 
@@ -115,7 +115,8 @@ const resolver = {
 
       const channel = user?.referredById ? REFERRAL : attributionChannel(attribution);
       bump(channels, channel, activated, paid);
-      if (attribution?.landingPath) bump(landings, attribution.landingPath, activated, paid);
+      const landing = attributionLanding(attribution);
+      if (landing) bump(landings, landing, activated, paid);
       if (attribution?.utm_campaign) bump(campaigns, attribution.utm_campaign, activated, paid);
     }
 
