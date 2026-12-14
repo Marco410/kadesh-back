@@ -27123,6 +27123,1084 @@ var resolver = {
 var authenticateUserWithGoogle_default = { typeDefs, definition, resolver };
 
 // graphql/customs/mutations/auth/registerUser.ts
+var import_graphql5 = require("graphql");
+
+// utils/store/orders.ts
+var import_crypto7 = require("crypto");
+
+// utils/store/coupons.ts
+var MONEY_WHOLE = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
+var MONEY_CENTS = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2 });
+var MONEY = { format: (pesos) => (Number.isInteger(pesos) ? MONEY_WHOLE : MONEY_CENTS).format(pesos) };
+function no(code, message) {
+  return { applied: false, code, message };
+}
+function allocate(lines, discount) {
+  const perLine = /* @__PURE__ */ new Map();
+  const base = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  if (discount <= 0 || base <= 0) return perLine;
+  let left = discount;
+  lines.forEach((line, index) => {
+    const share = index === lines.length - 1 ? left : Math.min(left, Math.floor(discount * line.lineTotalCents / base));
+    perLine.set(line.variantId, Math.min(share, line.lineTotalCents));
+    left -= share;
+  });
+  return perLine;
+}
+async function evaluateCoupon(context, input) {
+  const code = normalizeCouponCode(input.code);
+  if (!code) return null;
+  const prisma = storePrisma(context);
+  const coupon = await prisma.storeCoupon.findUnique({
+    where: { code },
+    select: {
+      id: true,
+      code: true,
+      type: true,
+      value: true,
+      minSubtotalCents: true,
+      maxDiscountCents: true,
+      startsAt: true,
+      endsAt: true,
+      usageLimit: true,
+      usageLimitPerUser: true,
+      usedCount: true,
+      firstOrderOnly: true,
+      isActive: true,
+      categories: { select: { id: true } },
+      products: { select: { id: true } }
+    }
+  });
+  if (coupon instanceof Error) throw coupon;
+  const now = Date.now();
+  if (!coupon) return no(code, "Ese cup\xF3n no existe.");
+  if (coupon.isActive === false) return no(code, "Ese cup\xF3n ya no est\xE1 activo.");
+  if (coupon.startsAt && new Date(coupon.startsAt).getTime() > now) return no(code, "Ese cup\xF3n todav\xEDa no empieza.");
+  if (coupon.endsAt && new Date(coupon.endsAt).getTime() <= now) return no(code, "Ese cup\xF3n ya venci\xF3.");
+  if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) return no(code, "Ese cup\xF3n ya se agot\xF3.");
+  if (coupon.minSubtotalCents && input.subtotalCents < coupon.minSubtotalCents) {
+    return no(code, `Ese cup\xF3n aplica desde ${MONEY.format(coupon.minSubtotalCents / 100)} de compra.`);
+  }
+  if (input.userId) {
+    if (coupon.usageLimitPerUser != null) {
+      const used = await prisma.storeCouponRedemption.count({ where: { couponId: coupon.id, userId: input.userId } });
+      if (used instanceof Error) throw used;
+      if (Number(used) >= coupon.usageLimitPerUser) return no(code, "Ya usaste ese cup\xF3n.");
+    }
+    if (coupon.firstOrderOnly) {
+      const earlier = await prisma.storeOrder.count({
+        where: {
+          userId: input.userId,
+          OR: [
+            { paymentStatus: { in: [STORE_PAYMENT_STATUS.PAID, STORE_PAYMENT_STATUS.REFUNDED] } },
+            {
+              couponCode: coupon.code,
+              status: STORE_ORDER_STATUS.OPEN,
+              paymentStatus: { in: [STORE_PAYMENT_STATUS.PENDING, STORE_PAYMENT_STATUS.IN_REVIEW] }
+            }
+          ]
+        }
+      });
+      if (earlier instanceof Error) throw earlier;
+      if (Number(earlier) > 0) return no(code, "Ese cup\xF3n es solo para tu primera compra.");
+    }
+  }
+  const categoryIds = new Set(coupon.categories.map((category) => category.id));
+  const productIds = new Set(coupon.products.map((product) => product.id));
+  const scoped = categoryIds.size > 0 || productIds.size > 0;
+  const eligible = input.lines.filter(
+    (line) => line.lineTotalCents > 0 && (!scoped || line.productId && productIds.has(line.productId) || line.categoryId && categoryIds.has(line.categoryId) || line.parentCategoryId && categoryIds.has(line.parentCategoryId))
+  );
+  if (eligible.length === 0) return no(code, "Ese cup\xF3n no aplica a los productos de tu carrito.");
+  if (coupon.type === STORE_COUPON_TYPE.FREE_SHIPPING) {
+    if (input.shippingCents <= 0) return no(code, "Tu env\xEDo ya es gratis: guarda ese cup\xF3n para otra compra.");
+    return {
+      applied: true,
+      code,
+      couponId: coupon.id,
+      discountCents: 0,
+      freeShipping: true,
+      perLine: /* @__PURE__ */ new Map(),
+      message: "Cup\xF3n aplicado: env\xEDo gratis."
+    };
+  }
+  const eligibleTotal = eligible.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  let discount = coupon.type === STORE_COUPON_TYPE.PERCENT ? Math.floor(eligibleTotal * Math.min(100, Math.max(0, coupon.value)) / 100) : Math.max(0, coupon.value);
+  if (coupon.maxDiscountCents) discount = Math.min(discount, coupon.maxDiscountCents);
+  discount = Math.min(discount, eligibleTotal);
+  discount = Math.min(discount, Math.max(0, input.subtotalCents + input.shippingCents - STORE_MIN_ORDER_TOTAL_CENTS));
+  if (discount <= 0) return no(code, "Ese cup\xF3n no aplica a un pedido de este monto.");
+  return {
+    applied: true,
+    code,
+    couponId: coupon.id,
+    discountCents: discount,
+    freeShipping: false,
+    perLine: allocate(eligible, discount),
+    message: `Cup\xF3n aplicado: ${MONEY.format(discount / 100)} de descuento.`
+  };
+}
+async function reserveCoupon(context, input) {
+  const prisma = storePrisma(context);
+  const taken = await prisma.$queryRaw`
+    UPDATE "StoreCoupon" SET "usedCount" = "usedCount" + 1
+    WHERE "id" = ${input.couponId} AND "isActive" = true
+      AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")
+    RETURNING "id", "usageLimitPerUser"
+  `;
+  if (taken instanceof Error) throw taken;
+  const coupon = taken[0];
+  if (!coupon) return false;
+  const created = await prisma.storeCouponRedemption.create({
+    data: {
+      key: `${input.couponId}:${input.orderId}`,
+      coupon: { connect: { id: input.couponId } },
+      order: { connect: { id: input.orderId } },
+      user: { connect: { id: input.userId } },
+      discountCents: input.discountCents
+    }
+  });
+  if (created instanceof Error) {
+    const undone = await prisma.$queryRaw`
+      UPDATE "StoreCoupon" SET "usedCount" = GREATEST(0, "usedCount" - 1) WHERE "id" = ${input.couponId} RETURNING "id"
+    `;
+    if (undone instanceof Error) console.error("[store] could not undo coupon use:", input.couponId, undone);
+    throw created;
+  }
+  if (coupon.usageLimitPerUser != null) {
+    const mine = await prisma.storeCouponRedemption.count({ where: { couponId: input.couponId, userId: input.userId } });
+    if (mine instanceof Error) throw mine;
+    if (Number(mine) > coupon.usageLimitPerUser) {
+      await releaseStoreOrderCoupon(context, input.orderId);
+      return false;
+    }
+  }
+  return true;
+}
+async function releaseStoreOrderCoupon(context, orderId) {
+  try {
+    const rows2 = await storePrisma(context).$queryRaw`
+      WITH gone AS (
+        DELETE FROM "StoreCouponRedemption" r WHERE r."order" = ${orderId} RETURNING r."coupon" AS coupon
+      )
+      UPDATE "StoreCoupon" c SET "usedCount" = GREATEST(0, c."usedCount" - g.n)
+      FROM (SELECT coupon, count(*)::int AS n FROM gone WHERE coupon IS NOT NULL GROUP BY coupon) g
+      WHERE c."id" = g.coupon
+      RETURNING c."id"
+    `;
+    if (rows2 instanceof Error) throw rows2;
+  } catch (error) {
+    console.error("[store] could not release the coupon of an order:", orderId, error);
+  }
+}
+
+// utils/store/emails.ts
+var MONEY2 = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+function formatStoreMoney(cents) {
+  return MONEY2.format((Number(cents) || 0) / 100);
+}
+function storeOrderUrl(orderNumber) {
+  return petSiteUrl(`/perfil?tab=pedidos&pedido=${encodeURIComponent(orderNumber)}`);
+}
+function formatDeadline(date) {
+  if (!date) return "";
+  return new Date(date).toLocaleString("es-MX", {
+    day: "numeric",
+    month: "long",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/Mexico_City"
+  });
+}
+function storeProofWhatsappUrl(phone, order) {
+  const text125 = [
+    `Hola, te mando el comprobante de mi transferencia del pedido ${order.number}.`,
+    "",
+    `Total: ${formatStoreMoney(order.totalCents)}`,
+    `Concepto: ${order.number}`,
+    ...order.customerName ? [`A nombre de: ${order.customerName}`] : [],
+    "",
+    "Productos:",
+    ...order.items.map((item) => `\u2022 ${item.quantity} \xD7 ${item.name}${item.variantTitle ? ` (${item.variantTitle})` : ""}`),
+    "",
+    "Adjunto la foto del comprobante."
+  ].join("\n");
+  return `https://wa.me/52${phone.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(text125)}`;
+}
+async function sendStoreOrderEmail(context, orderId, kind, extra = {}) {
+  try {
+    const order = await storePrisma(context).storeOrder.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        number: true,
+        email: true,
+        customerName: true,
+        subtotalCents: true,
+        couponCode: true,
+        couponDiscountCents: true,
+        subscriptionDiscountCents: true,
+        shippingCents: true,
+        totalCents: true,
+        expiresAt: true,
+        cancelReason: true,
+        items: {
+          select: {
+            name: true,
+            variantTitle: true,
+            quantity: true,
+            totalCents: true,
+            product: { select: { slug: true, status: true } }
+          },
+          take: 50
+        }
+      }
+    });
+    if (order instanceof Error) throw order;
+    const to = order?.email?.trim();
+    if (!order || !to) return;
+    const url = storeOrderUrl(order.number);
+    const name = order.customerName?.trim().split(/\s+/)[0] || "ah\xED";
+    const itemsTable = emailInfoTable([
+      ...order.items.map((item) => [
+        `${escapeHtml(item.name)}${item.variantTitle ? ` (${escapeHtml(item.variantTitle)})` : ""} \xD7 ${item.quantity}`,
+        escapeHtml(formatStoreMoney(item.totalCents))
+      ]),
+      ...Number(order.couponDiscountCents) > 0 ? [[`Cup\xF3n ${escapeHtml(order.couponCode ?? "")}`, `\u2212${escapeHtml(formatStoreMoney(order.couponDiscountCents))}`]] : [],
+      ...Number(order.subscriptionDiscountCents) > 0 ? [["Descuento por pedido recurrente", `\u2212${escapeHtml(formatStoreMoney(order.subscriptionDiscountCents))}`]] : [],
+      ["Env\xEDo", order.shippingCents > 0 ? escapeHtml(formatStoreMoney(order.shippingCents)) : "Gratis"],
+      ["Total", `<strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>`]
+    ]);
+    let subject = "";
+    let title = "";
+    let preheader = "";
+    let body = "";
+    if (kind === "placed_transfer") {
+      const settings = await getStoreSettings(context);
+      subject = `Tu pedido ${order.number}: datos para la transferencia`;
+      title = "Falta tu transferencia";
+      const whatsapp = settings.supportWhatsapp;
+      preheader = `Transfiere ${formatStoreMoney(order.totalCents)} y ${whatsapp ? "m\xE1ndanos tu comprobante por WhatsApp" : "sube tu comprobante"}.`;
+      body = `
+        ${emailParagraph(`Apartamos tu pedido <strong>${escapeHtml(order.number)}</strong>. Para confirmarlo, transfiere el total y ${whatsapp ? "m\xE1ndanos la foto de tu comprobante por WhatsApp" : "sube tu comprobante"}.`)}
+        ${emailInfoTable([
+        ["Monto", `<strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>`],
+        ["Banco", escapeHtml(settings.bankName || "\u2014")],
+        ["Beneficiario", escapeHtml(settings.bankBeneficiary || "\u2014")],
+        ["CLABE", escapeHtml(settings.bankClabe || "\u2014")],
+        ["Concepto", escapeHtml(order.number)]
+      ])}
+        ${settings.bankNote ? emailParagraph(escapeHtml(settings.bankNote)) : ""}
+        ${order.expiresAt ? emailCallout("pet", `Tienes hasta el <strong>${escapeHtml(formatDeadline(order.expiresAt))}</strong>. Despu\xE9s el pedido se cancela solo.`) : ""}
+        ${whatsapp ? emailButton("pet", "Mandar comprobante por WhatsApp", storeProofWhatsappUrl(whatsapp, order)) : emailButton("pet", "Subir mi comprobante", url)}
+        ${itemsTable}`;
+    } else if (kind === "paid") {
+      subject = `Recibimos tu pago: pedido ${order.number}`;
+      title = "\xA1Gracias por tu compra!";
+      preheader = `Tu pedido ${order.number} est\xE1 pagado y lo estamos preparando.`;
+      body = `
+        ${emailParagraph(`Recibimos el pago de tu pedido <strong>${escapeHtml(order.number)}</strong>. Ya lo estamos preparando y te avisamos en cuanto salga.`)}
+        ${itemsTable}
+        ${emailButton("pet", "Ver mi pedido", url)}`;
+    } else if (kind === "shipped") {
+      subject = `Tu pedido ${order.number} va en camino`;
+      title = "Tu pedido va en camino";
+      preheader = extra.trackingCode ? `Gu\xEDa ${extra.trackingCode}` : "Ya sali\xF3 hacia tu direcci\xF3n.";
+      const tracking = [];
+      if (extra.carrier) tracking.push(["Paqueter\xEDa", escapeHtml(extra.carrier)]);
+      if (extra.trackingCode) tracking.push(["Gu\xEDa", escapeHtml(extra.trackingCode)]);
+      body = `
+        ${emailParagraph(`Un paquete de tu pedido <strong>${escapeHtml(order.number)}</strong> ya sali\xF3 hacia tu direcci\xF3n.`)}
+        ${tracking.length ? emailInfoTable(tracking) : ""}
+        ${emailButton("pet", extra.trackingUrl ? "Rastrear mi paquete" : "Ver mi pedido", extra.trackingUrl || url)}`;
+    } else if (kind === "delivered") {
+      subject = `Entregamos tu pedido ${order.number}`;
+      title = "Tu pedido lleg\xF3";
+      preheader = "Cu\xE9ntanos qu\xE9 te pareci\xF3.";
+      const reviewable = order.items.filter((item) => item.product?.slug && item.product.status === "active").slice(0, 5);
+      body = `
+        ${emailParagraph(`Tu pedido <strong>${escapeHtml(order.number)}</strong> aparece como entregado. Si algo no lleg\xF3 bien, responde a este correo y lo resolvemos.`)}
+        ${reviewable.length > 0 ? `${emailParagraph("\xBFQu\xE9 te parecieron? Tu rese\xF1a le ayuda a otras personas a elegir, y ganas huellitas por cada producto que rese\xF1es.")}
+        ${reviewable.map((item) => emailButton("pet", `Rese\xF1ar ${item.name.slice(0, 40)}`, petSiteUrl(`/tienda/${item.product.slug}#resenas`))).join("")}` : ""}
+        ${emailButton("pet", "Ver mi pedido", url)}`;
+    } else if (kind === "transfer_rejected") {
+      subject = `No pudimos confirmar tu transferencia: pedido ${order.number}`;
+      title = "No pudimos confirmar tu transferencia";
+      const whatsapp = (await getStoreSettings(context)).supportWhatsapp;
+      preheader = whatsapp ? "M\xE1ndanos de nuevo tu comprobante." : "Sube de nuevo tu comprobante.";
+      body = `
+        ${emailParagraph(`Revisamos el comprobante de tu pedido <strong>${escapeHtml(order.number)}</strong> y no pudimos confirmar el pago.`)}
+        ${extra.note ? emailCallout("pet", escapeHtml(extra.note)) : ""}
+        ${order.expiresAt ? emailParagraph(`Puedes mandar otro hasta el <strong>${escapeHtml(formatDeadline(order.expiresAt))}</strong>.`) : ""}
+        ${whatsapp ? emailButton("pet", "Mandar comprobante por WhatsApp", storeProofWhatsappUrl(whatsapp, order)) : emailButton("pet", "Subir otro comprobante", url)}`;
+    } else if (kind === "refunded") {
+      subject = `Reembolsamos tu pedido ${order.number}`;
+      title = "Reembolsamos tu pedido";
+      preheader = `${formatStoreMoney(order.totalCents)} de vuelta.`;
+      body = `
+        ${emailParagraph(`Cancelamos tu pedido <strong>${escapeHtml(order.number)}</strong> y te devolvimos <strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>. Con tarjeta, el banco puede tardar de 5 a 10 d\xEDas h\xE1biles en mostrarlo.`)}
+        ${extra.note ? emailCallout("pet", escapeHtml(extra.note)) : ""}
+        ${emailButton("pet", "Ver mi pedido", url)}`;
+    } else {
+      subject = `Cancelamos tu pedido ${order.number}`;
+      title = "Tu pedido se cancel\xF3";
+      preheader = "No se hizo ning\xFAn cobro.";
+      body = `
+        ${emailParagraph(`El pedido <strong>${escapeHtml(order.number)}</strong> se cancel\xF3 y no se hizo ning\xFAn cobro.`)}
+        ${extra.note || order.cancelReason ? emailCallout("pet", escapeHtml(extra.note || order.cancelReason || "")) : ""}
+        ${emailButton("pet", "Volver a la tienda", petSiteUrl("/tienda"))}`;
+    }
+    await sendEmail({
+      to,
+      subject,
+      html: renderEmailLayout({
+        brand: "pet",
+        preheader,
+        eyebrow: "Tienda",
+        title,
+        bodyHtml: `${emailGreeting(name)}${body}`,
+        footerNote: `Recibiste este correo por tu pedido ${order.number} en la tienda de Kadesh Pet.`
+      }),
+      fromName: EMAIL_BRANDS.pet.name
+    });
+  } catch (error) {
+    console.error("[store] could not send order email:", kind, orderId, error);
+  }
+}
+function storeSubscriptionUrl(subscriptionId) {
+  return petSiteUrl(`/perfil?tab=recurrentes&recurrente=${encodeURIComponent(subscriptionId)}`);
+}
+function formatDay(ymd) {
+  if (!ymd) return "";
+  return (/* @__PURE__ */ new Date(`${ymd}T12:00:00.000Z`)).toLocaleDateString("es-MX", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "America/Mexico_City"
+  });
+}
+async function sendStoreSubscriptionEmail(kind, input) {
+  try {
+    const to = input.to.trim();
+    if (!to) return;
+    const manageUrl = storeSubscriptionUrl(input.subscriptionId);
+    const label = escapeHtml(input.label);
+    const linesTable = input.lines && input.lines.length ? emailInfoTable([
+      ...input.lines.map((line) => [
+        `${escapeHtml(line.name)} \xD7 ${line.quantity}`,
+        escapeHtml(formatStoreMoney(line.totalCents))
+      ]),
+      ...typeof input.totalCents === "number" ? [["Total estimado", `<strong>${escapeHtml(formatStoreMoney(input.totalCents))}</strong>`]] : []
+    ]) : "";
+    const raises = input.raises ?? [];
+    const raisesTable = raises.length ? emailInfoTable(
+      raises.map((raise) => [
+        escapeHtml(raise.name),
+        `${escapeHtml(formatStoreMoney(raise.fromCents))} \u2192 <strong>${escapeHtml(formatStoreMoney(raise.toCents))}</strong>${raise.needsConfirmation ? " (necesita tu confirmaci\xF3n)" : ""}`
+      ])
+    ) : "";
+    let subject = "";
+    let title = "";
+    let preheader = "";
+    let body = "";
+    if (kind === "upcoming") {
+      const day = formatDay(input.runDate);
+      subject = `Tu pedido recurrente se crea el ${day}`;
+      title = "Se acerca tu pedido recurrente";
+      preheader = typeof input.totalCents === "number" ? `Total estimado: ${formatStoreMoney(input.totalCents)}.` : "Puedes editarlo o saltarlo.";
+      body = `
+        ${emailParagraph(`El <strong>${escapeHtml(day)}</strong> creamos y cobramos ${label} a tu tarjeta guardada. Si quieres cambiar algo, todav\xEDa est\xE1s a tiempo: puedes editarlo, saltar esta entrega o pausarlo.`)}
+        ${linesTable}
+        ${raises.length ? emailParagraph("Estos precios cambiaron desde la \xFAltima vez:") + raisesTable : ""}
+        ${raises.some((raise) => raise.needsConfirmation) ? emailCallout("pet", "Los productos marcados no se incluyen hasta que aceptes su precio nuevo.") : ""}
+        ${emailButton("pet", "Revisar mi pedido recurrente", manageUrl)}`;
+    } else if (kind === "payment_failed") {
+      subject = `No pudimos cobrar tu pedido recurrente${input.orderNumber ? ` ${input.orderNumber}` : ""}`;
+      title = "No pudimos procesar tu pago";
+      preheader = "Tu pedido est\xE1 pendiente de pago.";
+      const retries = input.retriesLeft ?? 0;
+      body = `
+        ${emailParagraph(`Intentamos cobrar ${label}${input.orderNumber ? ` (pedido <strong>${escapeHtml(input.orderNumber)}</strong>)` : ""} y el banco no lo acept\xF3. Tu pedido est\xE1 apartado y pendiente de pago.`)}
+        ${input.reason ? emailCallout("pet", escapeHtml(input.reason)) : ""}
+        ${emailParagraph(
+        retries > 0 ? `Lo intentaremos de nuevo en dos d\xEDas (${retries === 1 ? "queda 1 intento" : `quedan ${retries} intentos`}). Si quieres, cambia tu tarjeta o paga ahora para que salga antes.` : "Cambia tu tarjeta o paga ahora para que no se cancele."
+      )}
+        ${emailButton("pet", "Cambiar tarjeta o pagar", manageUrl)}`;
+    } else if (kind === "paused") {
+      subject = "Pausamos tu pedido recurrente";
+      title = "Tu pedido recurrente est\xE1 en pausa";
+      preheader = "No pudimos cobrarlo despu\xE9s de varios intentos.";
+      body = `
+        ${emailParagraph(`Intentamos cobrar ${label} varias veces sin \xE9xito, as\xED que cancelamos el pedido${input.orderNumber ? ` <strong>${escapeHtml(input.orderNumber)}</strong>` : ""} sin hacer ning\xFAn cargo y pausamos tus entregas.`)}
+        ${emailParagraph("Cuando cambies tu tarjeta, tu pedido recurrente vuelve a funcionar en la siguiente fecha.")}
+        ${emailButton("pet", "Cambiar mi tarjeta", manageUrl)}`;
+    } else {
+      subject = "Cambi\xF3 el precio de tu pedido recurrente";
+      title = "Un precio subi\xF3";
+      preheader = "Confirma el precio nuevo para seguir recibi\xE9ndolo.";
+      body = `
+        ${emailParagraph(`Subi\xF3 el precio de algunos productos de ${label}. Para no cobrarte de m\xE1s sin avisar, los dejamos fuera de esta entrega hasta que aceptes el precio nuevo.`)}
+        ${raisesTable}
+        ${emailButton("pet", "Revisar precios", manageUrl)}`;
+    }
+    await sendEmail({
+      to,
+      subject,
+      html: renderEmailLayout({
+        brand: "pet",
+        preheader,
+        eyebrow: "Pedidos recurrentes",
+        title,
+        bodyHtml: `${emailGreeting(input.firstName || "ah\xED")}${body}`,
+        footerNote: "Recibiste este correo porque tienes un pedido recurrente en la tienda de Kadesh Pet."
+      }),
+      fromName: EMAIL_BRANDS.pet.name
+    });
+  } catch (error) {
+    console.error("[store] could not send recurring order email:", kind, input.subscriptionId, error);
+  }
+}
+
+// utils/store/orders.ts
+function unwrap3(value) {
+  if (value instanceof Error) throw value;
+  return value;
+}
+var NUMBER_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+function newStoreOrderNumber() {
+  let code = "";
+  for (let i = 0; i < 8; i += 1) code += NUMBER_ALPHABET[(0, import_crypto7.randomInt)(NUMBER_ALPHABET.length)];
+  return `KP-${code}`;
+}
+function isUniqueViolation(error) {
+  const text125 = error instanceof Error ? `${error.message} ${error.code ?? ""}` : String(error);
+  const prismaCode = error?.extensions?.prisma?.code ?? error?.code;
+  return prismaCode === "P2002" || /23505|unique constraint|duplicate key/i.test(text125);
+}
+async function addStoreOrderEvent(context, input) {
+  try {
+    const created = await storePrisma(context).storeOrderEvent.create({
+      data: {
+        order: { connect: { id: input.orderId } },
+        type: input.type,
+        ...input.actorId ? { actor: { connect: { id: input.actorId } } } : {},
+        message: input.message ?? "",
+        isPublic: Boolean(input.isPublic),
+        fromStatus: input.fromStatus ?? "",
+        toStatus: input.toStatus ?? "",
+        metadata: input.metadata ?? void 0
+      }
+    });
+    if (created instanceof Error) throw created;
+  } catch (error) {
+    console.error("[store] could not write order event:", input.type, input.orderId, error);
+  }
+}
+async function createStoreOrderRow(context, params) {
+  const prisma = storePrisma(context);
+  const { buyer, quote, address } = params;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const number = newStoreOrderNumber();
+    const created = await prisma.storeOrder.create({
+      data: {
+        number,
+        checkoutKey: params.checkoutKey,
+        user: { connect: { id: buyer.id } },
+        ...params.subscriptionId ? { subscription: { connect: { id: params.subscriptionId } } } : {},
+        customerName: buyer.name || address.recipientName,
+        email: buyer.email,
+        phone: buyer.phone || address.phone,
+        channel: params.channel,
+        guestCheckout: params.guestCheckout,
+        unitsCount: quote.itemsCount,
+        subtotalCents: quote.subtotalCents,
+        couponCode: quote.couponApplied ? quote.couponCode : null,
+        couponDiscountCents: quote.couponDiscountCents,
+        subscriptionDiscountCents: quote.subscriptionDiscountCents,
+        shippingCents: quote.shippingCents,
+        totalCents: quote.totalCents,
+        costCents: quote.costCents,
+        paymentMethod: params.paymentMethod,
+        expiresAt: params.expiresAt,
+        shipRecipientName: address.recipientName,
+        shipPhone: address.phone,
+        shipStreet: address.street,
+        shipExteriorNumber: address.exteriorNumber,
+        shipInteriorNumber: address.interiorNumber,
+        shipNeighborhood: address.neighborhood,
+        shipCity: address.city,
+        shipStateCode: address.stateCode,
+        shipPostalCode: address.postalCode,
+        shipReferences: address.references,
+        customerNote: params.customerNote,
+        searchText: normalizeSearchText(
+          [number, buyer.name, address.recipientName, buyer.email, buyer.phone, address.phone].filter(Boolean).join(" ")
+        ),
+        items: {
+          create: quote.lines.map((line) => ({
+            ...line.productId ? { product: { connect: { id: line.productId } } } : {},
+            variant: { connect: { id: line.variantId } },
+            name: line.name,
+            variantTitle: line.variantTitle ?? "",
+            sku: line.sku ?? "",
+            source: line.source,
+            externalId: line.externalId,
+            dropiVariationId: line.dropiVariationId,
+            dropiSupplierId: line.dropiSupplierId,
+            unitPriceCents: line.unitPriceCents,
+            unitCostCents: line.unitCostCents,
+            discountCents: line.discountCents,
+            quantity: line.quantity,
+            totalCents: line.lineTotalCents,
+            reservedQuantity: line.tracked ? line.quantity : 0
+          }))
+        }
+      },
+      select: { id: true, number: true }
+    });
+    if (created instanceof Error) {
+      if (isUniqueViolation(created) && params.checkoutKey) {
+        const other = await prisma.storeOrder.findUnique({ where: { checkoutKey: params.checkoutKey }, select: { id: true } });
+        if (other && !(other instanceof Error)) return "duplicate";
+      }
+      if (isUniqueViolation(created) && attempt < 4) continue;
+      throw created;
+    }
+    return created;
+  }
+  throw new Error("Could not generate an order number");
+}
+async function recomputeProducts(context, productIds) {
+  for (const productId of new Set(productIds.filter((id) => Boolean(id)))) {
+    await recomputeStoreProductTotals(context, productId);
+  }
+}
+async function reserveStoreStock(context, lines) {
+  const prisma = storePrisma(context);
+  const taken = [];
+  for (const line of lines) {
+    if (!line.tracked || line.quantity < 1) continue;
+    const rows2 = await prisma.$queryRaw`
+      UPDATE "StoreProductVariant" SET "stock" = "stock" - ${line.quantity}::int
+      WHERE "id" = ${line.variantId} AND "stock" >= ${line.quantity}::int
+      RETURNING "id"
+    `;
+    if (rows2 instanceof Error || rows2.length === 0) {
+      await releaseStoreStock(context, taken);
+      if (rows2 instanceof Error) throw rows2;
+      return null;
+    }
+    taken.push({ variantId: line.variantId, productId: line.productId, quantity: line.quantity });
+  }
+  await recomputeProducts(context, taken.map((entry) => entry.productId));
+  return taken;
+}
+async function releaseStoreStock(context, taken) {
+  const prisma = storePrisma(context);
+  for (const entry of taken) {
+    const rows2 = await prisma.$queryRaw`
+      UPDATE "StoreProductVariant" SET "stock" = "stock" + ${entry.quantity}::int WHERE "id" = ${entry.variantId} RETURNING "id"
+    `;
+    if (rows2 instanceof Error) console.error("[store] could not release stock:", entry.variantId, rows2);
+  }
+  await recomputeProducts(context, taken.map((entry) => entry.productId));
+}
+async function restoreStoreOrderStock(context, orderId) {
+  const rows2 = await storePrisma(context).$queryRaw`
+    WITH held AS (
+      SELECT i."id", i."variant", i."reservedQuantity" AS qty
+      FROM "StoreOrderItem" i
+      WHERE i."order" = ${orderId} AND i."reservedQuantity" > 0 AND i."variant" IS NOT NULL
+      FOR UPDATE
+    ),
+    zeroed AS (
+      UPDATE "StoreOrderItem" i SET "reservedQuantity" = 0 FROM held WHERE i."id" = held."id"
+      RETURNING held."variant" AS variant, held.qty AS qty
+    )
+    UPDATE "StoreProductVariant" v SET "stock" = v."stock" + r.qty
+    FROM (SELECT variant, sum(qty)::int AS qty FROM zeroed GROUP BY variant) r
+    WHERE v."id" = r.variant
+    RETURNING v."product" AS "productId"
+  `;
+  if (rows2 instanceof Error) throw rows2;
+  await recomputeProducts(context, rows2.map((row) => row.productId));
+}
+async function orderBrief(context, orderId) {
+  const order = await storePrisma(context).storeOrder.findUnique({
+    where: { id: orderId },
+    select: { id: true, number: true, userId: true, totalCents: true, customerName: true }
+  });
+  if (order instanceof Error) throw order;
+  return order;
+}
+function notifyBuyer(context, order, type, title, body) {
+  if (!order.userId) return;
+  void notify(context, {
+    audience: [order.userId],
+    product: "pet",
+    type,
+    title,
+    body,
+    entityType: "StoreOrder",
+    entityId: order.id,
+    url: storeOrderUrl(order.number)
+  });
+}
+function notifyAdmins(context, order, type, title, body) {
+  void notify(context, {
+    audience: "platform_admins",
+    product: "pet",
+    type,
+    title,
+    body,
+    entityType: "StoreOrder",
+    entityId: order.id,
+    metadata: { orderNumber: order.number }
+  });
+}
+var UNPAID = [STORE_PAYMENT_STATUS.PENDING, STORE_PAYMENT_STATUS.IN_REVIEW, STORE_PAYMENT_STATUS.FAILED];
+var OPEN_ATTEMPTS = [
+  STORE_PAYMENT_ATTEMPT_STATUS.PENDING,
+  STORE_PAYMENT_ATTEMPT_STATUS.IN_REVIEW,
+  STORE_PAYMENT_ATTEMPT_STATUS.FAILED
+];
+async function settlePayment(context, orderId, input) {
+  const updated = await storePrisma(context).storePayment.updateMany({
+    where: { orderId, provider: input.provider, status: { in: OPEN_ATTEMPTS } },
+    data: {
+      status: STORE_PAYMENT_ATTEMPT_STATUS.SUCCEEDED,
+      errorMessage: "",
+      ...input.stripeChargeId ? { stripeChargeId: input.stripeChargeId } : {},
+      ...input.stripePaymentIntentId ? { stripePaymentIntentId: input.stripePaymentIntentId } : {},
+      ...input.reviewedById ? { reviewedById: input.reviewedById, reviewedAt: /* @__PURE__ */ new Date() } : {}
+    }
+  });
+  if (updated instanceof Error) console.error("[store] could not settle payment:", orderId, updated);
+}
+async function createShipments(context, orderId) {
+  const prisma = storePrisma(context);
+  const items = unwrap3(
+    await prisma.storeOrderItem.findMany({
+      where: { orderId },
+      select: { id: true, source: true, dropiSupplierId: true }
+    })
+  );
+  const groups = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const dropi = item.source === STORE_PRODUCT_SOURCE.DROPI;
+    const key = dropi ? `dropi:${item.dropiSupplierId ?? "none"}` : "own";
+    const group = groups.get(key) ?? {
+      provider: dropi ? STORE_SHIPMENT_PROVIDER.DROPI : STORE_SHIPMENT_PROVIDER.OWN,
+      supplierId: dropi ? item.dropiSupplierId : null,
+      itemIds: []
+    };
+    group.itemIds.push(item.id);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    const created = await prisma.storeShipment.create({
+      data: {
+        order: { connect: { id: orderId } },
+        provider: group.provider,
+        status: group.provider === STORE_SHIPMENT_PROVIDER.DROPI ? STORE_SHIPMENT_STATUS.PENDING_APPROVAL : STORE_SHIPMENT_STATUS.PENDING,
+        dropiSupplierId: group.supplierId,
+        items: { connect: group.itemIds.map((id) => ({ id })) }
+      }
+    });
+    if (created instanceof Error) throw created;
+  }
+}
+async function bumpSalesCount(context, orderId, sign) {
+  const rows2 = await storePrisma(context).$queryRaw`
+    UPDATE "StoreProduct" p SET "salesCount" = GREATEST(0, COALESCE(p."salesCount", 0) + ${sign}::int * s.qty)
+    FROM (
+      SELECT i."product" AS product, sum(i."quantity")::int AS qty
+      FROM "StoreOrderItem" i WHERE i."order" = ${orderId} AND i."product" IS NOT NULL GROUP BY i."product"
+    ) s
+    WHERE p."id" = s.product
+    RETURNING p."id"
+  `;
+  if (rows2 instanceof Error) console.error("[store] could not update sales count:", orderId, rows2);
+}
+async function markStoreOrderPaid(context, orderId, input) {
+  const prisma = storePrisma(context);
+  const claimed = unwrap3(
+    await prisma.storeOrder.updateMany({
+      where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: { in: UNPAID } },
+      data: { paymentStatus: STORE_PAYMENT_STATUS.PAID, paidAt: /* @__PURE__ */ new Date(), expiresAt: null }
+    })
+  );
+  if (claimed.count !== 1) {
+    const late = unwrap3(
+      await prisma.storeOrder.updateMany({
+        where: { id: orderId, status: STORE_ORDER_STATUS.CANCELLED, paymentStatus: { in: UNPAID } },
+        data: { paymentStatus: STORE_PAYMENT_STATUS.PAID, paidAt: /* @__PURE__ */ new Date() }
+      })
+    );
+    if (late.count === 1) {
+      const order2 = await orderBrief(context, orderId);
+      const reopened = await prisma.storePayment.updateMany({
+        where: { orderId, provider: input.provider, status: STORE_PAYMENT_ATTEMPT_STATUS.CANCELLED },
+        data: { status: STORE_PAYMENT_ATTEMPT_STATUS.PENDING }
+      });
+      if (reopened instanceof Error) console.error("[store] could not reopen payment:", orderId, reopened);
+      await settlePayment(context, orderId, input);
+      await addStoreOrderEvent(context, {
+        orderId,
+        type: STORE_ORDER_EVENT.PAID_AFTER_CANCEL,
+        message: "Lleg\xF3 el pago de un pedido que ya estaba cancelado. Hay que reembolsarlo."
+      });
+      if (order2) {
+        notifyAdmins(
+          context,
+          order2,
+          NOTIFICATION_TYPE.STORE_ADMIN_PAID_AFTER_CANCEL,
+          `Pago de un pedido cancelado: ${order2.number}`,
+          `Llegaron ${formatStoreMoney(order2.totalCents)} de un pedido que ya se hab\xEDa cancelado. Hay que reembolsarlo.`
+        );
+      }
+      return "paid_after_cancel";
+    }
+    const exists = unwrap3(await prisma.storeOrder.findUnique({ where: { id: orderId }, select: { id: true } }));
+    return exists ? "already_paid" : "not_found";
+  }
+  await settlePayment(context, orderId, input);
+  const cycleDone = await prisma.storeSubscription.updateMany({
+    where: { currentOrderId: orderId },
+    data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null, lastFailureReason: "" }
+  });
+  if (cycleDone instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleDone);
+  await createShipments(context, orderId);
+  await bumpSalesCount(context, orderId, 1);
+  await addStoreOrderEvent(context, {
+    orderId,
+    type: STORE_ORDER_EVENT.PAID,
+    actorId: input.reviewedById ?? null,
+    message: input.provider === STORE_PAYMENT_METHOD.TRANSFER ? "Confirmamos tu transferencia." : "Recibimos tu pago.",
+    isPublic: true,
+    toStatus: STORE_PAYMENT_STATUS.PAID
+  });
+  const order = await orderBrief(context, orderId);
+  if (order) {
+    notifyBuyer(
+      context,
+      order,
+      NOTIFICATION_TYPE.STORE_ORDER_PAID,
+      "Recibimos tu pago",
+      `Tu pedido ${order.number} est\xE1 pagado y lo estamos preparando.`
+    );
+    notifyAdmins(
+      context,
+      order,
+      NOTIFICATION_TYPE.STORE_ADMIN_ORDER_PAID,
+      `Pedido pagado: ${order.number}`,
+      `${order.customerName || "Alguien"} pag\xF3 ${formatStoreMoney(order.totalCents)}. Falta surtirlo.`
+    );
+  }
+  void sendStoreOrderEmail(context, orderId, "paid");
+  return "paid";
+}
+async function cancelUnpaidStoreOrder(context, orderId, input) {
+  const prisma = storePrisma(context);
+  const claimed = unwrap3(
+    await prisma.storeOrder.updateMany({
+      where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: { in: UNPAID } },
+      data: {
+        status: STORE_ORDER_STATUS.CANCELLED,
+        cancelledAt: /* @__PURE__ */ new Date(),
+        cancelReason: input.reason.slice(0, 300),
+        expiresAt: null
+      }
+    })
+  );
+  if (claimed.count !== 1) return false;
+  await restoreStoreOrderStock(context, orderId);
+  await releaseStoreOrderCoupon(context, orderId);
+  const cycleClosed = await prisma.storeSubscription.updateMany({
+    where: { currentOrderId: orderId },
+    data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null }
+  });
+  if (cycleClosed instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleClosed);
+  const order = unwrap3(
+    await prisma.storeOrder.findUnique({
+      where: { id: orderId },
+      select: { id: true, number: true, userId: true, totalCents: true, customerName: true, stripePaymentIntentId: true }
+    })
+  );
+  if (order?.stripePaymentIntentId) {
+    try {
+      await stripe_default.paymentIntents.cancel(order.stripePaymentIntentId);
+    } catch (error) {
+      console.warn("[store] could not cancel PaymentIntent:", order.stripePaymentIntentId, error?.message);
+    }
+  }
+  const payments = await prisma.storePayment.updateMany({
+    where: { orderId, status: { in: OPEN_ATTEMPTS } },
+    data: { status: STORE_PAYMENT_ATTEMPT_STATUS.CANCELLED }
+  });
+  if (payments instanceof Error) console.error("[store] could not close payments:", orderId, payments);
+  await addStoreOrderEvent(context, {
+    orderId,
+    type: input.eventType ?? STORE_ORDER_EVENT.CANCELLED,
+    actorId: input.actorId ?? null,
+    message: input.reason,
+    isPublic: true,
+    toStatus: STORE_ORDER_STATUS.CANCELLED
+  });
+  if (order && input.notifyBuyer) {
+    notifyBuyer(context, order, NOTIFICATION_TYPE.STORE_ORDER_CANCELLED, "Tu pedido se cancel\xF3", `${order.number}: ${input.reason}`);
+    void sendStoreOrderEmail(context, orderId, "cancelled", { note: input.reason });
+  }
+  return true;
+}
+async function refundStoreOrder(context, orderId, input) {
+  const prisma = storePrisma(context);
+  const order = unwrap3(
+    await prisma.storeOrder.findUnique({
+      where: { id: orderId },
+      select: {
+        id: true,
+        number: true,
+        userId: true,
+        totalCents: true,
+        customerName: true,
+        status: true,
+        paymentStatus: true,
+        paymentMethod: true,
+        stripePaymentIntentId: true
+      }
+    })
+  );
+  if (!order) return { success: false, message: "No encontramos el pedido." };
+  if (order.paymentStatus === STORE_PAYMENT_STATUS.REFUNDED) return { success: false, message: "Este pedido ya est\xE1 reembolsado." };
+  if (order.paymentStatus !== STORE_PAYMENT_STATUS.PAID) return { success: false, message: "Este pedido no est\xE1 pagado." };
+  let stripeRefundId = input.stripeRefundId ?? null;
+  const card = order.paymentMethod === STORE_PAYMENT_METHOD.CARD;
+  if (card && !input.alreadyRefundedOnStripe) {
+    if (!order.stripePaymentIntentId) return { success: false, message: "El pedido no tiene un cobro de Stripe que reembolsar." };
+    try {
+      const refund = await stripe_default.refunds.create(
+        { payment_intent: order.stripePaymentIntentId, reason: "requested_by_customer", metadata: { kind: "store_order", orderId } },
+        { idempotencyKey: `store-refund-${orderId}` }
+      );
+      stripeRefundId = refund?.id ?? null;
+    } catch (error) {
+      console.error("[store] Stripe refund failed:", orderId, error);
+      return { success: false, message: "Stripe no pudo hacer el reembolso. Revisa el cobro en Stripe e intenta de nuevo." };
+    }
+  }
+  const claimed = unwrap3(
+    await prisma.storeOrder.updateMany({
+      where: { id: orderId, paymentStatus: STORE_PAYMENT_STATUS.PAID },
+      data: {
+        paymentStatus: STORE_PAYMENT_STATUS.REFUNDED,
+        status: STORE_ORDER_STATUS.CANCELLED,
+        cancelledAt: /* @__PURE__ */ new Date(),
+        cancelReason: input.reason.slice(0, 300)
+      }
+    })
+  );
+  if (claimed.count !== 1) return { success: true, message: "El pedido ya estaba reembolsado." };
+  const payments = await prisma.storePayment.updateMany({
+    where: { orderId, status: STORE_PAYMENT_ATTEMPT_STATUS.SUCCEEDED },
+    data: { status: STORE_PAYMENT_ATTEMPT_STATUS.REFUNDED, refundedCents: order.totalCents, stripeRefundId }
+  });
+  if (payments instanceof Error) console.error("[store] could not mark payment refunded:", orderId, payments);
+  const shipments = await prisma.storeShipment.updateMany({
+    where: { orderId, status: { notIn: [STORE_SHIPMENT_STATUS.DELIVERED, STORE_SHIPMENT_STATUS.RETURNED] } },
+    data: { status: STORE_SHIPMENT_STATUS.CANCELLED }
+  });
+  if (shipments instanceof Error) console.error("[store] could not cancel shipments:", orderId, shipments);
+  if (input.restock) await restoreStoreOrderStock(context, orderId);
+  await bumpSalesCount(context, orderId, -1);
+  await releaseStoreOrderCoupon(context, orderId);
+  void pawsOnStorePurchaseUndone(context, { orderId });
+  await addStoreOrderEvent(context, {
+    orderId,
+    type: STORE_ORDER_EVENT.REFUNDED,
+    actorId: input.actorId ?? null,
+    message: card ? `Reembolsamos ${formatStoreMoney(order.totalCents)} a tu tarjeta.` : `Reembolso de ${formatStoreMoney(order.totalCents)} por transferencia.`,
+    isPublic: true,
+    toStatus: STORE_PAYMENT_STATUS.REFUNDED,
+    metadata: { reason: input.reason, restock: input.restock, stripeRefundId }
+  });
+  notifyBuyer(
+    context,
+    order,
+    NOTIFICATION_TYPE.STORE_ORDER_CANCELLED,
+    "Reembolsamos tu pedido",
+    `${order.number}: te devolvimos ${formatStoreMoney(order.totalCents)}.`
+  );
+  void sendStoreOrderEmail(context, orderId, "refunded", { note: input.reason });
+  return {
+    success: true,
+    message: card ? "Pedido reembolsado en Stripe y cancelado." : "Pedido cancelado. Falta devolver la transferencia a la persona: eso se hace desde el banco."
+  };
+}
+function fulfillmentFromShipments(statuses) {
+  const live = statuses.filter((status) => status !== STORE_SHIPMENT_STATUS.CANCELLED);
+  if (live.length === 0) return STORE_FULFILLMENT_STATUS.UNFULFILLED;
+  const delivered = live.filter((status) => status === STORE_SHIPMENT_STATUS.DELIVERED).length;
+  const returned = live.filter((status) => status === STORE_SHIPMENT_STATUS.RETURNED).length;
+  const moving = live.filter((status) => STORE_SHIPMENT_ON_THE_WAY.includes(status)).length;
+  if (delivered === live.length) return STORE_FULFILLMENT_STATUS.DELIVERED;
+  if (returned === live.length) return STORE_FULFILLMENT_STATUS.RETURNED;
+  if (delivered + moving === live.length) return STORE_FULFILLMENT_STATUS.SHIPPED;
+  if (delivered + moving > 0) return STORE_FULFILLMENT_STATUS.PARTIAL;
+  return STORE_FULFILLMENT_STATUS.UNFULFILLED;
+}
+async function recomputeStoreFulfillment(context, orderId) {
+  const prisma = storePrisma(context);
+  const shipments = unwrap3(
+    await prisma.storeShipment.findMany({ where: { orderId }, select: { status: true } })
+  );
+  const next2 = fulfillmentFromShipments(shipments.map((shipment) => shipment.status));
+  const changed = unwrap3(
+    await prisma.storeOrder.updateMany({
+      where: { id: orderId, fulfillmentStatus: { not: next2 } },
+      data: { fulfillmentStatus: next2 }
+    })
+  );
+  if (changed.count === 1 && next2 === STORE_FULFILLMENT_STATUS.DELIVERED) {
+    const completed = unwrap3(
+      await prisma.storeOrder.updateMany({
+        where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: STORE_PAYMENT_STATUS.PAID },
+        data: { status: STORE_ORDER_STATUS.COMPLETED }
+      })
+    );
+    if (completed.count === 1) {
+      await addStoreOrderEvent(context, {
+        orderId,
+        type: STORE_ORDER_EVENT.COMPLETED,
+        message: "Entregamos todo tu pedido.",
+        isPublic: true,
+        toStatus: STORE_ORDER_STATUS.COMPLETED
+      });
+      const order = await orderBrief(context, orderId);
+      if (order) {
+        notifyBuyer(
+          context,
+          order,
+          NOTIFICATION_TYPE.STORE_ORDER_DELIVERED,
+          "Tu pedido lleg\xF3",
+          `Entregamos tu pedido ${order.number}. Cu\xE9ntanos qu\xE9 te parecieron tus productos.`
+        );
+      }
+      void sendStoreOrderEmail(context, orderId, "delivered");
+    }
+  }
+  return next2;
+}
+var SHIPMENT_STATUSES = new Set(Object.values(STORE_SHIPMENT_STATUS));
+var SHIPMENT_PUBLIC_LABEL = {
+  pending: "Preparando tu paquete",
+  pending_approval: "Preparando tu paquete",
+  requested: "Preparando tu paquete",
+  label_created: "Listo para salir",
+  in_transit: "En camino",
+  delivered: "Entregado",
+  exception: "Con un contratiempo",
+  returned: "Devuelto",
+  cancelled: "Cancelado"
+};
+async function updateStoreShipment(context, shipmentId, input) {
+  if (!SHIPMENT_STATUSES.has(input.status)) return { success: false, message: "Estatus de env\xEDo no v\xE1lido." };
+  const prisma = storePrisma(context);
+  const shipment = unwrap3(
+    await prisma.storeShipment.findUnique({
+      where: { id: shipmentId },
+      select: {
+        id: true,
+        status: true,
+        provider: true,
+        orderId: true,
+        shippedAt: true,
+        deliveredAt: true,
+        carrier: true,
+        trackingCode: true,
+        trackingUrl: true,
+        order: { select: { paymentStatus: true, status: true } }
+      }
+    })
+  );
+  if (!shipment?.orderId || !shipment.order) return { success: false, message: "No encontramos el env\xEDo." };
+  if (shipment.order.paymentStatus !== STORE_PAYMENT_STATUS.PAID) {
+    return { success: false, message: "El pedido de este env\xEDo no est\xE1 pagado." };
+  }
+  if (!storeShipmentNextStatuses(shipment.provider, shipment.status).includes(input.status)) {
+    const from = STORE_SHIPMENT_STATUS_OPTIONS.find((option) => option.value === shipment.status)?.label ?? shipment.status;
+    const to = STORE_SHIPMENT_STATUS_OPTIONS.find((option) => option.value === input.status)?.label ?? input.status;
+    return { success: false, message: `Un env\xEDo no puede pasar de "${from}" a "${to}".` };
+  }
+  const trackingUrl = (input.trackingUrl ?? shipment.trackingUrl ?? "").trim();
+  if (trackingUrl && !/^https:\/\//i.test(trackingUrl)) {
+    return { success: false, message: "El enlace de rastreo debe empezar con https://." };
+  }
+  const carrier = (input.carrier ?? shipment.carrier ?? "").trim();
+  const trackingCode = (input.trackingCode ?? shipment.trackingCode ?? "").trim();
+  const leaving = STORE_SHIPMENT_ON_THE_WAY.includes(input.status) || input.status === STORE_SHIPMENT_STATUS.DELIVERED;
+  const firstTimeOut = leaving && !shipment.shippedAt;
+  const now = /* @__PURE__ */ new Date();
+  const updated = await prisma.storeShipment.update({
+    where: { id: shipmentId },
+    data: {
+      status: input.status,
+      carrier,
+      trackingCode,
+      trackingUrl,
+      ...typeof input.shippingCostCents === "number" ? { shippingCostCents: Math.max(0, Math.floor(input.shippingCostCents)) } : {},
+      ...firstTimeOut ? { shippedAt: now } : {},
+      ...input.status === STORE_SHIPMENT_STATUS.DELIVERED && !shipment.deliveredAt ? { deliveredAt: now } : {}
+    }
+  });
+  if (updated instanceof Error) throw updated;
+  const statusChanged = shipment.status !== input.status;
+  if (statusChanged || firstTimeOut) {
+    await addStoreOrderEvent(context, {
+      orderId: shipment.orderId,
+      type: firstTimeOut ? STORE_ORDER_EVENT.SHIPPED : STORE_ORDER_EVENT.SHIPMENT_UPDATED,
+      actorId: input.actorId ?? null,
+      message: `${SHIPMENT_PUBLIC_LABEL[input.status]}${firstTimeOut && trackingCode ? `. Gu\xEDa ${trackingCode}${carrier ? ` (${carrier})` : ""}` : ""}`,
+      isPublic: true,
+      fromStatus: shipment.status,
+      toStatus: input.status,
+      metadata: { shipmentId }
+    });
+  }
+  if (firstTimeOut && input.status !== STORE_SHIPMENT_STATUS.DELIVERED) {
+    const order = await orderBrief(context, shipment.orderId);
+    if (order) {
+      notifyBuyer(
+        context,
+        order,
+        NOTIFICATION_TYPE.STORE_ORDER_SHIPPED,
+        "Tu pedido va en camino",
+        trackingCode ? `${order.number}: gu\xEDa ${trackingCode}${carrier ? ` (${carrier})` : ""}.` : `Un paquete de ${order.number} ya sali\xF3.`
+      );
+    }
+    void sendStoreOrderEmail(context, shipment.orderId, "shipped", { carrier, trackingCode, trackingUrl });
+  }
+  if (statusChanged && input.status === STORE_SHIPMENT_STATUS.DELIVERED) {
+    void pawsOnStoreShipmentDelivered(context, shipmentId);
+  } else if (statusChanged && input.status === STORE_SHIPMENT_STATUS.RETURNED) {
+    void pawsOnStorePurchaseUndone(context, { shipmentId });
+  }
+  await recomputeStoreFulfillment(context, shipment.orderId);
+  return { success: true, message: "Env\xEDo actualizado." };
+}
+async function settleStoreCardPayment(context, order) {
+  if (!order.stripePaymentIntentId) return false;
+  const intent = await stripe_default.paymentIntents.retrieve(order.stripePaymentIntentId);
+  if (intent.status !== "succeeded") return false;
+  const result6 = await markStoreOrderPaid(context, order.id, {
+    provider: STORE_PAYMENT_METHOD.CARD,
+    stripePaymentIntentId: intent.id,
+    stripeChargeId: typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null
+  });
+  return result6 === "paid" || result6 === "already_paid";
+}
+
+// graphql/customs/mutations/auth/registerUser.ts
 var REGISTER_ALLOWED_FIELDS = /* @__PURE__ */ new Set([
   "name",
   "lastName",
@@ -27133,6 +28211,18 @@ var REGISTER_ALLOWED_FIELDS = /* @__PURE__ */ new Set([
   "phone"
 ]);
 var typeDefs2 = ``;
+function duplicateAccountError(error) {
+  if (!isUniqueViolation(error)) return null;
+  const text125 = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  if (text125.includes("username")) {
+    return new import_graphql5.GraphQLError("Ese usuario ya est\xE1 registrado. Inicia sesi\xF3n o usa otros datos.", {
+      extensions: { code: "USERNAME_TAKEN" }
+    });
+  }
+  return new import_graphql5.GraphQLError("Ya existe una cuenta con este correo. Inicia sesi\xF3n o usa otro correo.", {
+    extensions: { code: "EMAIL_TAKEN" }
+  });
+}
 var definition2 = `
   registerUser(data: UserCreateInput!, referrerCode: String, companyName: String, attribution: JSON): User
 `;
@@ -27214,7 +28304,8 @@ var resolver2 = {
       });
       return user;
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Error al registrar el usuario.";
+      const duplicate = duplicateAccountError(e);
+      const message = duplicate ? duplicate.message : e instanceof Error ? e.message : "Error al registrar el usuario.";
       await writeUserAuthLog(context, {
         startedAt,
         source: USER_AUTH_LOG_SOURCE.REGISTER_USER,
@@ -27224,10 +28315,11 @@ var resolver2 = {
         email: emailStr,
         userId: null,
         responseSnapshot: {
-          errorName: e instanceof Error ? e.name : "unknown"
+          errorName: e instanceof Error ? e.name : "unknown",
+          code: duplicate?.extensions.code ?? null
         }
       });
-      throw e;
+      throw duplicate ?? e;
     }
   }
 };
@@ -27237,7 +28329,7 @@ var registerUser_default = { typeDefs: typeDefs2, definition: definition2, resol
 var import_bcryptjs = __toESM(require("bcryptjs"));
 
 // utils/auth/passwordReset.ts
-var import_crypto7 = require("crypto");
+var import_crypto8 = require("crypto");
 var PASSWORD_RESET_TTL_MS = 60 * 60 * 1e3;
 var PASSWORD_MIN_LENGTH = 8;
 var PASSWORD_MAX_LENGTH = 128;
@@ -27250,7 +28342,7 @@ function siteBase(product) {
 function resetProduct(value) {
   return value === PRODUCT.SAAS ? PRODUCT.SAAS : PRODUCT.PET;
 }
-var devFallbackSecret2 = (0, import_crypto7.randomBytes)(32).toString("hex");
+var devFallbackSecret2 = (0, import_crypto8.randomBytes)(32).toString("hex");
 function secret() {
   return process.env.SESSION_SECRET?.trim() || devFallbackSecret2;
 }
@@ -27264,7 +28356,7 @@ var USER_SELECT = {
   anonymizedAt: true
 };
 function signature(user, expiresAt) {
-  return (0, import_crypto7.createHmac)("sha256", secret()).update(["password-reset", user.id, expiresAt, user.password ?? "", user.sessionVersion ?? 0].join("|")).digest("base64url");
+  return (0, import_crypto8.createHmac)("sha256", secret()).update(["password-reset", user.id, expiresAt, user.password ?? "", user.sessionVersion ?? 0].join("|")).digest("base64url");
 }
 function createPasswordResetToken(user, now = Date.now()) {
   const expiresAt = now + PASSWORD_RESET_TTL_MS;
@@ -27299,7 +28391,7 @@ async function checkPasswordResetToken(context, token, now = Date.now()) {
   if (!canResetPassword(user)) return { status: "invalid" };
   const expected = Buffer.from(signature(user, expiresAt));
   const given = Buffer.from(sig);
-  if (expected.length !== given.length || !(0, import_crypto7.timingSafeEqual)(expected, given)) return { status: "invalid" };
+  if (expected.length !== given.length || !(0, import_crypto8.timingSafeEqual)(expected, given)) return { status: "invalid" };
   if (expiresAt < now) return { status: "expired" };
   return { status: "valid", user };
 }
@@ -36735,7 +37827,7 @@ async function loadTemplateBody(company, accessToken) {
     };
   }
 }
-function unwrap3(value) {
+function unwrap4(value) {
   if (value instanceof Error) throw value;
   return value;
 }
@@ -36821,8 +37913,8 @@ function buildDeps(context, access3) {
           }
         })
       ]);
-      if (Array.isArray(results)) results.forEach(unwrap3);
-      else unwrap3(results);
+      if (Array.isArray(results)) results.forEach(unwrap4);
+      else unwrap4(results);
     },
     now: () => /* @__PURE__ */ new Date()
   };
@@ -36946,7 +38038,7 @@ var veterinary_default = veterinaryMutations;
 
 // graphql/customs/mutations/pet/createAnimalReport.ts
 var import_stream = require("stream");
-var import_graphql5 = require("graphql");
+var import_graphql6 = require("graphql");
 var import_image_size = require("image-size");
 var TYPE_ALIASES2 = {
   perro: "dog",
@@ -37007,7 +38099,7 @@ function assertCanCreate(context) {
   const token = serviceToken(context);
   if (expected && token && token === expected) return;
   if (isSignedIn(context.session)) return;
-  throw new import_graphql5.GraphQLError("No autorizado para crear reportes.");
+  throw new import_graphql6.GraphQLError("No autorizado para crear reportes.");
 }
 function parseLostDate(value) {
   const raw = value?.trim();
@@ -37015,10 +38107,10 @@ function parseLostDate(value) {
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   const date = dateOnly ? /* @__PURE__ */ new Date(`${raw}T12:00:00-06:00`) : new Date(raw);
   if (Number.isNaN(date.getTime())) {
-    throw new import_graphql5.GraphQLError("La fecha no es v\xE1lida.");
+    throw new import_graphql6.GraphQLError("La fecha no es v\xE1lida.");
   }
   if (date.getTime() > Date.now()) {
-    throw new import_graphql5.GraphQLError("La fecha no puede ser posterior a hoy.");
+    throw new import_graphql6.GraphQLError("La fecha no puede ser posterior a hoy.");
   }
   return date.toISOString();
 }
@@ -37036,7 +38128,7 @@ async function resolveType(context, type) {
     query: "id name",
     take: 1
   });
-  if (!rows2[0]) throw new import_graphql5.GraphQLError("Elige un tipo de animal v\xE1lido.");
+  if (!rows2[0]) throw new import_graphql6.GraphQLError("Elige un tipo de animal v\xE1lido.");
   return rows2[0];
 }
 async function resolveBreed(context, typeId, breed) {
@@ -37066,19 +38158,19 @@ async function storeRemoteImage(context, url) {
   const res = await fetch(url, {
     headers: { "User-Agent": "KadeshPet/1.0 (https://pet.kadesh.com.mx)" }
   });
-  if (!res.ok) throw new import_graphql5.GraphQLError("No se pudo descargar una imagen del reporte.");
+  if (!res.ok) throw new import_graphql6.GraphQLError("No se pudo descargar una imagen del reporte.");
   const buffer = Buffer.from(await res.arrayBuffer());
   if (buffer.length > 8 * 1024 * 1024) {
-    throw new import_graphql5.GraphQLError("Una imagen pesa m\xE1s de 8 MB.");
+    throw new import_graphql6.GraphQLError("Una imagen pesa m\xE1s de 8 MB.");
   }
   let probed;
   try {
     probed = (0, import_image_size.imageSize)(buffer);
   } catch {
-    throw new import_graphql5.GraphQLError("La imagen debe ser jpg, png o webp.");
+    throw new import_graphql6.GraphQLError("La imagen debe ser jpg, png o webp.");
   }
   if (probed.type !== "jpg" && probed.type !== "png" && probed.type !== "webp") {
-    throw new import_graphql5.GraphQLError("La imagen debe ser jpg, png o webp.");
+    throw new import_graphql6.GraphQLError("La imagen debe ser jpg, png o webp.");
   }
   const images = context.images("s3_animals");
   const stored = await images.getDataFromStream(
@@ -37122,7 +38214,7 @@ var resolver28 = {
         });
         const duplicate = similar.find(isStrongDuplicate);
         if (duplicate) {
-          throw new import_graphql5.GraphQLError(`Parece que este reporte ya existe: ${duplicate.url}`);
+          throw new import_graphql6.GraphQLError(`Parece que este reporte ya existe: ${duplicate.url}`);
         }
       }
       const sessionUser = getSessionUserId(context.session);
@@ -37188,9 +38280,9 @@ var resolver28 = {
       return { id: animal.id, slug, url: petPublicUrl(slug) };
     } catch (error) {
       console.error("[animal] createAnimalReport", error);
-      if (error instanceof import_graphql5.GraphQLError) throw error;
+      if (error instanceof import_graphql6.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo publicar el reporte.";
-      throw new import_graphql5.GraphQLError(message);
+      throw new import_graphql6.GraphQLError(message);
     }
   }
 };
@@ -38268,1079 +39360,6 @@ async function saveAddressFor(context, userId, address) {
   } catch (error) {
     console.error("[store] could not save the address:", error);
   }
-}
-
-// utils/store/coupons.ts
-var MONEY_WHOLE = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", maximumFractionDigits: 0 });
-var MONEY_CENTS = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2 });
-var MONEY = { format: (pesos) => (Number.isInteger(pesos) ? MONEY_WHOLE : MONEY_CENTS).format(pesos) };
-function no(code, message) {
-  return { applied: false, code, message };
-}
-function allocate(lines, discount) {
-  const perLine = /* @__PURE__ */ new Map();
-  const base = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
-  if (discount <= 0 || base <= 0) return perLine;
-  let left = discount;
-  lines.forEach((line, index) => {
-    const share = index === lines.length - 1 ? left : Math.min(left, Math.floor(discount * line.lineTotalCents / base));
-    perLine.set(line.variantId, Math.min(share, line.lineTotalCents));
-    left -= share;
-  });
-  return perLine;
-}
-async function evaluateCoupon(context, input) {
-  const code = normalizeCouponCode(input.code);
-  if (!code) return null;
-  const prisma = storePrisma(context);
-  const coupon = await prisma.storeCoupon.findUnique({
-    where: { code },
-    select: {
-      id: true,
-      code: true,
-      type: true,
-      value: true,
-      minSubtotalCents: true,
-      maxDiscountCents: true,
-      startsAt: true,
-      endsAt: true,
-      usageLimit: true,
-      usageLimitPerUser: true,
-      usedCount: true,
-      firstOrderOnly: true,
-      isActive: true,
-      categories: { select: { id: true } },
-      products: { select: { id: true } }
-    }
-  });
-  if (coupon instanceof Error) throw coupon;
-  const now = Date.now();
-  if (!coupon) return no(code, "Ese cup\xF3n no existe.");
-  if (coupon.isActive === false) return no(code, "Ese cup\xF3n ya no est\xE1 activo.");
-  if (coupon.startsAt && new Date(coupon.startsAt).getTime() > now) return no(code, "Ese cup\xF3n todav\xEDa no empieza.");
-  if (coupon.endsAt && new Date(coupon.endsAt).getTime() <= now) return no(code, "Ese cup\xF3n ya venci\xF3.");
-  if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) return no(code, "Ese cup\xF3n ya se agot\xF3.");
-  if (coupon.minSubtotalCents && input.subtotalCents < coupon.minSubtotalCents) {
-    return no(code, `Ese cup\xF3n aplica desde ${MONEY.format(coupon.minSubtotalCents / 100)} de compra.`);
-  }
-  if (input.userId) {
-    if (coupon.usageLimitPerUser != null) {
-      const used = await prisma.storeCouponRedemption.count({ where: { couponId: coupon.id, userId: input.userId } });
-      if (used instanceof Error) throw used;
-      if (Number(used) >= coupon.usageLimitPerUser) return no(code, "Ya usaste ese cup\xF3n.");
-    }
-    if (coupon.firstOrderOnly) {
-      const earlier = await prisma.storeOrder.count({
-        where: {
-          userId: input.userId,
-          OR: [
-            { paymentStatus: { in: [STORE_PAYMENT_STATUS.PAID, STORE_PAYMENT_STATUS.REFUNDED] } },
-            {
-              couponCode: coupon.code,
-              status: STORE_ORDER_STATUS.OPEN,
-              paymentStatus: { in: [STORE_PAYMENT_STATUS.PENDING, STORE_PAYMENT_STATUS.IN_REVIEW] }
-            }
-          ]
-        }
-      });
-      if (earlier instanceof Error) throw earlier;
-      if (Number(earlier) > 0) return no(code, "Ese cup\xF3n es solo para tu primera compra.");
-    }
-  }
-  const categoryIds = new Set(coupon.categories.map((category) => category.id));
-  const productIds = new Set(coupon.products.map((product) => product.id));
-  const scoped = categoryIds.size > 0 || productIds.size > 0;
-  const eligible = input.lines.filter(
-    (line) => line.lineTotalCents > 0 && (!scoped || line.productId && productIds.has(line.productId) || line.categoryId && categoryIds.has(line.categoryId) || line.parentCategoryId && categoryIds.has(line.parentCategoryId))
-  );
-  if (eligible.length === 0) return no(code, "Ese cup\xF3n no aplica a los productos de tu carrito.");
-  if (coupon.type === STORE_COUPON_TYPE.FREE_SHIPPING) {
-    if (input.shippingCents <= 0) return no(code, "Tu env\xEDo ya es gratis: guarda ese cup\xF3n para otra compra.");
-    return {
-      applied: true,
-      code,
-      couponId: coupon.id,
-      discountCents: 0,
-      freeShipping: true,
-      perLine: /* @__PURE__ */ new Map(),
-      message: "Cup\xF3n aplicado: env\xEDo gratis."
-    };
-  }
-  const eligibleTotal = eligible.reduce((sum, line) => sum + line.lineTotalCents, 0);
-  let discount = coupon.type === STORE_COUPON_TYPE.PERCENT ? Math.floor(eligibleTotal * Math.min(100, Math.max(0, coupon.value)) / 100) : Math.max(0, coupon.value);
-  if (coupon.maxDiscountCents) discount = Math.min(discount, coupon.maxDiscountCents);
-  discount = Math.min(discount, eligibleTotal);
-  discount = Math.min(discount, Math.max(0, input.subtotalCents + input.shippingCents - STORE_MIN_ORDER_TOTAL_CENTS));
-  if (discount <= 0) return no(code, "Ese cup\xF3n no aplica a un pedido de este monto.");
-  return {
-    applied: true,
-    code,
-    couponId: coupon.id,
-    discountCents: discount,
-    freeShipping: false,
-    perLine: allocate(eligible, discount),
-    message: `Cup\xF3n aplicado: ${MONEY.format(discount / 100)} de descuento.`
-  };
-}
-async function reserveCoupon(context, input) {
-  const prisma = storePrisma(context);
-  const taken = await prisma.$queryRaw`
-    UPDATE "StoreCoupon" SET "usedCount" = "usedCount" + 1
-    WHERE "id" = ${input.couponId} AND "isActive" = true
-      AND ("usageLimit" IS NULL OR "usedCount" < "usageLimit")
-    RETURNING "id", "usageLimitPerUser"
-  `;
-  if (taken instanceof Error) throw taken;
-  const coupon = taken[0];
-  if (!coupon) return false;
-  const created = await prisma.storeCouponRedemption.create({
-    data: {
-      key: `${input.couponId}:${input.orderId}`,
-      coupon: { connect: { id: input.couponId } },
-      order: { connect: { id: input.orderId } },
-      user: { connect: { id: input.userId } },
-      discountCents: input.discountCents
-    }
-  });
-  if (created instanceof Error) {
-    const undone = await prisma.$queryRaw`
-      UPDATE "StoreCoupon" SET "usedCount" = GREATEST(0, "usedCount" - 1) WHERE "id" = ${input.couponId} RETURNING "id"
-    `;
-    if (undone instanceof Error) console.error("[store] could not undo coupon use:", input.couponId, undone);
-    throw created;
-  }
-  if (coupon.usageLimitPerUser != null) {
-    const mine = await prisma.storeCouponRedemption.count({ where: { couponId: input.couponId, userId: input.userId } });
-    if (mine instanceof Error) throw mine;
-    if (Number(mine) > coupon.usageLimitPerUser) {
-      await releaseStoreOrderCoupon(context, input.orderId);
-      return false;
-    }
-  }
-  return true;
-}
-async function releaseStoreOrderCoupon(context, orderId) {
-  try {
-    const rows2 = await storePrisma(context).$queryRaw`
-      WITH gone AS (
-        DELETE FROM "StoreCouponRedemption" r WHERE r."order" = ${orderId} RETURNING r."coupon" AS coupon
-      )
-      UPDATE "StoreCoupon" c SET "usedCount" = GREATEST(0, c."usedCount" - g.n)
-      FROM (SELECT coupon, count(*)::int AS n FROM gone WHERE coupon IS NOT NULL GROUP BY coupon) g
-      WHERE c."id" = g.coupon
-      RETURNING c."id"
-    `;
-    if (rows2 instanceof Error) throw rows2;
-  } catch (error) {
-    console.error("[store] could not release the coupon of an order:", orderId, error);
-  }
-}
-
-// utils/store/emails.ts
-var MONEY2 = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
-function formatStoreMoney(cents) {
-  return MONEY2.format((Number(cents) || 0) / 100);
-}
-function storeOrderUrl(orderNumber) {
-  return petSiteUrl(`/perfil?tab=pedidos&pedido=${encodeURIComponent(orderNumber)}`);
-}
-function formatDeadline(date) {
-  if (!date) return "";
-  return new Date(date).toLocaleString("es-MX", {
-    day: "numeric",
-    month: "long",
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "America/Mexico_City"
-  });
-}
-function storeProofWhatsappUrl(phone, order) {
-  const text125 = [
-    `Hola, te mando el comprobante de mi transferencia del pedido ${order.number}.`,
-    "",
-    `Total: ${formatStoreMoney(order.totalCents)}`,
-    `Concepto: ${order.number}`,
-    ...order.customerName ? [`A nombre de: ${order.customerName}`] : [],
-    "",
-    "Productos:",
-    ...order.items.map((item) => `\u2022 ${item.quantity} \xD7 ${item.name}${item.variantTitle ? ` (${item.variantTitle})` : ""}`),
-    "",
-    "Adjunto la foto del comprobante."
-  ].join("\n");
-  return `https://wa.me/52${phone.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(text125)}`;
-}
-async function sendStoreOrderEmail(context, orderId, kind, extra = {}) {
-  try {
-    const order = await storePrisma(context).storeOrder.findUnique({
-      where: { id: orderId },
-      select: {
-        id: true,
-        number: true,
-        email: true,
-        customerName: true,
-        subtotalCents: true,
-        couponCode: true,
-        couponDiscountCents: true,
-        subscriptionDiscountCents: true,
-        shippingCents: true,
-        totalCents: true,
-        expiresAt: true,
-        cancelReason: true,
-        items: {
-          select: {
-            name: true,
-            variantTitle: true,
-            quantity: true,
-            totalCents: true,
-            product: { select: { slug: true, status: true } }
-          },
-          take: 50
-        }
-      }
-    });
-    if (order instanceof Error) throw order;
-    const to = order?.email?.trim();
-    if (!order || !to) return;
-    const url = storeOrderUrl(order.number);
-    const name = order.customerName?.trim().split(/\s+/)[0] || "ah\xED";
-    const itemsTable = emailInfoTable([
-      ...order.items.map((item) => [
-        `${escapeHtml(item.name)}${item.variantTitle ? ` (${escapeHtml(item.variantTitle)})` : ""} \xD7 ${item.quantity}`,
-        escapeHtml(formatStoreMoney(item.totalCents))
-      ]),
-      ...Number(order.couponDiscountCents) > 0 ? [[`Cup\xF3n ${escapeHtml(order.couponCode ?? "")}`, `\u2212${escapeHtml(formatStoreMoney(order.couponDiscountCents))}`]] : [],
-      ...Number(order.subscriptionDiscountCents) > 0 ? [["Descuento por pedido recurrente", `\u2212${escapeHtml(formatStoreMoney(order.subscriptionDiscountCents))}`]] : [],
-      ["Env\xEDo", order.shippingCents > 0 ? escapeHtml(formatStoreMoney(order.shippingCents)) : "Gratis"],
-      ["Total", `<strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>`]
-    ]);
-    let subject = "";
-    let title = "";
-    let preheader = "";
-    let body = "";
-    if (kind === "placed_transfer") {
-      const settings = await getStoreSettings(context);
-      subject = `Tu pedido ${order.number}: datos para la transferencia`;
-      title = "Falta tu transferencia";
-      const whatsapp = settings.supportWhatsapp;
-      preheader = `Transfiere ${formatStoreMoney(order.totalCents)} y ${whatsapp ? "m\xE1ndanos tu comprobante por WhatsApp" : "sube tu comprobante"}.`;
-      body = `
-        ${emailParagraph(`Apartamos tu pedido <strong>${escapeHtml(order.number)}</strong>. Para confirmarlo, transfiere el total y ${whatsapp ? "m\xE1ndanos la foto de tu comprobante por WhatsApp" : "sube tu comprobante"}.`)}
-        ${emailInfoTable([
-        ["Monto", `<strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>`],
-        ["Banco", escapeHtml(settings.bankName || "\u2014")],
-        ["Beneficiario", escapeHtml(settings.bankBeneficiary || "\u2014")],
-        ["CLABE", escapeHtml(settings.bankClabe || "\u2014")],
-        ["Concepto", escapeHtml(order.number)]
-      ])}
-        ${settings.bankNote ? emailParagraph(escapeHtml(settings.bankNote)) : ""}
-        ${order.expiresAt ? emailCallout("pet", `Tienes hasta el <strong>${escapeHtml(formatDeadline(order.expiresAt))}</strong>. Despu\xE9s el pedido se cancela solo.`) : ""}
-        ${whatsapp ? emailButton("pet", "Mandar comprobante por WhatsApp", storeProofWhatsappUrl(whatsapp, order)) : emailButton("pet", "Subir mi comprobante", url)}
-        ${itemsTable}`;
-    } else if (kind === "paid") {
-      subject = `Recibimos tu pago: pedido ${order.number}`;
-      title = "\xA1Gracias por tu compra!";
-      preheader = `Tu pedido ${order.number} est\xE1 pagado y lo estamos preparando.`;
-      body = `
-        ${emailParagraph(`Recibimos el pago de tu pedido <strong>${escapeHtml(order.number)}</strong>. Ya lo estamos preparando y te avisamos en cuanto salga.`)}
-        ${itemsTable}
-        ${emailButton("pet", "Ver mi pedido", url)}`;
-    } else if (kind === "shipped") {
-      subject = `Tu pedido ${order.number} va en camino`;
-      title = "Tu pedido va en camino";
-      preheader = extra.trackingCode ? `Gu\xEDa ${extra.trackingCode}` : "Ya sali\xF3 hacia tu direcci\xF3n.";
-      const tracking = [];
-      if (extra.carrier) tracking.push(["Paqueter\xEDa", escapeHtml(extra.carrier)]);
-      if (extra.trackingCode) tracking.push(["Gu\xEDa", escapeHtml(extra.trackingCode)]);
-      body = `
-        ${emailParagraph(`Un paquete de tu pedido <strong>${escapeHtml(order.number)}</strong> ya sali\xF3 hacia tu direcci\xF3n.`)}
-        ${tracking.length ? emailInfoTable(tracking) : ""}
-        ${emailButton("pet", extra.trackingUrl ? "Rastrear mi paquete" : "Ver mi pedido", extra.trackingUrl || url)}`;
-    } else if (kind === "delivered") {
-      subject = `Entregamos tu pedido ${order.number}`;
-      title = "Tu pedido lleg\xF3";
-      preheader = "Cu\xE9ntanos qu\xE9 te pareci\xF3.";
-      const reviewable = order.items.filter((item) => item.product?.slug && item.product.status === "active").slice(0, 5);
-      body = `
-        ${emailParagraph(`Tu pedido <strong>${escapeHtml(order.number)}</strong> aparece como entregado. Si algo no lleg\xF3 bien, responde a este correo y lo resolvemos.`)}
-        ${reviewable.length > 0 ? `${emailParagraph("\xBFQu\xE9 te parecieron? Tu rese\xF1a le ayuda a otras personas a elegir, y ganas huellitas por cada producto que rese\xF1es.")}
-        ${reviewable.map((item) => emailButton("pet", `Rese\xF1ar ${item.name.slice(0, 40)}`, petSiteUrl(`/tienda/${item.product.slug}#resenas`))).join("")}` : ""}
-        ${emailButton("pet", "Ver mi pedido", url)}`;
-    } else if (kind === "transfer_rejected") {
-      subject = `No pudimos confirmar tu transferencia: pedido ${order.number}`;
-      title = "No pudimos confirmar tu transferencia";
-      const whatsapp = (await getStoreSettings(context)).supportWhatsapp;
-      preheader = whatsapp ? "M\xE1ndanos de nuevo tu comprobante." : "Sube de nuevo tu comprobante.";
-      body = `
-        ${emailParagraph(`Revisamos el comprobante de tu pedido <strong>${escapeHtml(order.number)}</strong> y no pudimos confirmar el pago.`)}
-        ${extra.note ? emailCallout("pet", escapeHtml(extra.note)) : ""}
-        ${order.expiresAt ? emailParagraph(`Puedes mandar otro hasta el <strong>${escapeHtml(formatDeadline(order.expiresAt))}</strong>.`) : ""}
-        ${whatsapp ? emailButton("pet", "Mandar comprobante por WhatsApp", storeProofWhatsappUrl(whatsapp, order)) : emailButton("pet", "Subir otro comprobante", url)}`;
-    } else if (kind === "refunded") {
-      subject = `Reembolsamos tu pedido ${order.number}`;
-      title = "Reembolsamos tu pedido";
-      preheader = `${formatStoreMoney(order.totalCents)} de vuelta.`;
-      body = `
-        ${emailParagraph(`Cancelamos tu pedido <strong>${escapeHtml(order.number)}</strong> y te devolvimos <strong>${escapeHtml(formatStoreMoney(order.totalCents))}</strong>. Con tarjeta, el banco puede tardar de 5 a 10 d\xEDas h\xE1biles en mostrarlo.`)}
-        ${extra.note ? emailCallout("pet", escapeHtml(extra.note)) : ""}
-        ${emailButton("pet", "Ver mi pedido", url)}`;
-    } else {
-      subject = `Cancelamos tu pedido ${order.number}`;
-      title = "Tu pedido se cancel\xF3";
-      preheader = "No se hizo ning\xFAn cobro.";
-      body = `
-        ${emailParagraph(`El pedido <strong>${escapeHtml(order.number)}</strong> se cancel\xF3 y no se hizo ning\xFAn cobro.`)}
-        ${extra.note || order.cancelReason ? emailCallout("pet", escapeHtml(extra.note || order.cancelReason || "")) : ""}
-        ${emailButton("pet", "Volver a la tienda", petSiteUrl("/tienda"))}`;
-    }
-    await sendEmail({
-      to,
-      subject,
-      html: renderEmailLayout({
-        brand: "pet",
-        preheader,
-        eyebrow: "Tienda",
-        title,
-        bodyHtml: `${emailGreeting(name)}${body}`,
-        footerNote: `Recibiste este correo por tu pedido ${order.number} en la tienda de Kadesh Pet.`
-      }),
-      fromName: EMAIL_BRANDS.pet.name
-    });
-  } catch (error) {
-    console.error("[store] could not send order email:", kind, orderId, error);
-  }
-}
-function storeSubscriptionUrl(subscriptionId) {
-  return petSiteUrl(`/perfil?tab=recurrentes&recurrente=${encodeURIComponent(subscriptionId)}`);
-}
-function formatDay(ymd) {
-  if (!ymd) return "";
-  return (/* @__PURE__ */ new Date(`${ymd}T12:00:00.000Z`)).toLocaleDateString("es-MX", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: "America/Mexico_City"
-  });
-}
-async function sendStoreSubscriptionEmail(kind, input) {
-  try {
-    const to = input.to.trim();
-    if (!to) return;
-    const manageUrl = storeSubscriptionUrl(input.subscriptionId);
-    const label = escapeHtml(input.label);
-    const linesTable = input.lines && input.lines.length ? emailInfoTable([
-      ...input.lines.map((line) => [
-        `${escapeHtml(line.name)} \xD7 ${line.quantity}`,
-        escapeHtml(formatStoreMoney(line.totalCents))
-      ]),
-      ...typeof input.totalCents === "number" ? [["Total estimado", `<strong>${escapeHtml(formatStoreMoney(input.totalCents))}</strong>`]] : []
-    ]) : "";
-    const raises = input.raises ?? [];
-    const raisesTable = raises.length ? emailInfoTable(
-      raises.map((raise) => [
-        escapeHtml(raise.name),
-        `${escapeHtml(formatStoreMoney(raise.fromCents))} \u2192 <strong>${escapeHtml(formatStoreMoney(raise.toCents))}</strong>${raise.needsConfirmation ? " (necesita tu confirmaci\xF3n)" : ""}`
-      ])
-    ) : "";
-    let subject = "";
-    let title = "";
-    let preheader = "";
-    let body = "";
-    if (kind === "upcoming") {
-      const day = formatDay(input.runDate);
-      subject = `Tu pedido recurrente se crea el ${day}`;
-      title = "Se acerca tu pedido recurrente";
-      preheader = typeof input.totalCents === "number" ? `Total estimado: ${formatStoreMoney(input.totalCents)}.` : "Puedes editarlo o saltarlo.";
-      body = `
-        ${emailParagraph(`El <strong>${escapeHtml(day)}</strong> creamos y cobramos ${label} a tu tarjeta guardada. Si quieres cambiar algo, todav\xEDa est\xE1s a tiempo: puedes editarlo, saltar esta entrega o pausarlo.`)}
-        ${linesTable}
-        ${raises.length ? emailParagraph("Estos precios cambiaron desde la \xFAltima vez:") + raisesTable : ""}
-        ${raises.some((raise) => raise.needsConfirmation) ? emailCallout("pet", "Los productos marcados no se incluyen hasta que aceptes su precio nuevo.") : ""}
-        ${emailButton("pet", "Revisar mi pedido recurrente", manageUrl)}`;
-    } else if (kind === "payment_failed") {
-      subject = `No pudimos cobrar tu pedido recurrente${input.orderNumber ? ` ${input.orderNumber}` : ""}`;
-      title = "No pudimos procesar tu pago";
-      preheader = "Tu pedido est\xE1 pendiente de pago.";
-      const retries = input.retriesLeft ?? 0;
-      body = `
-        ${emailParagraph(`Intentamos cobrar ${label}${input.orderNumber ? ` (pedido <strong>${escapeHtml(input.orderNumber)}</strong>)` : ""} y el banco no lo acept\xF3. Tu pedido est\xE1 apartado y pendiente de pago.`)}
-        ${input.reason ? emailCallout("pet", escapeHtml(input.reason)) : ""}
-        ${emailParagraph(
-        retries > 0 ? `Lo intentaremos de nuevo en dos d\xEDas (${retries === 1 ? "queda 1 intento" : `quedan ${retries} intentos`}). Si quieres, cambia tu tarjeta o paga ahora para que salga antes.` : "Cambia tu tarjeta o paga ahora para que no se cancele."
-      )}
-        ${emailButton("pet", "Cambiar tarjeta o pagar", manageUrl)}`;
-    } else if (kind === "paused") {
-      subject = "Pausamos tu pedido recurrente";
-      title = "Tu pedido recurrente est\xE1 en pausa";
-      preheader = "No pudimos cobrarlo despu\xE9s de varios intentos.";
-      body = `
-        ${emailParagraph(`Intentamos cobrar ${label} varias veces sin \xE9xito, as\xED que cancelamos el pedido${input.orderNumber ? ` <strong>${escapeHtml(input.orderNumber)}</strong>` : ""} sin hacer ning\xFAn cargo y pausamos tus entregas.`)}
-        ${emailParagraph("Cuando cambies tu tarjeta, tu pedido recurrente vuelve a funcionar en la siguiente fecha.")}
-        ${emailButton("pet", "Cambiar mi tarjeta", manageUrl)}`;
-    } else {
-      subject = "Cambi\xF3 el precio de tu pedido recurrente";
-      title = "Un precio subi\xF3";
-      preheader = "Confirma el precio nuevo para seguir recibi\xE9ndolo.";
-      body = `
-        ${emailParagraph(`Subi\xF3 el precio de algunos productos de ${label}. Para no cobrarte de m\xE1s sin avisar, los dejamos fuera de esta entrega hasta que aceptes el precio nuevo.`)}
-        ${raisesTable}
-        ${emailButton("pet", "Revisar precios", manageUrl)}`;
-    }
-    await sendEmail({
-      to,
-      subject,
-      html: renderEmailLayout({
-        brand: "pet",
-        preheader,
-        eyebrow: "Pedidos recurrentes",
-        title,
-        bodyHtml: `${emailGreeting(input.firstName || "ah\xED")}${body}`,
-        footerNote: "Recibiste este correo porque tienes un pedido recurrente en la tienda de Kadesh Pet."
-      }),
-      fromName: EMAIL_BRANDS.pet.name
-    });
-  } catch (error) {
-    console.error("[store] could not send recurring order email:", kind, input.subscriptionId, error);
-  }
-}
-
-// utils/store/orders.ts
-var import_crypto8 = require("crypto");
-function unwrap4(value) {
-  if (value instanceof Error) throw value;
-  return value;
-}
-var NUMBER_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-function newStoreOrderNumber() {
-  let code = "";
-  for (let i = 0; i < 8; i += 1) code += NUMBER_ALPHABET[(0, import_crypto8.randomInt)(NUMBER_ALPHABET.length)];
-  return `KP-${code}`;
-}
-function isUniqueViolation(error) {
-  const text125 = error instanceof Error ? `${error.message} ${error.code ?? ""}` : String(error);
-  const prismaCode = error?.extensions?.prisma?.code ?? error?.code;
-  return prismaCode === "P2002" || /23505|unique constraint|duplicate key/i.test(text125);
-}
-async function addStoreOrderEvent(context, input) {
-  try {
-    const created = await storePrisma(context).storeOrderEvent.create({
-      data: {
-        order: { connect: { id: input.orderId } },
-        type: input.type,
-        ...input.actorId ? { actor: { connect: { id: input.actorId } } } : {},
-        message: input.message ?? "",
-        isPublic: Boolean(input.isPublic),
-        fromStatus: input.fromStatus ?? "",
-        toStatus: input.toStatus ?? "",
-        metadata: input.metadata ?? void 0
-      }
-    });
-    if (created instanceof Error) throw created;
-  } catch (error) {
-    console.error("[store] could not write order event:", input.type, input.orderId, error);
-  }
-}
-async function createStoreOrderRow(context, params) {
-  const prisma = storePrisma(context);
-  const { buyer, quote, address } = params;
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const number = newStoreOrderNumber();
-    const created = await prisma.storeOrder.create({
-      data: {
-        number,
-        checkoutKey: params.checkoutKey,
-        user: { connect: { id: buyer.id } },
-        ...params.subscriptionId ? { subscription: { connect: { id: params.subscriptionId } } } : {},
-        customerName: buyer.name || address.recipientName,
-        email: buyer.email,
-        phone: buyer.phone || address.phone,
-        channel: params.channel,
-        guestCheckout: params.guestCheckout,
-        unitsCount: quote.itemsCount,
-        subtotalCents: quote.subtotalCents,
-        couponCode: quote.couponApplied ? quote.couponCode : null,
-        couponDiscountCents: quote.couponDiscountCents,
-        subscriptionDiscountCents: quote.subscriptionDiscountCents,
-        shippingCents: quote.shippingCents,
-        totalCents: quote.totalCents,
-        costCents: quote.costCents,
-        paymentMethod: params.paymentMethod,
-        expiresAt: params.expiresAt,
-        shipRecipientName: address.recipientName,
-        shipPhone: address.phone,
-        shipStreet: address.street,
-        shipExteriorNumber: address.exteriorNumber,
-        shipInteriorNumber: address.interiorNumber,
-        shipNeighborhood: address.neighborhood,
-        shipCity: address.city,
-        shipStateCode: address.stateCode,
-        shipPostalCode: address.postalCode,
-        shipReferences: address.references,
-        customerNote: params.customerNote,
-        searchText: normalizeSearchText(
-          [number, buyer.name, address.recipientName, buyer.email, buyer.phone, address.phone].filter(Boolean).join(" ")
-        ),
-        items: {
-          create: quote.lines.map((line) => ({
-            ...line.productId ? { product: { connect: { id: line.productId } } } : {},
-            variant: { connect: { id: line.variantId } },
-            name: line.name,
-            variantTitle: line.variantTitle ?? "",
-            sku: line.sku ?? "",
-            source: line.source,
-            externalId: line.externalId,
-            dropiVariationId: line.dropiVariationId,
-            dropiSupplierId: line.dropiSupplierId,
-            unitPriceCents: line.unitPriceCents,
-            unitCostCents: line.unitCostCents,
-            discountCents: line.discountCents,
-            quantity: line.quantity,
-            totalCents: line.lineTotalCents,
-            reservedQuantity: line.tracked ? line.quantity : 0
-          }))
-        }
-      },
-      select: { id: true, number: true }
-    });
-    if (created instanceof Error) {
-      if (isUniqueViolation(created) && params.checkoutKey) {
-        const other = await prisma.storeOrder.findUnique({ where: { checkoutKey: params.checkoutKey }, select: { id: true } });
-        if (other && !(other instanceof Error)) return "duplicate";
-      }
-      if (isUniqueViolation(created) && attempt < 4) continue;
-      throw created;
-    }
-    return created;
-  }
-  throw new Error("Could not generate an order number");
-}
-async function recomputeProducts(context, productIds) {
-  for (const productId of new Set(productIds.filter((id) => Boolean(id)))) {
-    await recomputeStoreProductTotals(context, productId);
-  }
-}
-async function reserveStoreStock(context, lines) {
-  const prisma = storePrisma(context);
-  const taken = [];
-  for (const line of lines) {
-    if (!line.tracked || line.quantity < 1) continue;
-    const rows2 = await prisma.$queryRaw`
-      UPDATE "StoreProductVariant" SET "stock" = "stock" - ${line.quantity}::int
-      WHERE "id" = ${line.variantId} AND "stock" >= ${line.quantity}::int
-      RETURNING "id"
-    `;
-    if (rows2 instanceof Error || rows2.length === 0) {
-      await releaseStoreStock(context, taken);
-      if (rows2 instanceof Error) throw rows2;
-      return null;
-    }
-    taken.push({ variantId: line.variantId, productId: line.productId, quantity: line.quantity });
-  }
-  await recomputeProducts(context, taken.map((entry) => entry.productId));
-  return taken;
-}
-async function releaseStoreStock(context, taken) {
-  const prisma = storePrisma(context);
-  for (const entry of taken) {
-    const rows2 = await prisma.$queryRaw`
-      UPDATE "StoreProductVariant" SET "stock" = "stock" + ${entry.quantity}::int WHERE "id" = ${entry.variantId} RETURNING "id"
-    `;
-    if (rows2 instanceof Error) console.error("[store] could not release stock:", entry.variantId, rows2);
-  }
-  await recomputeProducts(context, taken.map((entry) => entry.productId));
-}
-async function restoreStoreOrderStock(context, orderId) {
-  const rows2 = await storePrisma(context).$queryRaw`
-    WITH held AS (
-      SELECT i."id", i."variant", i."reservedQuantity" AS qty
-      FROM "StoreOrderItem" i
-      WHERE i."order" = ${orderId} AND i."reservedQuantity" > 0 AND i."variant" IS NOT NULL
-      FOR UPDATE
-    ),
-    zeroed AS (
-      UPDATE "StoreOrderItem" i SET "reservedQuantity" = 0 FROM held WHERE i."id" = held."id"
-      RETURNING held."variant" AS variant, held.qty AS qty
-    )
-    UPDATE "StoreProductVariant" v SET "stock" = v."stock" + r.qty
-    FROM (SELECT variant, sum(qty)::int AS qty FROM zeroed GROUP BY variant) r
-    WHERE v."id" = r.variant
-    RETURNING v."product" AS "productId"
-  `;
-  if (rows2 instanceof Error) throw rows2;
-  await recomputeProducts(context, rows2.map((row) => row.productId));
-}
-async function orderBrief(context, orderId) {
-  const order = await storePrisma(context).storeOrder.findUnique({
-    where: { id: orderId },
-    select: { id: true, number: true, userId: true, totalCents: true, customerName: true }
-  });
-  if (order instanceof Error) throw order;
-  return order;
-}
-function notifyBuyer(context, order, type, title, body) {
-  if (!order.userId) return;
-  void notify(context, {
-    audience: [order.userId],
-    product: "pet",
-    type,
-    title,
-    body,
-    entityType: "StoreOrder",
-    entityId: order.id,
-    url: storeOrderUrl(order.number)
-  });
-}
-function notifyAdmins(context, order, type, title, body) {
-  void notify(context, {
-    audience: "platform_admins",
-    product: "pet",
-    type,
-    title,
-    body,
-    entityType: "StoreOrder",
-    entityId: order.id,
-    metadata: { orderNumber: order.number }
-  });
-}
-var UNPAID = [STORE_PAYMENT_STATUS.PENDING, STORE_PAYMENT_STATUS.IN_REVIEW, STORE_PAYMENT_STATUS.FAILED];
-var OPEN_ATTEMPTS = [
-  STORE_PAYMENT_ATTEMPT_STATUS.PENDING,
-  STORE_PAYMENT_ATTEMPT_STATUS.IN_REVIEW,
-  STORE_PAYMENT_ATTEMPT_STATUS.FAILED
-];
-async function settlePayment(context, orderId, input) {
-  const updated = await storePrisma(context).storePayment.updateMany({
-    where: { orderId, provider: input.provider, status: { in: OPEN_ATTEMPTS } },
-    data: {
-      status: STORE_PAYMENT_ATTEMPT_STATUS.SUCCEEDED,
-      errorMessage: "",
-      ...input.stripeChargeId ? { stripeChargeId: input.stripeChargeId } : {},
-      ...input.stripePaymentIntentId ? { stripePaymentIntentId: input.stripePaymentIntentId } : {},
-      ...input.reviewedById ? { reviewedById: input.reviewedById, reviewedAt: /* @__PURE__ */ new Date() } : {}
-    }
-  });
-  if (updated instanceof Error) console.error("[store] could not settle payment:", orderId, updated);
-}
-async function createShipments(context, orderId) {
-  const prisma = storePrisma(context);
-  const items = unwrap4(
-    await prisma.storeOrderItem.findMany({
-      where: { orderId },
-      select: { id: true, source: true, dropiSupplierId: true }
-    })
-  );
-  const groups = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    const dropi = item.source === STORE_PRODUCT_SOURCE.DROPI;
-    const key = dropi ? `dropi:${item.dropiSupplierId ?? "none"}` : "own";
-    const group = groups.get(key) ?? {
-      provider: dropi ? STORE_SHIPMENT_PROVIDER.DROPI : STORE_SHIPMENT_PROVIDER.OWN,
-      supplierId: dropi ? item.dropiSupplierId : null,
-      itemIds: []
-    };
-    group.itemIds.push(item.id);
-    groups.set(key, group);
-  }
-  for (const group of groups.values()) {
-    const created = await prisma.storeShipment.create({
-      data: {
-        order: { connect: { id: orderId } },
-        provider: group.provider,
-        status: group.provider === STORE_SHIPMENT_PROVIDER.DROPI ? STORE_SHIPMENT_STATUS.PENDING_APPROVAL : STORE_SHIPMENT_STATUS.PENDING,
-        dropiSupplierId: group.supplierId,
-        items: { connect: group.itemIds.map((id) => ({ id })) }
-      }
-    });
-    if (created instanceof Error) throw created;
-  }
-}
-async function bumpSalesCount(context, orderId, sign) {
-  const rows2 = await storePrisma(context).$queryRaw`
-    UPDATE "StoreProduct" p SET "salesCount" = GREATEST(0, COALESCE(p."salesCount", 0) + ${sign}::int * s.qty)
-    FROM (
-      SELECT i."product" AS product, sum(i."quantity")::int AS qty
-      FROM "StoreOrderItem" i WHERE i."order" = ${orderId} AND i."product" IS NOT NULL GROUP BY i."product"
-    ) s
-    WHERE p."id" = s.product
-    RETURNING p."id"
-  `;
-  if (rows2 instanceof Error) console.error("[store] could not update sales count:", orderId, rows2);
-}
-async function markStoreOrderPaid(context, orderId, input) {
-  const prisma = storePrisma(context);
-  const claimed = unwrap4(
-    await prisma.storeOrder.updateMany({
-      where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: { in: UNPAID } },
-      data: { paymentStatus: STORE_PAYMENT_STATUS.PAID, paidAt: /* @__PURE__ */ new Date(), expiresAt: null }
-    })
-  );
-  if (claimed.count !== 1) {
-    const late = unwrap4(
-      await prisma.storeOrder.updateMany({
-        where: { id: orderId, status: STORE_ORDER_STATUS.CANCELLED, paymentStatus: { in: UNPAID } },
-        data: { paymentStatus: STORE_PAYMENT_STATUS.PAID, paidAt: /* @__PURE__ */ new Date() }
-      })
-    );
-    if (late.count === 1) {
-      const order2 = await orderBrief(context, orderId);
-      const reopened = await prisma.storePayment.updateMany({
-        where: { orderId, provider: input.provider, status: STORE_PAYMENT_ATTEMPT_STATUS.CANCELLED },
-        data: { status: STORE_PAYMENT_ATTEMPT_STATUS.PENDING }
-      });
-      if (reopened instanceof Error) console.error("[store] could not reopen payment:", orderId, reopened);
-      await settlePayment(context, orderId, input);
-      await addStoreOrderEvent(context, {
-        orderId,
-        type: STORE_ORDER_EVENT.PAID_AFTER_CANCEL,
-        message: "Lleg\xF3 el pago de un pedido que ya estaba cancelado. Hay que reembolsarlo."
-      });
-      if (order2) {
-        notifyAdmins(
-          context,
-          order2,
-          NOTIFICATION_TYPE.STORE_ADMIN_PAID_AFTER_CANCEL,
-          `Pago de un pedido cancelado: ${order2.number}`,
-          `Llegaron ${formatStoreMoney(order2.totalCents)} de un pedido que ya se hab\xEDa cancelado. Hay que reembolsarlo.`
-        );
-      }
-      return "paid_after_cancel";
-    }
-    const exists = unwrap4(await prisma.storeOrder.findUnique({ where: { id: orderId }, select: { id: true } }));
-    return exists ? "already_paid" : "not_found";
-  }
-  await settlePayment(context, orderId, input);
-  const cycleDone = await prisma.storeSubscription.updateMany({
-    where: { currentOrderId: orderId },
-    data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null, lastFailureReason: "" }
-  });
-  if (cycleDone instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleDone);
-  await createShipments(context, orderId);
-  await bumpSalesCount(context, orderId, 1);
-  await addStoreOrderEvent(context, {
-    orderId,
-    type: STORE_ORDER_EVENT.PAID,
-    actorId: input.reviewedById ?? null,
-    message: input.provider === STORE_PAYMENT_METHOD.TRANSFER ? "Confirmamos tu transferencia." : "Recibimos tu pago.",
-    isPublic: true,
-    toStatus: STORE_PAYMENT_STATUS.PAID
-  });
-  const order = await orderBrief(context, orderId);
-  if (order) {
-    notifyBuyer(
-      context,
-      order,
-      NOTIFICATION_TYPE.STORE_ORDER_PAID,
-      "Recibimos tu pago",
-      `Tu pedido ${order.number} est\xE1 pagado y lo estamos preparando.`
-    );
-    notifyAdmins(
-      context,
-      order,
-      NOTIFICATION_TYPE.STORE_ADMIN_ORDER_PAID,
-      `Pedido pagado: ${order.number}`,
-      `${order.customerName || "Alguien"} pag\xF3 ${formatStoreMoney(order.totalCents)}. Falta surtirlo.`
-    );
-  }
-  void sendStoreOrderEmail(context, orderId, "paid");
-  return "paid";
-}
-async function cancelUnpaidStoreOrder(context, orderId, input) {
-  const prisma = storePrisma(context);
-  const claimed = unwrap4(
-    await prisma.storeOrder.updateMany({
-      where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: { in: UNPAID } },
-      data: {
-        status: STORE_ORDER_STATUS.CANCELLED,
-        cancelledAt: /* @__PURE__ */ new Date(),
-        cancelReason: input.reason.slice(0, 300),
-        expiresAt: null
-      }
-    })
-  );
-  if (claimed.count !== 1) return false;
-  await restoreStoreOrderStock(context, orderId);
-  await releaseStoreOrderCoupon(context, orderId);
-  const cycleClosed = await prisma.storeSubscription.updateMany({
-    where: { currentOrderId: orderId },
-    data: { currentOrderId: null, failedAttempts: 0, nextRetryAt: null }
-  });
-  if (cycleClosed instanceof Error) console.error("[store] could not close the recurring cycle:", orderId, cycleClosed);
-  const order = unwrap4(
-    await prisma.storeOrder.findUnique({
-      where: { id: orderId },
-      select: { id: true, number: true, userId: true, totalCents: true, customerName: true, stripePaymentIntentId: true }
-    })
-  );
-  if (order?.stripePaymentIntentId) {
-    try {
-      await stripe_default.paymentIntents.cancel(order.stripePaymentIntentId);
-    } catch (error) {
-      console.warn("[store] could not cancel PaymentIntent:", order.stripePaymentIntentId, error?.message);
-    }
-  }
-  const payments = await prisma.storePayment.updateMany({
-    where: { orderId, status: { in: OPEN_ATTEMPTS } },
-    data: { status: STORE_PAYMENT_ATTEMPT_STATUS.CANCELLED }
-  });
-  if (payments instanceof Error) console.error("[store] could not close payments:", orderId, payments);
-  await addStoreOrderEvent(context, {
-    orderId,
-    type: input.eventType ?? STORE_ORDER_EVENT.CANCELLED,
-    actorId: input.actorId ?? null,
-    message: input.reason,
-    isPublic: true,
-    toStatus: STORE_ORDER_STATUS.CANCELLED
-  });
-  if (order && input.notifyBuyer) {
-    notifyBuyer(context, order, NOTIFICATION_TYPE.STORE_ORDER_CANCELLED, "Tu pedido se cancel\xF3", `${order.number}: ${input.reason}`);
-    void sendStoreOrderEmail(context, orderId, "cancelled", { note: input.reason });
-  }
-  return true;
-}
-async function refundStoreOrder(context, orderId, input) {
-  const prisma = storePrisma(context);
-  const order = unwrap4(
-    await prisma.storeOrder.findUnique({
-      where: { id: orderId },
-      select: {
-        id: true,
-        number: true,
-        userId: true,
-        totalCents: true,
-        customerName: true,
-        status: true,
-        paymentStatus: true,
-        paymentMethod: true,
-        stripePaymentIntentId: true
-      }
-    })
-  );
-  if (!order) return { success: false, message: "No encontramos el pedido." };
-  if (order.paymentStatus === STORE_PAYMENT_STATUS.REFUNDED) return { success: false, message: "Este pedido ya est\xE1 reembolsado." };
-  if (order.paymentStatus !== STORE_PAYMENT_STATUS.PAID) return { success: false, message: "Este pedido no est\xE1 pagado." };
-  let stripeRefundId = input.stripeRefundId ?? null;
-  const card = order.paymentMethod === STORE_PAYMENT_METHOD.CARD;
-  if (card && !input.alreadyRefundedOnStripe) {
-    if (!order.stripePaymentIntentId) return { success: false, message: "El pedido no tiene un cobro de Stripe que reembolsar." };
-    try {
-      const refund = await stripe_default.refunds.create(
-        { payment_intent: order.stripePaymentIntentId, reason: "requested_by_customer", metadata: { kind: "store_order", orderId } },
-        { idempotencyKey: `store-refund-${orderId}` }
-      );
-      stripeRefundId = refund?.id ?? null;
-    } catch (error) {
-      console.error("[store] Stripe refund failed:", orderId, error);
-      return { success: false, message: "Stripe no pudo hacer el reembolso. Revisa el cobro en Stripe e intenta de nuevo." };
-    }
-  }
-  const claimed = unwrap4(
-    await prisma.storeOrder.updateMany({
-      where: { id: orderId, paymentStatus: STORE_PAYMENT_STATUS.PAID },
-      data: {
-        paymentStatus: STORE_PAYMENT_STATUS.REFUNDED,
-        status: STORE_ORDER_STATUS.CANCELLED,
-        cancelledAt: /* @__PURE__ */ new Date(),
-        cancelReason: input.reason.slice(0, 300)
-      }
-    })
-  );
-  if (claimed.count !== 1) return { success: true, message: "El pedido ya estaba reembolsado." };
-  const payments = await prisma.storePayment.updateMany({
-    where: { orderId, status: STORE_PAYMENT_ATTEMPT_STATUS.SUCCEEDED },
-    data: { status: STORE_PAYMENT_ATTEMPT_STATUS.REFUNDED, refundedCents: order.totalCents, stripeRefundId }
-  });
-  if (payments instanceof Error) console.error("[store] could not mark payment refunded:", orderId, payments);
-  const shipments = await prisma.storeShipment.updateMany({
-    where: { orderId, status: { notIn: [STORE_SHIPMENT_STATUS.DELIVERED, STORE_SHIPMENT_STATUS.RETURNED] } },
-    data: { status: STORE_SHIPMENT_STATUS.CANCELLED }
-  });
-  if (shipments instanceof Error) console.error("[store] could not cancel shipments:", orderId, shipments);
-  if (input.restock) await restoreStoreOrderStock(context, orderId);
-  await bumpSalesCount(context, orderId, -1);
-  await releaseStoreOrderCoupon(context, orderId);
-  void pawsOnStorePurchaseUndone(context, { orderId });
-  await addStoreOrderEvent(context, {
-    orderId,
-    type: STORE_ORDER_EVENT.REFUNDED,
-    actorId: input.actorId ?? null,
-    message: card ? `Reembolsamos ${formatStoreMoney(order.totalCents)} a tu tarjeta.` : `Reembolso de ${formatStoreMoney(order.totalCents)} por transferencia.`,
-    isPublic: true,
-    toStatus: STORE_PAYMENT_STATUS.REFUNDED,
-    metadata: { reason: input.reason, restock: input.restock, stripeRefundId }
-  });
-  notifyBuyer(
-    context,
-    order,
-    NOTIFICATION_TYPE.STORE_ORDER_CANCELLED,
-    "Reembolsamos tu pedido",
-    `${order.number}: te devolvimos ${formatStoreMoney(order.totalCents)}.`
-  );
-  void sendStoreOrderEmail(context, orderId, "refunded", { note: input.reason });
-  return {
-    success: true,
-    message: card ? "Pedido reembolsado en Stripe y cancelado." : "Pedido cancelado. Falta devolver la transferencia a la persona: eso se hace desde el banco."
-  };
-}
-function fulfillmentFromShipments(statuses) {
-  const live = statuses.filter((status) => status !== STORE_SHIPMENT_STATUS.CANCELLED);
-  if (live.length === 0) return STORE_FULFILLMENT_STATUS.UNFULFILLED;
-  const delivered = live.filter((status) => status === STORE_SHIPMENT_STATUS.DELIVERED).length;
-  const returned = live.filter((status) => status === STORE_SHIPMENT_STATUS.RETURNED).length;
-  const moving = live.filter((status) => STORE_SHIPMENT_ON_THE_WAY.includes(status)).length;
-  if (delivered === live.length) return STORE_FULFILLMENT_STATUS.DELIVERED;
-  if (returned === live.length) return STORE_FULFILLMENT_STATUS.RETURNED;
-  if (delivered + moving === live.length) return STORE_FULFILLMENT_STATUS.SHIPPED;
-  if (delivered + moving > 0) return STORE_FULFILLMENT_STATUS.PARTIAL;
-  return STORE_FULFILLMENT_STATUS.UNFULFILLED;
-}
-async function recomputeStoreFulfillment(context, orderId) {
-  const prisma = storePrisma(context);
-  const shipments = unwrap4(
-    await prisma.storeShipment.findMany({ where: { orderId }, select: { status: true } })
-  );
-  const next2 = fulfillmentFromShipments(shipments.map((shipment) => shipment.status));
-  const changed = unwrap4(
-    await prisma.storeOrder.updateMany({
-      where: { id: orderId, fulfillmentStatus: { not: next2 } },
-      data: { fulfillmentStatus: next2 }
-    })
-  );
-  if (changed.count === 1 && next2 === STORE_FULFILLMENT_STATUS.DELIVERED) {
-    const completed = unwrap4(
-      await prisma.storeOrder.updateMany({
-        where: { id: orderId, status: STORE_ORDER_STATUS.OPEN, paymentStatus: STORE_PAYMENT_STATUS.PAID },
-        data: { status: STORE_ORDER_STATUS.COMPLETED }
-      })
-    );
-    if (completed.count === 1) {
-      await addStoreOrderEvent(context, {
-        orderId,
-        type: STORE_ORDER_EVENT.COMPLETED,
-        message: "Entregamos todo tu pedido.",
-        isPublic: true,
-        toStatus: STORE_ORDER_STATUS.COMPLETED
-      });
-      const order = await orderBrief(context, orderId);
-      if (order) {
-        notifyBuyer(
-          context,
-          order,
-          NOTIFICATION_TYPE.STORE_ORDER_DELIVERED,
-          "Tu pedido lleg\xF3",
-          `Entregamos tu pedido ${order.number}. Cu\xE9ntanos qu\xE9 te parecieron tus productos.`
-        );
-      }
-      void sendStoreOrderEmail(context, orderId, "delivered");
-    }
-  }
-  return next2;
-}
-var SHIPMENT_STATUSES = new Set(Object.values(STORE_SHIPMENT_STATUS));
-var SHIPMENT_PUBLIC_LABEL = {
-  pending: "Preparando tu paquete",
-  pending_approval: "Preparando tu paquete",
-  requested: "Preparando tu paquete",
-  label_created: "Listo para salir",
-  in_transit: "En camino",
-  delivered: "Entregado",
-  exception: "Con un contratiempo",
-  returned: "Devuelto",
-  cancelled: "Cancelado"
-};
-async function updateStoreShipment(context, shipmentId, input) {
-  if (!SHIPMENT_STATUSES.has(input.status)) return { success: false, message: "Estatus de env\xEDo no v\xE1lido." };
-  const prisma = storePrisma(context);
-  const shipment = unwrap4(
-    await prisma.storeShipment.findUnique({
-      where: { id: shipmentId },
-      select: {
-        id: true,
-        status: true,
-        provider: true,
-        orderId: true,
-        shippedAt: true,
-        deliveredAt: true,
-        carrier: true,
-        trackingCode: true,
-        trackingUrl: true,
-        order: { select: { paymentStatus: true, status: true } }
-      }
-    })
-  );
-  if (!shipment?.orderId || !shipment.order) return { success: false, message: "No encontramos el env\xEDo." };
-  if (shipment.order.paymentStatus !== STORE_PAYMENT_STATUS.PAID) {
-    return { success: false, message: "El pedido de este env\xEDo no est\xE1 pagado." };
-  }
-  if (!storeShipmentNextStatuses(shipment.provider, shipment.status).includes(input.status)) {
-    const from = STORE_SHIPMENT_STATUS_OPTIONS.find((option) => option.value === shipment.status)?.label ?? shipment.status;
-    const to = STORE_SHIPMENT_STATUS_OPTIONS.find((option) => option.value === input.status)?.label ?? input.status;
-    return { success: false, message: `Un env\xEDo no puede pasar de "${from}" a "${to}".` };
-  }
-  const trackingUrl = (input.trackingUrl ?? shipment.trackingUrl ?? "").trim();
-  if (trackingUrl && !/^https:\/\//i.test(trackingUrl)) {
-    return { success: false, message: "El enlace de rastreo debe empezar con https://." };
-  }
-  const carrier = (input.carrier ?? shipment.carrier ?? "").trim();
-  const trackingCode = (input.trackingCode ?? shipment.trackingCode ?? "").trim();
-  const leaving = STORE_SHIPMENT_ON_THE_WAY.includes(input.status) || input.status === STORE_SHIPMENT_STATUS.DELIVERED;
-  const firstTimeOut = leaving && !shipment.shippedAt;
-  const now = /* @__PURE__ */ new Date();
-  const updated = await prisma.storeShipment.update({
-    where: { id: shipmentId },
-    data: {
-      status: input.status,
-      carrier,
-      trackingCode,
-      trackingUrl,
-      ...typeof input.shippingCostCents === "number" ? { shippingCostCents: Math.max(0, Math.floor(input.shippingCostCents)) } : {},
-      ...firstTimeOut ? { shippedAt: now } : {},
-      ...input.status === STORE_SHIPMENT_STATUS.DELIVERED && !shipment.deliveredAt ? { deliveredAt: now } : {}
-    }
-  });
-  if (updated instanceof Error) throw updated;
-  const statusChanged = shipment.status !== input.status;
-  if (statusChanged || firstTimeOut) {
-    await addStoreOrderEvent(context, {
-      orderId: shipment.orderId,
-      type: firstTimeOut ? STORE_ORDER_EVENT.SHIPPED : STORE_ORDER_EVENT.SHIPMENT_UPDATED,
-      actorId: input.actorId ?? null,
-      message: `${SHIPMENT_PUBLIC_LABEL[input.status]}${firstTimeOut && trackingCode ? `. Gu\xEDa ${trackingCode}${carrier ? ` (${carrier})` : ""}` : ""}`,
-      isPublic: true,
-      fromStatus: shipment.status,
-      toStatus: input.status,
-      metadata: { shipmentId }
-    });
-  }
-  if (firstTimeOut && input.status !== STORE_SHIPMENT_STATUS.DELIVERED) {
-    const order = await orderBrief(context, shipment.orderId);
-    if (order) {
-      notifyBuyer(
-        context,
-        order,
-        NOTIFICATION_TYPE.STORE_ORDER_SHIPPED,
-        "Tu pedido va en camino",
-        trackingCode ? `${order.number}: gu\xEDa ${trackingCode}${carrier ? ` (${carrier})` : ""}.` : `Un paquete de ${order.number} ya sali\xF3.`
-      );
-    }
-    void sendStoreOrderEmail(context, shipment.orderId, "shipped", { carrier, trackingCode, trackingUrl });
-  }
-  if (statusChanged && input.status === STORE_SHIPMENT_STATUS.DELIVERED) {
-    void pawsOnStoreShipmentDelivered(context, shipmentId);
-  } else if (statusChanged && input.status === STORE_SHIPMENT_STATUS.RETURNED) {
-    void pawsOnStorePurchaseUndone(context, { shipmentId });
-  }
-  await recomputeStoreFulfillment(context, shipment.orderId);
-  return { success: true, message: "Env\xEDo actualizado." };
-}
-async function settleStoreCardPayment(context, order) {
-  if (!order.stripePaymentIntentId) return false;
-  const intent = await stripe_default.paymentIntents.retrieve(order.stripePaymentIntentId);
-  if (intent.status !== "succeeded") return false;
-  const result6 = await markStoreOrderPaid(context, order.id, {
-    provider: STORE_PAYMENT_METHOD.CARD,
-    stripePaymentIntentId: intent.id,
-    stripeChargeId: typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null
-  });
-  return result6 === "paid" || result6 === "already_paid";
 }
 
 // utils/store/pricing.ts
@@ -44273,11 +44292,11 @@ var resolver50 = {
 var sendAnimalFollowUps_default = { typeDefs: typeDefs54, definition: definition50, resolver: resolver50 };
 
 // graphql/customs/mutations/pet/adoptionApplications.ts
-var import_graphql7 = require("graphql");
+var import_graphql8 = require("graphql");
 
 // utils/pet/petCard.ts
 var import_stream3 = require("stream");
-var import_graphql6 = require("graphql");
+var import_graphql7 = require("graphql");
 var MAX_REPORT_PHOTOS = 3;
 var MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 function petFrontendBase() {
@@ -44300,11 +44319,11 @@ function rescuePetCardUrl(organizationId, petId) {
 }
 async function requirePetOwner(context, petId, { principal = false } = {}) {
   const userId = getSessionUserId(context.session);
-  if (!userId) throw new import_graphql6.GraphQLError("Inicia sesi\xF3n para continuar.");
+  if (!userId) throw new import_graphql7.GraphQLError("Inicia sesi\xF3n para continuar.");
   const role = petId ? await findPetOwnerRole(context, petId, userId) : null;
-  if (!role) throw new import_graphql6.GraphQLError("No encontramos esta mascota en tu cartilla.");
+  if (!role) throw new import_graphql7.GraphQLError("No encontramos esta mascota en tu cartilla.");
   if (principal && role !== PET_OWNER_ROLE.PRINCIPAL) {
-    throw new import_graphql6.GraphQLError("Solo el due\xF1o principal puede hacer esto.");
+    throw new import_graphql7.GraphQLError("Solo el due\xF1o principal puede hacer esto.");
   }
   return { userId, role };
 }
@@ -44602,7 +44621,7 @@ function prismaOf10(context) {
   return context.sudo().prisma;
 }
 function errorMessage(error, fallback) {
-  return error instanceof import_graphql7.GraphQLError ? error.message : fallback;
+  return error instanceof import_graphql8.GraphQLError ? error.message : fallback;
 }
 function animalLabel(animal) {
   return animal?.name?.trim() || "este animal";
@@ -44619,7 +44638,7 @@ async function loadApplication(context, applicationId) {
     where: { id: applicationId },
     query: `id status applicantName applicant { id } animal { ${ANIMAL_FIELDS} }`
   });
-  if (!application?.animal) throw new import_graphql7.GraphQLError("No encontramos esa solicitud.");
+  if (!application?.animal) throw new import_graphql8.GraphQLError("No encontramos esa solicitud.");
   return application;
 }
 async function canReview(context, animal, userId) {
@@ -44969,7 +44988,7 @@ var resolver51 = {
 var adoptionApplications_default = { typeDefs: typeDefs55, definition: definition51, resolver: resolver51 };
 
 // graphql/customs/mutations/pet/card/markPetAsLost.ts
-var import_graphql8 = require("graphql");
+var import_graphql9 = require("graphql");
 var typeDefs56 = `
   input PetLastSeenLocationInput {
     lat: String!
@@ -45001,18 +45020,18 @@ var resolver52 = {
         where: { id: args.petId },
         query: "id name status sex color distinctiveMarks approximateAge birthday animal_type { id } animal_breed { id } lostReport { id slug }"
       });
-      if (!pet) throw new import_graphql8.GraphQLError("No encontramos esta mascota en tu cartilla.");
+      if (!pet) throw new import_graphql9.GraphQLError("No encontramos esta mascota en tu cartilla.");
       if (pet.status === PET_STATUS.LOST) {
         const slug = pet.lostReport?.slug;
-        throw new import_graphql8.GraphQLError(
+        throw new import_graphql9.GraphQLError(
           slug ? `Ya est\xE1 reportada como perdida: ${petPublicUrl(slug)}` : "Ya est\xE1 reportada como perdida."
         );
       }
       if (pet.status !== PET_STATUS.ACTIVE) {
-        throw new import_graphql8.GraphQLError("Solo puedes reportar como perdida una mascota activa.");
+        throw new import_graphql9.GraphQLError("Solo puedes reportar como perdida una mascota activa.");
       }
       if (!pet.animal_type?.id) {
-        throw new import_graphql8.GraphQLError("Elige la especie de tu mascota antes de reportarla.");
+        throw new import_graphql9.GraphQLError("Elige la especie de tu mascota antes de reportarla.");
       }
       let phone = args.contactPhone?.trim() || "";
       if (!phone) {
@@ -45022,7 +45041,7 @@ var resolver52 = {
         });
         phone = user?.phone?.trim() || "";
       }
-      if (!phone) throw new import_graphql8.GraphQLError("Agrega un tel\xE9fono de contacto para el reporte.");
+      if (!phone) throw new import_graphql9.GraphQLError("Agrega un tel\xE9fono de contacto para el reporte.");
       const report = await createAnimalReport_default.resolver.createAnimalReport(
         null,
         {
@@ -45061,16 +45080,16 @@ var resolver52 = {
       return { petId: pet.id, reportId: report.id, slug: report.slug, url: report.url };
     } catch (error) {
       console.error("[pet] markPetAsLost", error);
-      if (error instanceof import_graphql8.GraphQLError) throw error;
+      if (error instanceof import_graphql9.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo reportar la mascota.";
-      throw new import_graphql8.GraphQLError(message);
+      throw new import_graphql9.GraphQLError(message);
     }
   }
 };
 var markPetAsLost_default = { typeDefs: typeDefs56, definition: definition52, resolver: resolver52 };
 
 // graphql/customs/mutations/pet/card/markPetAsFound.ts
-var import_graphql9 = require("graphql");
+var import_graphql10 = require("graphql");
 var BACK_HOME_STATUS = "in_family";
 var typeDefs57 = `
   type MarkPetAsFoundResult {
@@ -45091,9 +45110,9 @@ var resolver53 = {
         where: { id: petId },
         query: "id status lostReport { id }"
       });
-      if (!pet) throw new import_graphql9.GraphQLError("No encontramos esta mascota en tu cartilla.");
+      if (!pet) throw new import_graphql10.GraphQLError("No encontramos esta mascota en tu cartilla.");
       if (pet.status !== PET_STATUS.LOST) {
-        throw new import_graphql9.GraphQLError("Esta mascota no est\xE1 reportada como perdida.");
+        throw new import_graphql10.GraphQLError("Esta mascota no est\xE1 reportada como perdida.");
       }
       const reportId = pet.lostReport?.id ?? null;
       if (reportId) {
@@ -45132,16 +45151,16 @@ var resolver53 = {
       return { petId, reportId };
     } catch (error) {
       console.error("[pet] markPetAsFound", error);
-      if (error instanceof import_graphql9.GraphQLError) throw error;
+      if (error instanceof import_graphql10.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo cerrar el reporte.";
-      throw new import_graphql9.GraphQLError(message);
+      throw new import_graphql10.GraphQLError(message);
     }
   }
 };
 var markPetAsFound_default = { typeDefs: typeDefs57, definition: definition53, resolver: resolver53 };
 
 // graphql/customs/mutations/pet/card/addPetFamilyMember.ts
-var import_graphql10 = require("graphql");
+var import_graphql11 = require("graphql");
 var PET_FAMILY_USER_NOT_FOUND = "PET_FAMILY_USER_NOT_FOUND";
 var typeDefs58 = `
   type PetFamilyMemberResult {
@@ -45162,7 +45181,7 @@ var resolver54 = {
     try {
       await requirePetOwner(context, petId, { principal: true });
       const clean6 = (email ?? "").trim().toLowerCase();
-      if (!clean6) throw new import_graphql10.GraphQLError("Escribe el correo de la persona.");
+      if (!clean6) throw new import_graphql11.GraphQLError("Escribe el correo de la persona.");
       const sudo = context.sudo();
       const [user] = await sudo.query.User.findMany({
         where: { email: { equals: clean6, mode: "insensitive" } },
@@ -45170,12 +45189,12 @@ var resolver54 = {
         take: 1
       });
       if (!user) {
-        throw new import_graphql10.GraphQLError("No encontramos una cuenta de Kadesh con ese correo.", {
+        throw new import_graphql11.GraphQLError("No encontramos una cuenta de Kadesh con ese correo.", {
           extensions: { code: PET_FAMILY_USER_NOT_FOUND }
         });
       }
       if (await findPetOwnerRole(context, petId, user.id)) {
-        throw new import_graphql10.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
+        throw new import_graphql11.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
       }
       const row = await sudo.query.PetOwner.createOne({
         data: {
@@ -45188,16 +45207,16 @@ var resolver54 = {
       return { id: row.id, role: row.role, userName: row.userName ?? "" };
     } catch (error) {
       console.error("[pet] addPetFamilyMember", error);
-      if (error instanceof import_graphql10.GraphQLError) throw error;
+      if (error instanceof import_graphql11.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo agregar al familiar.";
-      throw new import_graphql10.GraphQLError(message);
+      throw new import_graphql11.GraphQLError(message);
     }
   }
 };
 var addPetFamilyMember_default = { typeDefs: typeDefs58, definition: definition54, resolver: resolver54 };
 
 // graphql/customs/mutations/pet/card/registerPetFamilyMember.ts
-var import_graphql11 = require("graphql");
+var import_graphql12 = require("graphql");
 var EMAIL_PATTERN6 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var MIN_PASSWORD_LENGTH = 8;
 var typeDefs59 = `
@@ -45236,12 +45255,12 @@ var resolver55 = {
       const lastName = (input.lastName ?? "").trim();
       const email = (input.email ?? "").trim().toLowerCase();
       const password2 = input.password ?? "";
-      if (!name) throw new import_graphql11.GraphQLError("Escribe su nombre.");
-      if (!EMAIL_PATTERN6.test(email)) throw new import_graphql11.GraphQLError("Escribe un correo v\xE1lido.");
+      if (!name) throw new import_graphql12.GraphQLError("Escribe su nombre.");
+      if (!EMAIL_PATTERN6.test(email)) throw new import_graphql12.GraphQLError("Escribe un correo v\xE1lido.");
       let phone = "";
       if (input.phone?.trim()) {
         const normalized = normalizeMxPhone(input.phone);
-        if (!normalized.ok) throw new import_graphql11.GraphQLError(normalized.reason);
+        if (!normalized.ok) throw new import_graphql12.GraphQLError(normalized.reason);
         phone = normalized.digits;
       }
       const sudo = context.sudo();
@@ -45253,11 +45272,11 @@ var resolver55 = {
       let memberId = existing?.id ?? "";
       if (memberId) {
         if (await findPetOwnerRole(context, petId, memberId)) {
-          throw new import_graphql11.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
+          throw new import_graphql12.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
         }
       } else {
         if (password2.length < MIN_PASSWORD_LENGTH) {
-          throw new import_graphql11.GraphQLError(`La contrase\xF1a debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+          throw new import_graphql12.GraphQLError(`La contrase\xF1a debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
         }
         const created = await sudo.query.User.createOne({
           data: { name, lastName, email, phone, password: password2, product: PRODUCT.PET },
@@ -45298,8 +45317,8 @@ var resolver55 = {
       };
     } catch (error) {
       console.error("[pet] registerPetFamilyMember", error);
-      if (error instanceof import_graphql11.GraphQLError) throw error;
-      throw new import_graphql11.GraphQLError("No se pudo registrar a esta persona. Intenta de nuevo.");
+      if (error instanceof import_graphql12.GraphQLError) throw error;
+      throw new import_graphql12.GraphQLError("No se pudo registrar a esta persona. Intenta de nuevo.");
     }
   }
 };
@@ -45546,7 +45565,7 @@ var sendDuePetReminders_default = { typeDefs: typeDefs60, definition: definition
 
 // graphql/customs/mutations/pet/card/petTransfer.ts
 var import_crypto13 = require("crypto");
-var import_graphql12 = require("graphql");
+var import_graphql13 = require("graphql");
 var typeDefs61 = `
   type PetTransferCodeResult {
     success: Boolean!
@@ -45585,7 +45604,7 @@ function prismaOf11(context) {
   return context.sudo().prisma;
 }
 function errorMessage2(error, fallback) {
-  return error instanceof import_graphql12.GraphQLError ? error.message : fallback;
+  return error instanceof import_graphql13.GraphQLError ? error.message : fallback;
 }
 function normalizeTransferCode(raw) {
   return (raw ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
@@ -45599,20 +45618,20 @@ function newCode() {
 }
 async function requireGiver(context, petId) {
   const userId = getSessionUserId(context.session);
-  if (!userId) throw new import_graphql12.GraphQLError("Inicia sesi\xF3n para continuar.");
+  if (!userId) throw new import_graphql13.GraphQLError("Inicia sesi\xF3n para continuar.");
   const pet = await prismaOf11(context).pet.findUnique({
     where: { id: petId },
     select: { id: true, name: true, status: true, organizationId: true, organization: { select: { id: true, name: true } } }
   });
-  if (!pet || pet instanceof Error) throw new import_graphql12.GraphQLError("No encontramos esta mascota.");
+  if (!pet || pet instanceof Error) throw new import_graphql13.GraphQLError("No encontramos esta mascota.");
   const admin = isPlatformAdmin(context.session);
   if (pet.organizationId) {
     const role = await findRescueMemberRole(context, pet.organizationId, userId);
     if (!admin && !(role && RESCUE_ANIMAL_MANAGER_ROLES.includes(role))) {
-      throw new import_graphql12.GraphQLError("Solo admin y coordinaci\xF3n del espacio pueden entregar a este animal.");
+      throw new import_graphql13.GraphQLError("Solo admin y coordinaci\xF3n del espacio pueden entregar a este animal.");
     }
   } else if (!admin && await findPetOwnerRole(context, pet.id, userId) !== PET_OWNER_ROLE.PRINCIPAL) {
-    throw new import_graphql12.GraphQLError("Solo el due\xF1o principal puede traspasar a esta mascota.");
+    throw new import_graphql13.GraphQLError("Solo el due\xF1o principal puede traspasar a esta mascota.");
   }
   return {
     userId,
@@ -47245,7 +47264,7 @@ var resolver68 = {
 var activateRescueOrganization_default = { typeDefs: typeDefs72, definition: definition68, resolver: resolver68 };
 
 // graphql/customs/mutations/pet/rescue/rescueMembers.ts
-var import_graphql13 = require("graphql");
+var import_graphql14 = require("graphql");
 
 // graphql/customs/mutations/pet/rescue/shared.ts
 var rescueSharedTypeDefs = `
@@ -47313,7 +47332,7 @@ function failure3(message, code = null) {
   return { success: false, message, code, member: null };
 }
 function errorMessage3(error, fallback) {
-  if (error instanceof import_graphql13.GraphQLError) return error.message;
+  if (error instanceof import_graphql14.GraphQLError) return error.message;
   return fallback;
 }
 async function loadMember(context, memberId) {
@@ -47461,7 +47480,7 @@ var resolver69 = {
 var rescueMembers_default = { typeDefs: typeDefs73, definition: definition69, resolver: resolver69 };
 
 // graphql/customs/mutations/pet/rescue/rescuePets.ts
-var import_graphql14 = require("graphql");
+var import_graphql15 = require("graphql");
 var PUBLISHABLE_STATUSES = ["in_adoption", "rescued"];
 var STATUS_LABEL2 = {
   in_adoption: "En adopci\xF3n",
@@ -47503,7 +47522,7 @@ var definition70 = `
   completeRescueAdoption(petId: ID!, email: String!): CompleteRescueAdoptionResult!
 `;
 function errorMessage4(error, fallback) {
-  return error instanceof import_graphql14.GraphQLError || error instanceof Error ? error.message || fallback : fallback;
+  return error instanceof import_graphql15.GraphQLError || error instanceof Error ? error.message || fallback : fallback;
 }
 function stageForReportStatus(status) {
   return status === "in_adoption" ? PET_RESCUE_STAGE.AVAILABLE : PET_RESCUE_STAGE.INTAKE;
@@ -47514,8 +47533,8 @@ async function loadRescuePet(context, petId) {
     where: { id: petId },
     query: RESCUE_PET_QUERY
   });
-  if (!pet) throw new import_graphql14.GraphQLError("No encontramos esta ficha.");
-  if (!pet.organization) throw new import_graphql14.GraphQLError("Esta mascota no es ficha de un espacio de rescate.");
+  if (!pet) throw new import_graphql15.GraphQLError("No encontramos esta ficha.");
+  if (!pet.organization) throw new import_graphql15.GraphQLError("Esta mascota no es ficha de un espacio de rescate.");
   return pet;
 }
 var resolver70 = {
@@ -60778,7 +60797,7 @@ var adminNotifications = { typeDefs: typeDefs139, definition: definition135, res
 var adminNotifications_default = adminNotifications;
 
 // graphql/customs/queries/analytics/companyAnalytics.ts
-var import_graphql15 = require("graphql");
+var import_graphql16 = require("graphql");
 var STALLED_LIMIT = 50;
 var typeDefs140 = `
   input CompanyAnalyticsInput {
@@ -60859,7 +60878,7 @@ var typeDefs140 = `
 var definition136 = `
   companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
 `;
-var fail18 = (message, code) => new import_graphql15.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
+var fail18 = (message, code) => new import_graphql16.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
 var clampDays = (value) => typeof value === "number" && Number.isFinite(value) ? Math.min(365, Math.max(30, Math.floor(value))) : 90;
 var fullName4 = (user) => [user?.name, user?.lastName].filter(Boolean).join(" ").trim() || "Sin nombre";
 var resolver136 = {

@@ -1,4 +1,5 @@
 import { KeystoneContext } from "@keystone-6/core/types";
+import { GraphQLError } from "graphql";
 import {
   USER_AUTH_LOG_SOURCE,
   USER_AUTH_LOG_STEP,
@@ -11,6 +12,7 @@ import {
 import { PRODUCT } from "../../../../utils/constants/product";
 import { provisionSignupCompany } from "../../../../utils/access/provisionSignupCompany";
 import { cleanAttribution } from "../../../../utils/analytics/attribution";
+import { isUniqueViolation } from "../../../../utils/store/orders";
 
 /** Campos de `data` que acepta el registro. `product` lo pone el servidor. */
 const REGISTER_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
@@ -24,6 +26,24 @@ const REGISTER_ALLOWED_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 const typeDefs = ``;
+
+/**
+ * A duplicate email or username comes back from Prisma with its internal message and stack. The
+ * client gets a plain message and a stable `extensions.code` instead (no extra query: the unique
+ * index already decides).
+ */
+function duplicateAccountError(error: unknown): GraphQLError | null {
+  if (!isUniqueViolation(error)) return null;
+  const text = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  if (text.includes("username")) {
+    return new GraphQLError("Ese usuario ya está registrado. Inicia sesión o usa otros datos.", {
+      extensions: { code: "USERNAME_TAKEN" },
+    });
+  }
+  return new GraphQLError("Ya existe una cuenta con este correo. Inicia sesión o usa otro correo.", {
+    extensions: { code: "EMAIL_TAKEN" },
+  });
+}
 
 const definition = `
   registerUser(data: UserCreateInput!, referrerCode: String, companyName: String, attribution: JSON): User
@@ -132,8 +152,12 @@ const resolver = {
 
       return user;
     } catch (e: unknown) {
-      const message =
-        e instanceof Error ? e.message : "Error al registrar el usuario.";
+      const duplicate = duplicateAccountError(e);
+      const message = duplicate
+        ? duplicate.message
+        : e instanceof Error
+          ? e.message
+          : "Error al registrar el usuario.";
       await writeUserAuthLog(context, {
         startedAt,
         source: USER_AUTH_LOG_SOURCE.REGISTER_USER,
@@ -144,9 +168,10 @@ const resolver = {
         userId: null,
         responseSnapshot: {
           errorName: e instanceof Error ? e.name : "unknown",
+          code: duplicate?.extensions.code ?? null,
         },
       });
-      throw e;
+      throw duplicate ?? e;
     }
   },
 };
