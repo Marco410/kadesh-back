@@ -11,6 +11,7 @@ export default list({
         "year",
         "month",
         "planAllowance",
+        "posAllowance",
         "bonusAllowance",
         "used",
         "periodKey",
@@ -49,11 +50,15 @@ export default list({
       defaultValue: 0,
       ui: { description: "Monthly lead allowance from the active plan" },
     }),
+    posAllowance: integer({
+      defaultValue: 0,
+      ui: { description: "Monthly AI credits included with Kadesh POS (trial or paid); they expire with the month" },
+    }),
     bonusAllowance: integer({
       defaultValue: 0,
       ui: {
         description:
-          "Extra purchased credits added to the monthly allowance for this period",
+          "Purchased credits available this period: the ones bought this month plus what was left of earlier purchases",
       },
     }),
     used: integer({

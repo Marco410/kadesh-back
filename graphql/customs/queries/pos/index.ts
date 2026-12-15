@@ -3,9 +3,12 @@ import catalog from "./catalog";
 import sales from "./sales";
 import dashboard from "./dashboard";
 import billing from "./billing";
+import customers from "./customers";
+import loyalty from "./loyalty";
+import ai from "./ai";
 
 /** Kadesh POS, read side. Shared types live in graphql/customs/mutations/pos/index.ts. */
-const modules = [context, catalog, sales, dashboard, billing];
+const modules = [context, catalog, sales, dashboard, billing, customers, loyalty, ai];
 
 const posQueries = {
   typeDefs: modules.map((m) => m.typeDefs).join("\n"),

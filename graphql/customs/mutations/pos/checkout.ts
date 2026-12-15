@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
 import {
   POS_CART_MAX_LINES,
+  POS_DEFAULT_TIME_ZONE,
   POS_MAX_PAYMENTS,
   POS_PAYMENT_METHOD,
   POS_PRODUCT_TYPE,
@@ -17,8 +18,10 @@ import { authorizeAction, requireBranch, requirePosActor, requirePosPermission }
 import { assertPosWritable } from "../../../../utils/pos/app";
 import { tracksStock } from "../../../../utils/pos/catalog";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
-import { priceLine, settlePayments, sumSale, type PaymentInput } from "../../../../utils/pos/money";
+import { formatPosMoney, priceLine, settlePayments, sumSale, type PaymentInput } from "../../../../utils/pos/money";
 import { loadTicket, type PosTicket } from "../../../../utils/pos/tickets";
+import { LOYALTY_PROGRAM_SELECT, rewardDiscounts, rewardError, rewardVariantName, type LoyaltyProgramRow } from "../../../../utils/pos/loyalty";
+import { localToday } from "../../../../utils/pos/time";
 
 /**
  * posCheckout: one sale, all or nothing.
@@ -31,6 +34,16 @@ import { loadTicket, type PosTicket } from "../../../../utils/pos/tickets";
  *    all of it, folio included. No interactive transaction (see utils/store/orders.ts): one
  *    connection, one round trip.
  *
+ * Fiado: a `credit` payment needs `customerId` and `sale.credit`. Over the customer's limit (or
+ * with no limit) it needs a supervisor PIN with `customers.edit`. The charge to the customer's
+ * balance is part of the same statement, and the folio only advances when that charge fits the
+ * limit at that very moment (two registers cannot both use the last of a limit).
+ *
+ * Loyalty: with a customer who has a stamp card, the same statement adds the visit's stamp (one
+ * per business day, from the program's minimum purchase) and, with `redeemReward`, uses one
+ * reward. The reward's discount is worked out here (utils/pos/loyalty.ts), does not count against
+ * the cashier's discount cap, and the folio only advances if the reward was still there.
+ *
  * A product whose stock was never counted ("sin contar", `PosStock.countedAt` empty) sells
  * without the stock check; its quantity can go below zero until the first count.
  *
@@ -38,7 +51,8 @@ import { loadTicket, type PosTicket } from "../../../../utils/pos/tickets";
  * and the second leaves the stock below zero, marked `needsReview` in the kárdex, instead of
  * failing a customer at the counter.
  *
- * Queries: actor 1, idempotency 1, shift 1, variants + stock 2 (parallel), statement 1, ticket 1.
+ * Queries: actor 1, idempotency 1, shift 1, variants + stock (+ customer) in parallel, statement 1,
+ * ticket 1.
  * The activity log only records sales with a supervisor-authorized discount.
  */
 
@@ -62,7 +76,11 @@ const typeDefs = `
     shiftId: ID!
     lines: [PosCheckoutLineInput!]!
     payments: [PosCheckoutPaymentInput!]!
-    "PIN of a supervisor when the discount goes over the cashier's cap."
+    "Who buys. Required when a payment is on credit (fiado)."
+    customerId: ID
+    "Use one of the customer's loyalty rewards in this sale."
+    redeemReward: Boolean
+    "PIN of a supervisor: a discount over the cashier's cap, or credit over the customer's limit."
     supervisorPin: String
   }
 `;
@@ -77,6 +95,8 @@ type CheckoutInput = {
   shiftId: string;
   lines: LineInput[];
   payments: Array<{ method: string; amountCents: number; reference?: string | null }>;
+  customerId?: string | null;
+  redeemReward?: boolean | null;
   supervisorPin?: string | null;
 };
 
@@ -104,20 +124,63 @@ stockin AS (
     "stockId" text, "movementId" text, "variant" text, "q" int, "unitCostCents" int
   )
 ),
+lockcust AS (
+  SELECT "id", "balanceCents", "creditLimitCents", "isActive" FROM "PosCustomer"
+  WHERE $18::int > 0 AND "id" = $17::text AND "company" = $5::text
+  FOR UPDATE
+),
+lockcard AS (
+  SELECT "id", "rewardsAvailable", "isActive" FROM "PosLoyaltyCard"
+  WHERE $26::boolean AND "id" = $22::text AND "company" = $5::text
+  FOR UPDATE
+),
+-- Everything that can refuse the sale, decided once on the locked rows: no write below happens
+-- unless all of it holds, so a refused sale leaves no charge, stamp or used reward behind.
+gate AS (
+  SELECT 1 AS "ok"
+  WHERE EXISTS (SELECT 1 FROM "PosBranch" b WHERE b."id" = $4::text AND b."company" = $5::text)
+    AND ($18::int = 0 OR EXISTS (
+      SELECT 1 FROM lockcust c WHERE c."isActive" AND ($19::boolean OR c."balanceCents" + $18::int <= c."creditLimitCents")
+    ))
+    AND (NOT $26::boolean OR EXISTS (SELECT 1 FROM lockcard k WHERE k."isActive" AND k."rewardsAvailable" > 0))
+),
+credit AS (
+  UPDATE "PosCustomer"
+  SET "balanceCents" = "balanceCents" + $18::int, "updatedAt" = now()
+  WHERE $18::int > 0 AND "id" = $17::text AND "company" = $5::text AND EXISTS (SELECT 1 FROM gate)
+  RETURNING "id", "balanceCents"
+),
+card AS (
+  UPDATE "PosLoyaltyCard" c
+  SET
+    "stamps" = CASE WHEN $24::boolean AND c."lastStampDay" IS DISTINCT FROM $25::text
+      THEN (CASE WHEN c."stamps" + 1 >= $23::int THEN 0 ELSE c."stamps" + 1 END) ELSE c."stamps" END,
+    "rewardsAvailable" = c."rewardsAvailable" - (CASE WHEN $26::boolean THEN 1 ELSE 0 END)
+      + (CASE WHEN $24::boolean AND c."lastStampDay" IS DISTINCT FROM $25::text AND c."stamps" + 1 >= $23::int THEN 1 ELSE 0 END),
+    "rewardsRedeemed" = c."rewardsRedeemed" + (CASE WHEN $26::boolean THEN 1 ELSE 0 END),
+    "lifetimeStamps" = c."lifetimeStamps" + (CASE WHEN $24::boolean AND c."lastStampDay" IS DISTINCT FROM $25::text THEN 1 ELSE 0 END),
+    "lastStampSale" = CASE WHEN $24::boolean AND c."lastStampDay" IS DISTINCT FROM $25::text THEN $6::text ELSE c."lastStampSale" END,
+    "lastStampDay" = CASE WHEN $24::boolean AND c."lastStampDay" IS DISTINCT FROM $25::text THEN $25::text ELSE c."lastStampDay" END,
+    "updatedAt" = now()
+  WHERE ($24::boolean OR $26::boolean) AND c."id" = $22::text AND c."company" = $5::text AND c."isActive"
+    AND EXISTS (SELECT 1 FROM gate)
+  RETURNING c."id", c."stamps", c."rewardsAvailable",
+    (c."lastStampSale" IS NOT DISTINCT FROM $6::text) AS "stamped"
+),
 folio AS (
   UPDATE "PosBranch" SET "nextFolio" = "nextFolio" + 1
-  WHERE "id" = $4::text AND "company" = $5::text
+  WHERE "id" = $4::text AND "company" = $5::text AND EXISTS (SELECT 1 FROM gate)
   RETURNING "folioSeries" || '-' || lpad(("nextFolio" - 1)::text, 6, '0') AS "folio"
 ),
 sale AS (
   INSERT INTO "PosSale" (
     "id", "company", "folio", "clientUuid", "status",
     "subtotalCents", "taxCents", "discountCents", "totalCents", "changeCents",
-    "branch", "register", "shift", "staff", "authorizedBy"
+    "branch", "register", "shift", "staff", "authorizedBy", "customer", "loyaltyRedeemed"
   )
   SELECT $6::text, $5::text, folio."folio", $7::text, 'paid',
     $8::int, $9::int, $10::int, $11::int, $12::int,
-    $4::text, $13::text, $14::text, $15::text, $16::text
+    $4::text, $13::text, $14::text, $15::text, $16::text, $17::text, $26::boolean
   FROM folio
   RETURNING "id", "folio", "createdAt"
 ),
@@ -156,10 +219,36 @@ movements AS (
     s."variant", $4::text, $15::text, $16::text, sale."id"
   FROM stockin s JOIN stock st ON st."variant" = s."variant" CROSS JOIN sale
   RETURNING 1
+),
+account AS (
+  INSERT INTO "PosCustomerMovement" (
+    "id", "company", "customer", "type", "amountCents", "resultingBalanceCents",
+    "sale", "shift", "branch", "staff", "authorizedBy"
+  )
+  SELECT $20::text, $5::text, credit."id", 'sale', $18::int, credit."balanceCents",
+    sale."id", $14::text, $4::text, $15::text, $21::text
+  FROM credit CROSS JOIN sale
+  RETURNING 1
+),
+loyalty AS (
+  INSERT INTO "PosLoyaltyEvent" (
+    "id", "company", "card", "type", "stampsDelta", "rewardsDelta",
+    "resultingStamps", "resultingRewards", "sale", "branch", "staff"
+  )
+  SELECT gen_random_uuid()::text, $5::text, card."id", e."type", e."sd", e."rd",
+    card."stamps", card."rewardsAvailable", sale."id", $4::text, $15::text
+  FROM card CROSS JOIN sale
+  CROSS JOIN LATERAL (VALUES
+    ('redeemed', 0, -1, $26::boolean),
+    ('stamp', 1, CASE WHEN card."stamped" AND card."stamps" = 0 THEN 1 ELSE 0 END, card."stamped")
+  ) AS e("type", "sd", "rd", "on")
+  WHERE e."on"
+  RETURNING 1
 )
 SELECT sale."id", sale."folio", sale."createdAt",
   (SELECT count(*)::int FROM items) AS "itemCount",
-  (SELECT count(*)::int FROM payments) AS "paymentCount"
+  (SELECT count(*)::int FROM payments) AS "paymentCount",
+  (SELECT count(*)::int FROM account) AS "accountCount"
 FROM sale
 `;
 
@@ -204,9 +293,16 @@ const resolver = {
     const shift = unwrap(
       await prisma.posShift.findFirst({
         where: { id: input.shiftId, companyId: actor.companyId },
-        select: { id: true, status: true, staffId: true, registerId: true, branchId: true },
+        select: { id: true, status: true, staffId: true, registerId: true, branchId: true, branch: { select: { timeZone: true } } },
       }),
-    ) as { id: string; status: string; staffId: string | null; registerId: string | null; branchId: string | null } | null;
+    ) as {
+      id: string;
+      status: string;
+      staffId: string | null;
+      registerId: string | null;
+      branchId: string | null;
+      branch: { timeZone: string | null } | null;
+    } | null;
     if (!shift || !shift.branchId || !shift.registerId) throw posRuleError("No encontramos el turno de esta caja.", "no_shift");
     if (shift.status !== POS_SHIFT_STATUS.OPEN) throw posRuleError("El turno ya se cerró. Abre uno nuevo para vender.", "shift_closed");
     if (shift.staffId !== actor.staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
@@ -216,7 +312,8 @@ const resolver = {
     const branchId = shift.branchId;
 
     const variantIds = [...new Set(input.lines.map((l) => l.variantId))];
-    const [variants, stockRows] = await Promise.all([
+    const customerId = input.customerId || null;
+    const [variants, stockRows, customerRow, cardRow] = await Promise.all([
       prisma.posVariant.findMany({
         where: { id: { in: variantIds }, companyId: actor.companyId },
         select: {
@@ -233,14 +330,34 @@ const resolver = {
         where: { companyId: actor.companyId, branchId, variantId: { in: variantIds } },
         select: { id: true, variantId: true, quantityMilli: true, countedAt: true },
       }),
+      customerId
+        ? prisma.posCustomer.findFirst({
+            where: { id: customerId, companyId: actor.companyId },
+            select: { id: true, name: true, isActive: true, balanceCents: true, creditLimitCents: true },
+          })
+        : Promise.resolve(null),
+      customerId
+        ? prisma.posLoyaltyCard.findFirst({
+            where: { customerId, companyId: actor.companyId },
+            select: { id: true, isActive: true, rewardsAvailable: true, program: { select: LOYALTY_PROGRAM_SELECT } },
+          })
+        : Promise.resolve(null),
     ]);
+    const card = unwrap(cardRow) as { id: string; isActive: boolean; rewardsAvailable: number; program: LoyaltyProgramRow | null } | null;
+    const program = card?.isActive && card.program?.isActive ? card.program : null;
+    const customer = unwrap(customerRow) as
+      | { id: string; name: string; isActive: boolean; balanceCents: number; creditLimitCents: number }
+      | null;
+    if (customerId && (!customer || !customer.isActive)) {
+      throw posRuleError("Ese cliente ya no está activo. Quítalo de la venta o elige otro.", "no_customer");
+    }
     const variantById = new Map<string, any>((unwrap(variants) as any[]).map((v) => [v.id, v]));
     const stockByVariant = new Map<string, { id: string; quantityMilli: number; counted: boolean }>(
       (unwrap(stockRows) as any[]).map((s) => [s.variantId, { id: s.id, quantityMilli: s.quantityMilli, counted: !!s.countedAt }]),
     );
 
     const saleId = randomUUID();
-    const pricedLines = input.lines.map((line, index) => {
+    let pricedLines = input.lines.map((line, index) => {
       const variant = variantById.get(line.variantId);
       if (!variant || !variant.isActive || !variant.product?.isActive) {
         throw posRuleError("Un producto del carrito ya no está a la venta. Quítalo y vuelve a cobrar.", "inactive");
@@ -301,7 +418,7 @@ const resolver = {
     // Discounts: within the cashier's cap, or a supervisor PIN. The cap applies to each line (as
     // the register shows it), not to the whole sale: measured on the total, 20 % on one line of a
     // bigger cart would pass under a 10 % cap. The largest line also bounds the sale's average.
-    const totals = sumSale(pricedLines.map((l) => ({ grossCents: l.grossCents, discountCents: l.discountCents, lineTotalCents: l.lineTotalCents, taxCents: l.taxCents })));
+    let totals = sumSale(pricedLines.map((l) => ({ grossCents: l.grossCents, discountCents: l.discountCents, lineTotalCents: l.lineTotalCents, taxCents: l.taxCents })));
     let authorizedById: string | null = null;
     if (totals.discountCents > 0) {
       const discounted = pricedLines.filter((l) => l.discountCents > 0);
@@ -319,11 +436,67 @@ const resolver = {
       );
     }
 
+    // Loyalty reward: on top of the cashier's discount, outside their cap.
+    const redeem = !!input.redeemReward;
+    if (redeem) {
+      if (!customer) throw posRuleError("Elige al cliente para canjear su premio.", "reward_needs_customer");
+      if (!program || !card) throw posRuleError("Este cliente no tiene tarjeta de lealtad activa.", "no_card");
+      if (card.rewardsAvailable <= 0) throw posRuleError(`${customer.name} todavía no tiene premio para canjear.`, "no_reward");
+      const extra = rewardDiscounts(
+        pricedLines.map((l) => ({ variantId: l.variant, unitPriceCents: l.unitPriceCents, quantityMilli: l.quantityMilli, grossCents: l.grossCents, discountCents: l.discountCents })),
+        program,
+      );
+      if (!Array.isArray(extra)) throw rewardError(extra.error, await rewardVariantName(prisma, program));
+      pricedLines = pricedLines.map((l, i) => {
+        if (!extra[i]) return l;
+        const repriced = priceLine({
+          unitPriceCents: l.unitPriceCents,
+          quantityMilli: l.quantityMilli,
+          discountCents: l.discountCents + extra[i],
+          vatBps: l.taxBps,
+          iepsBps: l.iepsBps,
+        });
+        return { ...l, discountCents: repriced.discountCents, taxCents: repriced.taxCents, lineTotalCents: repriced.lineTotalCents };
+      });
+      totals = sumSale(pricedLines.map((l) => ({ grossCents: l.grossCents, discountCents: l.discountCents, lineTotalCents: l.lineTotalCents, taxCents: l.taxCents })));
+    }
+    const stamp = !!program && !!card && totals.totalCents >= program.minPurchaseCents && totals.totalCents > 0;
+
     const settled = settlePayments(
       totals.totalCents,
       input.payments.map((p) => ({ method: p.method as PosPaymentMethod, amountCents: p.amountCents, reference: p.reference?.slice(0, 120) ?? null })) as PaymentInput[],
     );
     if ("error" in settled) throw posRuleError(settled.error, "payments");
+
+    // Fiado: who may sell on credit, and the customer's limit.
+    const creditCents = settled.payments
+      .filter((p) => p.method === POS_PAYMENT_METHOD.CREDIT)
+      .reduce((sum, p) => sum + p.amountCents, 0);
+    let creditAuthorizedById: string | null = null;
+    let allowOverLimit = false;
+    if (creditCents > 0) {
+      if (!customer) throw posRuleError("Elige al cliente para venderle fiado.", "credit_needs_customer");
+      await authorizeAction(
+        context,
+        actor,
+        POS_PERMISSION.SALE_CREDIT,
+        input.supervisorPin,
+        "Tu rol no puede vender fiado. Pide el PIN de un gerente.",
+      );
+      const available = customer.creditLimitCents - customer.balanceCents;
+      if (creditCents > available) {
+        creditAuthorizedById = await authorizeAction(
+          context,
+          actor,
+          POS_PERMISSION.CUSTOMERS_EDIT,
+          input.supervisorPin,
+          customer.creditLimitCents > 0
+            ? `${customer.name} pasaría su límite de crédito (le quedan ${formatPosMoney(Math.max(0, available))}). Pide el PIN de un gerente.`
+            : `${customer.name} no tiene crédito autorizado. Pide el PIN de un gerente.`,
+        );
+        allowOverLimit = true;
+      }
+    }
 
     // 3. The statement.
     const linesJson = pricedLines.map(({ grossCents: _g, sellWithoutStock: _s, ...rest }) => rest);
@@ -360,6 +533,16 @@ const resolver = {
       shift.id,
       actor.staffId,
       authorizedById,
+      customer?.id ?? null,
+      creditCents,
+      allowOverLimit,
+      randomUUID(),
+      creditAuthorizedById,
+      card?.id ?? null,
+      program?.stampsRequired ?? 0,
+      stamp,
+      localToday(shift.branch?.timeZone || POS_DEFAULT_TIME_ZONE),
+      redeem,
     );
     if (result instanceof Error) {
       if (isUniqueViolation(result)) {
@@ -371,7 +554,26 @@ const resolver = {
       throw posRuleError("No pudimos guardar la venta. Intenta de nuevo; no se cobró dos veces.", "db");
     }
     const row = (result as any[])[0];
-    if (!row) throw posRuleError("La sucursal de este turno ya no existe.", "no_branch");
+    if (!row) {
+      // The charge did not fit: another register used the customer's credit a moment ago.
+      if (redeem) {
+        throw posRuleError("Ese premio ya se canjeó en otra caja. Cobra sin el premio.", "reward_taken");
+      }
+      if (creditCents > 0) {
+        throw posRuleError("El cliente ya no tiene crédito suficiente para esta venta. Pide el PIN de un gerente o cobra de otra forma.", "credit_limit");
+      }
+      throw posRuleError("La sucursal de este turno ya no existe.", "no_branch");
+    }
+
+    if (creditAuthorizedById) {
+      void logActivity(context, {
+        type: ACTIVITY_EVENT.POS_CREDIT_AUTHORIZED,
+        summary: `Fiado sobre el límite autorizado en la venta ${row.folio}`,
+        entityType: "PosSale",
+        entityId: saleId,
+        metadata: { creditCents, customerId: customer?.id ?? null, staffId: actor.staffId, authorizedById: creditAuthorizedById },
+      });
+    }
 
     if (authorizedById) {
       void logActivity(context, {

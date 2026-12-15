@@ -32,7 +32,7 @@ Si `aiModel` / `PLATFORM_AI_MODEL` está vacío:
 
 | Proveedor | Modelo |
 | --- | --- |
-| Anthropic | `claude-sonnet-4-5` |
+| Anthropic | `claude-opus-5-5` |
 | OpenAI | `gpt-4o` |
 | Gemini | `gemini-3.5-flash-lite` (luego fallback managed, ver más abajo) |
 
@@ -68,3 +68,15 @@ Default Gemini pasa a `gemini-3.5-flash-lite` (el mayor cupo del nivel gratis).
 
 Entra al catálogo (`plan_features.json`) e `included: true` en Free / Starter / Pro / Agencia. El límite de uso managed sigue siendo la bolsa de créditos, no el flag. Ver [`models/Saas/SaasPlan/README.md`](../../models/Saas/SaasPlan/README.md).
 
+
+## 2026-12-15 — Créditos comprados: una sola vez, y lo que sobra pasa de mes
+
+Antes, `SaasCompany.purchasedBonusCredits` (el total histórico comprado) se copiaba como `bonusAllowance` en cada mes nuevo: un paquete comprado una vez se volvía a regalar cada mes.
+
+**Decisión:** una compra suma su cantidad al periodo actual una sola vez. Al abrir un mes nuevo, `bonusAllowance` = lo que sobró de lo comprado en el último periodo (`min(bonus, restante)`): el cupo del mes (plan de Negocios y Kadesh POS) se gasta primero y vence con el mes. `purchasedBonusCredits` queda como histórico; solo se usa si la empresa no tiene ningún periodo anterior. Quien había comprado conserva lo que le quede, pero deja de recibirlo gratis cada mes.
+
+## 2026-12-15 — Kadesh IA en Kadesh POS
+
+- **Créditos:** el POS (en prueba, activo o en gracia) incluye `POS_AI_MONTHLY_CREDITS` (50) al mes en `SaasCompanyCreditPeriod.posAllowance`, aparte del plan de Negocios. Un negocio que solo tiene el POS ya tiene saldo sin suscripción de Negocios.
+- **Paquetes:** `SaasCredit.app = pos` (`pnpm pos:seed-credit-packs`). Se compran desde el POS con `posBuyAiCredits` (PaymentIntent con `metadata.kind = pos_ai_credits`); el pago pendiente se guarda antes de cobrar y quien lo pasa a pagado (la mutación, la confirmación después de 3D Secure o el webhook) da los créditos una sola vez.
+- **Fotos:** `callCompanyAi` acepta `images`, `timeoutMs`, `flatCredits` y `plainSystemPrompt`. Con `flatCredits` se cobra un precio fijo por foto (5) que se revisa antes y lo cobra quien llama solo si la lectura sirvió; una empresa sin API key propia usa la de Kadesh. La foto no se guarda: el log guarda solo el texto.

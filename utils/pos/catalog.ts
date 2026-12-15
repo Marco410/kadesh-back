@@ -1,3 +1,4 @@
+import type { KeystoneContext } from "@keystone-6/core/types";
 import { normalizeSearchText } from "../helpers/normalizeSearchText";
 import { POS_PRODUCT_TYPE } from "../../models/Pos/constants";
 import { unwrap } from "./errors";
@@ -35,6 +36,8 @@ export const POS_CATALOG_TYPEDEFS = `
     minMilli: Int
     needsReview: Boolean!
     isActive: Boolean!
+    "Signed URL of the product photo; null without one."
+    imageUrl: String
   }
 `;
 
@@ -60,6 +63,7 @@ export type PosCatalogItem = {
   minMilli: number | null;
   needsReview: boolean;
   isActive: boolean;
+  imageUrl: string | null;
 };
 
 export type StockInfo = { quantityMilli: number; minMilli: number | null; counted: boolean };
@@ -83,6 +87,8 @@ export const VARIANT_CATALOG_SELECT = {
       sellWithoutStock: true,
       needsReview: true,
       isActive: true,
+      image_id: true,
+      image_extension: true,
       category: { select: { id: true, name: true } },
     },
   },
@@ -128,10 +134,32 @@ export async function stockForVariants(
   return map;
 }
 
+/**
+ * Signed URLs of the product photos of these variants, by product id. Signing is computed here,
+ * without a request to storage. A product without a photo is left out.
+ */
+export async function productImageUrls(context: KeystoneContext, variants: any[]): Promise<Map<string, string>> {
+  const urls = new Map<string, string>();
+  const images = context.images("s3_pos");
+  await Promise.all(
+    variants.map(async (variant) => {
+      const product = variant?.product;
+      if (!product?.id || !product.image_id || urls.has(product.id)) return;
+      try {
+        urls.set(product.id, await images.getUrl(product.image_id, (product.image_extension || "jpg") as "jpg" | "png" | "webp"));
+      } catch (error) {
+        console.error("[pos] could not sign product image:", product.id, error);
+      }
+    }),
+  );
+  return urls;
+}
+
 export function toCatalogItem(
   variant: any,
   stock: StockInfo | undefined,
   canSeeCost: boolean,
+  imageUrl: string | null = null,
 ): PosCatalogItem {
   const product = variant.product ?? {};
   const stocked = tracksStock(product.type);
@@ -157,5 +185,6 @@ export function toCatalogItem(
     minMilli: stocked ? stock?.minMilli ?? 0 : null,
     needsReview: !!product.needsReview,
     isActive: !!variant.isActive && !!product.isActive,
+    imageUrl,
   };
 }

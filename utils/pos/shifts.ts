@@ -1,11 +1,12 @@
-import { POS_CASH_MOVEMENT_TYPE, POS_PAYMENT_METHOD, POS_SALE_STATUS } from "../../models/Pos/constants";
+import { POS_CASH_MOVEMENT_TYPE, POS_CUSTOMER_MOVEMENT_TYPE, POS_PAYMENT_METHOD, POS_SALE_STATUS } from "../../models/Pos/constants";
 import { POS_PERMISSION } from "../../models/Pos/permissions";
 import type { PosActor } from "./actor";
 import { posRuleError, unwrap } from "./errors";
 
 /**
- * The numbers of a shift (X cut while open, Z cut when closing). Three grouped queries, however
- * many sales the shift has: payments by method, cash movements by type, sales by status.
+ * The numbers of a shift (X cut while open, Z cut when closing). Four grouped queries, however
+ * many sales the shift has: payments by method, cash movements by type, sales by status and
+ * customer abonos by method. Cash abonos go into the drawer, so they add to the expected cash.
  */
 
 export const POS_SHIFT_SUMMARY_TYPEDEFS = `
@@ -36,6 +37,8 @@ export const POS_SHIFT_SUMMARY_TYPEDEFS = `
     cashOutCents: Int
     "In a blind cut, without the cash line."
     byMethod: [PosMethodTotal!]!
+    "Abonos of customers taken in this shift, by method. In a blind cut, without the cash line."
+    customerPayments: [PosMethodTotal!]!
     "Null when the role does a blind cut (no cash.viewExpected)."
     expectedCashCents: Int
     countedCashCents: Int
@@ -50,11 +53,12 @@ export type ShiftNumbers = {
   cashInCents: number;
   cashOutCents: number;
   byMethod: Array<{ method: string; netCents: number; count: number }>;
+  customerPayments: Array<{ method: string; netCents: number; count: number }>;
   expectedCashCents: number;
 };
 
 export async function computeShiftNumbers(prisma: any, shiftId: string, openingCashCents: number): Promise<ShiftNumbers> {
-  const [payments, cashMoves, sales] = await Promise.all([
+  const [payments, cashMoves, sales, abonos] = await Promise.all([
     prisma.posPayment.groupBy({
       by: ["method"],
       where: { shiftId, sale: { status: POS_SALE_STATUS.PAID } },
@@ -70,6 +74,12 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
       by: ["status"],
       where: { shiftId },
       _sum: { totalCents: true },
+      _count: { _all: true },
+    }),
+    prisma.posCustomerMovement.groupBy({
+      by: ["method"],
+      where: { shiftId, type: POS_CUSTOMER_MOVEMENT_TYPE.PAYMENT },
+      _sum: { amountCents: true },
       _count: { _all: true },
     }),
   ]);
@@ -96,7 +106,16 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
       cancelledCount = row._count._all;
     }
   }
+  // An abono lowers the balance, so its amount is negative in the account.
+  const customerPayments = (unwrap(abonos) as any[])
+    .filter((row) => row.method)
+    .map((row) => ({
+      method: row.method as string,
+      netCents: -(row._sum.amountCents ?? 0),
+      count: row._count._all as number,
+    }));
   const cashNet = byMethod.find((m) => m.method === POS_PAYMENT_METHOD.CASH)?.netCents ?? 0;
+  const cashAbonos = customerPayments.find((m) => m.method === POS_PAYMENT_METHOD.CASH)?.netCents ?? 0;
   return {
     salesCount,
     salesTotalCents,
@@ -104,7 +123,8 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
     cashInCents,
     cashOutCents,
     byMethod,
-    expectedCashCents: openingCashCents + cashNet + cashInCents - cashOutCents,
+    customerPayments,
+    expectedCashCents: openingCashCents + cashNet + cashAbonos + cashInCents - cashOutCents,
   };
 }
 
@@ -171,6 +191,9 @@ export function buildShiftSummary(actor: PosActor, shift: ShiftRow, numbers: Shi
     cashInCents: canSee ? numbers.cashInCents : null,
     cashOutCents: canSee ? numbers.cashOutCents : null,
     byMethod: canSee ? numbers.byMethod : numbers.byMethod.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
+    customerPayments: canSee
+      ? numbers.customerPayments
+      : numbers.customerPayments.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
     expectedCashCents: canSee ? numbers.expectedCashCents : null,
     countedCashCents: shift.countedCashCents,
     differenceCents: canSee ? shift.differenceCents : null,

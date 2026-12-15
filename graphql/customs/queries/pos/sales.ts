@@ -12,7 +12,8 @@ import { daysBetween, isDayString, localDayRange, localToday } from "../../../..
 /**
  * Read side of sales and shifts.
  *
- * - posShiftSummary: X cut of a shift (3 grouped queries). Blind cut without cash.viewExpected.
+ * - posShiftSummary: X cut of a shift (4 grouped queries). Blind cut without cash.viewExpected.
+ * - posShiftSales: the sales of a shift, paged (1 query + the shift). Blind cut: no amounts.
  * - posTicket: a sale as a ticket, for reprinting.
  * - posSalesReport: the day (or a range up to 92 days) of a branch in the branch's time zone:
  *   totals, by cashier, by payment method, top 10 products. 5 grouped queries + 1 for names.
@@ -44,6 +45,8 @@ const typeDefs = `
     taxCents: Int!
     discountCents: Int!
     cancelledCount: Int!
+    "Paid sales where a loyalty card reward was redeemed."
+    loyaltyRedeemedCount: Int!
     averageTicketCents: Int!
     byMethod: [PosMethodTotal!]!
     byStaff: [PosReportStaffRow!]!
@@ -59,6 +62,20 @@ const typeDefs = `
     minMilli: Int!
   }
 
+  type PosShiftSaleRow {
+    id: ID!
+    folio: String!
+    status: String!
+    "Null in a blind cut (no cash.viewExpected): added up by hand they give the cash."
+    totalCents: Int
+    createdAt: String!
+  }
+
+  type PosShiftSalesPage {
+    items: [PosShiftSaleRow!]!
+    amountsHidden: Boolean!
+  }
+
   type PosLowStockPage {
     items: [PosLowStockRow!]!
     total: Int!
@@ -67,6 +84,7 @@ const typeDefs = `
 
 const definition = `
   posShiftSummary(shiftId: ID!): PosShiftSummary!
+  posShiftSales(shiftId: ID!, take: Int, skip: Int): PosShiftSalesPage!
   posTicket(saleId: ID!): PosTicket
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
   posLowStock(branchId: ID!, take: Int, skip: Int): PosLowStockPage!
@@ -87,6 +105,44 @@ const resolver = {
     if (shift.branchId && !canUseBranch(actor, shift.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
     const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
     return buildShiftSummary(actor, shift, numbers);
+  },
+
+  posShiftSales: async (
+    _root: unknown,
+    args: { shiftId: string; take?: number | null; skip?: number | null },
+    context: KeystoneContext,
+  ) => {
+    const actor = await requirePosActor(context);
+    await assertPosReadable(context, actor.companyId);
+    const prisma = posPrisma(context);
+    const shift = await loadShift(prisma, actor.companyId, args.shiftId);
+    const own = !!actor.staffId && shift.staffId === actor.staffId;
+    if (!own && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY) && !actor.permissions.has(POS_PERMISSION.REPORTS_VIEW)) {
+      throw posRuleError("Solo puedes ver las ventas de tu turno.", "forbidden");
+    }
+    if (shift.branchId && !canUseBranch(actor, shift.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+    const take = clampInt(args.take, 1, POS_MAX_TAKE, 20);
+    const skip = clampInt(args.skip, 0, 1_000_000, 0);
+    const rows = unwrap(
+      await prisma.posSale.findMany({
+        where: { shiftId: shift.id, companyId: actor.companyId },
+        orderBy: { createdAt: "desc" },
+        take,
+        skip,
+        select: { id: true, folio: true, status: true, totalCents: true, createdAt: true },
+      }),
+    ) as Array<{ id: string; folio: string; status: string; totalCents: number; createdAt: Date }>;
+    const canSee = actor.permissions.has(POS_PERMISSION.CASH_VIEW_EXPECTED);
+    return {
+      amountsHidden: !canSee,
+      items: rows.map((row) => ({
+        id: row.id,
+        folio: row.folio,
+        status: row.status,
+        totalCents: canSee ? row.totalCents : null,
+        createdAt: new Date(row.createdAt).toISOString(),
+      })),
+    };
   },
 
   posTicket: async (_root: unknown, { saleId }: { saleId: string }, context: KeystoneContext) => {
@@ -121,9 +177,10 @@ const resolver = {
     const createdAt = localDayRange(from, to, branch.timeZone);
     const paid = { companyId: actor.companyId, branchId: branch.id, status: POS_SALE_STATUS.PAID, createdAt };
 
-    const [totals, cancelled, byMethod, byStaff, top] = await Promise.all([
+    const [totals, cancelled, redeemed, byMethod, byStaff, top] = await Promise.all([
       prisma.posSale.aggregate({ where: paid, _sum: { totalCents: true, taxCents: true, discountCents: true }, _count: { _all: true } }),
       prisma.posSale.count({ where: { ...paid, status: POS_SALE_STATUS.CANCELLED } }),
+      prisma.posSale.count({ where: { ...paid, loyaltyRedeemed: true } }),
       prisma.posPayment.groupBy({
         by: ["method"],
         where: { companyId: actor.companyId, sale: paid },
@@ -159,6 +216,7 @@ const resolver = {
       taxCents: t._sum.taxCents ?? 0,
       discountCents: t._sum.discountCents ?? 0,
       cancelledCount: Number(unwrap(cancelled)),
+      loyaltyRedeemedCount: Number(unwrap(redeemed)),
       averageTicketCents: salesCount ? Math.round(totalCents / salesCount) : 0,
       byMethod: (unwrap(byMethod) as any[]).map((r) => ({
         method: r.method,

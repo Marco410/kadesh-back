@@ -79,6 +79,13 @@ export async function activatePos(prisma: any, input: ActivatePosInput): Promise
   });
   unwrap(await prisma.posRole.createMany({ data: roles, skipDuplicates: true }));
 
+  // The main branch is named after the business unless the owner typed another name.
+  let branchName = (input.branchName ?? "").trim().slice(0, 80);
+  if (!branchName) {
+    const company = unwrap(await prisma.saasCompany.findUnique({ where: { id: companyId }, select: { name: true } })) as { name: string | null } | null;
+    branchName = (company?.name ?? "").trim().slice(0, 80) || "Sucursal principal";
+  }
+
   const branchId = randomUUID();
   const registerId = randomUUID();
   unwrap(
@@ -86,7 +93,7 @@ export async function activatePos(prisma: any, input: ActivatePosInput): Promise
       data: {
         id: branchId,
         company: { connect: { id: companyId } },
-        name: (input.branchName ?? "").trim().slice(0, 80) || "Matriz",
+        name: branchName,
         timeZone: input.timeZone || POS_DEFAULT_TIME_ZONE,
         registers: { create: [{ id: registerId, name: "Caja 1", company: { connect: { id: companyId } } }] },
       },

@@ -1,9 +1,11 @@
 /**
  * Créditos de leads por SaasCompany.
  *
- * Modelo: un SaasCompanyCreditPeriod por mes (planAllowance + bonusAllowance - used).
+ * Modelo: un SaasCompanyCreditPeriod por mes (planAllowance + posAllowance + bonusAllowance - used).
  * Cada movimiento queda registrado en SaasCompanyCreditLedger.
- * Al cambiar de mes se crea un periodo nuevo con used=0 (reset mensual del plan).
+ * Al cambiar de mes se crea un periodo nuevo con used=0: el cupo del plan de Negocios y el de
+ * Kadesh POS vencen con el mes; de los comprados pasa al mes siguiente lo que sobró (se gasta
+ * primero el cupo del mes y después lo comprado). Una compra se suma una sola vez.
  */
 import { KeystoneContext } from "@keystone-6/core/types";
 import { SUBSCRIPTION_STATUS } from "../../models/Saas/SaasCompanySubscription/constants";
@@ -14,6 +16,13 @@ import {
 import { getFreePlanTrialInfo } from "./freePlanTrial";
 import { ACTIVITY_EVENT } from "../../models/ActivityEvent/constants";
 import { logActivity } from "../activity/logActivity";
+import { COMPANY_APP, COMPANY_APP_STATUS } from "../../models/Saas/SaasCompanyApp/constants";
+import { POS_AI_MONTHLY_CREDITS } from "../../models/Pos/constants";
+
+const PERIOD_FIELDS = "id periodKey year month planAllowance posAllowance bonusAllowance used subscription { id }";
+
+/** Kadesh POS statuses that include the monthly AI credits. */
+const POS_CREDIT_STATUSES = [COMPANY_APP_STATUS.TRIAL, COMPANY_APP_STATUS.ACTIVE, COMPANY_APP_STATUS.GRACE];
 
 /** Snapshot de un periodo mensual de créditos de una empresa. */
 export type SaasCompanyCreditPeriodRecord = {
@@ -22,6 +31,7 @@ export type SaasCompanyCreditPeriodRecord = {
   year: number;
   month: number;
   planAllowance: number | null;
+  posAllowance?: number | null;
   bonusAllowance: number | null;
   used: number | null;
   subscription?: { id: string } | null;
@@ -51,9 +61,41 @@ export function buildPeriodKey(
   return `${companyId}:${year}:${month}`;
 }
 
-/** Límite total del periodo: créditos del plan + bonus comprados. */
+/** Límite total del periodo: créditos del plan + los del POS + comprados. */
 function getPeriodAllowance(period: SaasCompanyCreditPeriodRecord): number {
-  return (period.planAllowance ?? 0) + (period.bonusAllowance ?? 0);
+  return (period.planAllowance ?? 0) + (period.posAllowance ?? 0) + (period.bonusAllowance ?? 0);
+}
+
+/** Monthly AI credits Kadesh POS includes for this company right now (0 without the POS). */
+async function getPosMonthlyAllowance(context: KeystoneContext, companyId: string): Promise<number> {
+  const [app] = await context.sudo().query.SaasCompanyApp.findMany({
+    where: { company: { id: { equals: companyId } }, app: { equals: COMPANY_APP.POS }, status: { in: POS_CREDIT_STATUSES } },
+    take: 1,
+    query: "id",
+  });
+  return app ? POS_AI_MONTHLY_CREDITS : 0;
+}
+
+/**
+ * Purchased credits that pass to a new month: what was left of the last period's purchased ones.
+ * The month's own allowance (plan + POS) is spent first. Without any earlier period, the lifetime
+ * total stands in (companies that bought before periods existed).
+ */
+async function getCarriedOverPurchased(
+  context: KeystoneContext,
+  companyId: string,
+  periodKey: string,
+  subscription: ActiveSubscription | null,
+): Promise<number> {
+  const [last] = (await context.sudo().query.SaasCompanyCreditPeriod.findMany({
+    where: { company: { id: { equals: companyId } }, periodKey: { not: { equals: periodKey } } },
+    orderBy: [{ year: "desc" }, { month: "desc" }],
+    take: 1,
+    query: PERIOD_FIELDS,
+  })) as SaasCompanyCreditPeriodRecord[];
+  if (!last) return getCompanyPurchasedBonus(context, companyId, subscription);
+  const bonus = last.bonusAllowance ?? 0;
+  return Math.max(0, Math.min(bonus, getPeriodRemaining(last)));
 }
 
 /** Créditos disponibles en el periodo (nunca negativo). */
@@ -204,7 +246,7 @@ export async function ensureSaasCompanyCreditPeriod(
       where: { periodKey: { equals: periodKey } },
       take: 1,
       query:
-        "id periodKey year month planAllowance bonusAllowance used subscription { id }",
+        PERIOD_FIELDS,
     });
     return (found as SaasCompanyCreditPeriodRecord | undefined) ?? null;
   };
@@ -213,11 +255,10 @@ export async function ensureSaasCompanyCreditPeriod(
   if (existing) return existing;
 
   const subscription = await getActiveSubscription(context, companyId);
-  const purchasedBonus = await getCompanyPurchasedBonus(
-    context,
-    companyId,
-    subscription,
-  );
+  const [purchasedBonus, posAllowance] = await Promise.all([
+    getCarriedOverPurchased(context, companyId, periodKey, subscription),
+    getPosMonthlyAllowance(context, companyId),
+  ]);
   const planAllowance = subscription?.planLeadLimit ?? 0;
   const legacyUsed = await getLegacyMonthlyUsed(context, companyId, year, month);
 
@@ -230,6 +271,7 @@ export async function ensureSaasCompanyCreditPeriod(
         year,
         month,
         planAllowance,
+        posAllowance,
         bonusAllowance: purchasedBonus,
         used: legacyUsed,
         ...(subscription?.id && {
@@ -237,7 +279,7 @@ export async function ensureSaasCompanyCreditPeriod(
         }),
       },
       query:
-        "id periodKey year month planAllowance bonusAllowance used subscription { id }",
+        PERIOD_FIELDS,
     })) as SaasCompanyCreditPeriodRecord;
   } catch (error) {
     // Dos peticiones a la vez en la primera visita del mes: la otra ya lo creó (periodKey es
@@ -261,6 +303,19 @@ export async function ensureSaasCompanyCreditPeriod(
     });
   }
 
+  if (posAllowance > 0) {
+    await writeLedgerEntry(context, {
+      companyId,
+      periodId: period.id,
+      type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
+      amount: posAllowance,
+      balanceAfter: remaining,
+      referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
+      referenceId: companyId,
+      notes: "Monthly Kadesh POS AI credits",
+    });
+  }
+
   if (purchasedBonus > 0) {
     await writeLedgerEntry(context, {
       companyId,
@@ -270,7 +325,7 @@ export async function ensureSaasCompanyCreditPeriod(
       balanceAfter: remaining,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.COMPANY,
       referenceId: companyId,
-      notes: "Purchased bonus credits (period init)",
+      notes: "Purchased credits carried over from the last period",
     });
   }
 
@@ -287,6 +342,38 @@ export async function ensureSaasCompanyCreditPeriod(
   }
 
   return period;
+}
+
+/**
+ * Gives this month's Kadesh POS AI credits when the POS turns on mid-month (activation): the
+ * period may already exist without them. Does nothing if they are already there.
+ */
+export async function grantPosAiAllowance(context: KeystoneContext, companyId: string): Promise<void> {
+  const period = await ensureSaasCompanyCreditPeriod(context, companyId);
+  if ((period.posAllowance ?? 0) >= POS_AI_MONTHLY_CREDITS) return;
+  const allowance = await getPosMonthlyAllowance(context, companyId);
+  if (!allowance) return;
+  const prisma = (context as KeystoneContext & { prisma?: any }).prisma;
+  // Conditional so two calls at once grant it once.
+  const updated = await prisma.saasCompanyCreditPeriod.updateMany({
+    where: { id: period.id, posAllowance: { lt: allowance } },
+    data: { posAllowance: allowance },
+  });
+  if (!updated.count) return;
+  const refreshed = (await context.sudo().query.SaasCompanyCreditPeriod.findOne({
+    where: { id: period.id },
+    query: PERIOD_FIELDS,
+  })) as SaasCompanyCreditPeriodRecord;
+  await writeLedgerEntry(context, {
+    companyId,
+    periodId: period.id,
+    type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
+    amount: allowance - (period.posAllowance ?? 0),
+    balanceAfter: getPeriodRemaining(refreshed),
+    referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
+    referenceId: companyId,
+    notes: "Monthly Kadesh POS AI credits (activation)",
+  });
 }
 
 /**
@@ -323,7 +410,7 @@ export async function grantPlanCreditsOnSubscription(
       subscription: { connect: { id: params.subscriptionId } },
     },
     query:
-      "id periodKey year month planAllowance bonusAllowance used subscription { id }",
+      PERIOD_FIELDS,
   })) as SaasCompanyCreditPeriodRecord;
 
   const delta = params.planLeadLimit - previousPlanAllowance;
@@ -344,14 +431,15 @@ export async function grantPlanCreditsOnSubscription(
 }
 
 /**
- * Suma créditos comprados al total de la empresa y al periodo actual.
- * Los comprados se reaplican cada mes nuevo como bonusAllowance permanente.
+ * Suma créditos comprados al periodo actual, una sola vez, y al total histórico de la empresa.
+ * Lo que no se gaste pasa a los meses siguientes (ensureSaasCompanyCreditPeriod).
  */
 export async function grantPurchaseCredits(
   context: KeystoneContext,
   params: {
     companyId: string;
-    subscriptionId: string;
+    /** Negocios subscription, when there is one (Kadesh POS purchases have none). */
+    subscriptionId?: string | null;
     amount: number;
     paymentId?: string | null;
     notes?: string | null;
@@ -364,30 +452,24 @@ export async function grantPurchaseCredits(
     return ensureSaasCompanyCreditPeriod(context, params.companyId);
   }
 
-  const company = (await context.sudo().query.SaasCompany.findOne({
-    where: { id: params.companyId },
-    query: "id purchasedBonusCredits",
-  })) as { purchasedBonusCredits?: number | null } | null;
-
-  const currentBonus = company?.purchasedBonusCredits ?? 0;
-  const nextBonus = currentBonus + params.amount;
-
-  await context.sudo().query.SaasCompany.updateOne({
-    where: { id: params.companyId },
-    data: { purchasedBonusCredits: nextBonus },
-  });
-
+  // The period first: a brand-new one would otherwise count this purchase twice (its fallback
+  // reads the lifetime total). Both increments are atomic, so two purchases at once both count.
   const period = await ensureSaasCompanyCreditPeriod(context, params.companyId);
-  const nextPeriodBonus = (period.bonusAllowance ?? 0) + params.amount;
-
-  const updated = (await context.sudo().query.SaasCompanyCreditPeriod.updateOne({
+  const prisma = (context as KeystoneContext & { prisma: any }).prisma;
+  await prisma.saasCompanyCreditPeriod.update({
     where: { id: period.id },
     data: {
-      bonusAllowance: nextPeriodBonus,
-      subscription: { connect: { id: params.subscriptionId } },
+      bonusAllowance: { increment: params.amount },
+      ...(params.subscriptionId && { subscription: { connect: { id: params.subscriptionId } } }),
     },
-    query:
-      "id periodKey year month planAllowance bonusAllowance used subscription { id }",
+  });
+  await prisma.saasCompany.update({
+    where: { id: params.companyId },
+    data: { purchasedBonusCredits: { increment: params.amount } },
+  });
+  const updated = (await context.sudo().query.SaasCompanyCreditPeriod.findOne({
+    where: { id: period.id },
+    query: PERIOD_FIELDS,
   })) as SaasCompanyCreditPeriodRecord;
 
   await writeLedgerEntry(context, {
@@ -495,7 +577,7 @@ export async function consumeCompanyCredits(
     const refreshed = (await context.sudo().query.SaasCompanyCreditPeriod.findOne({
       where: { id: period.id },
       query:
-        "id periodKey year month planAllowance bonusAllowance used subscription { id }",
+        PERIOD_FIELDS,
     })) as SaasCompanyCreditPeriodRecord;
 
     nextUsed = refreshed.used ?? nextUsed;
@@ -527,7 +609,7 @@ export async function consumeCompanyCredits(
     where: { id: period.id },
     data: { used: nextUsed },
     query:
-      "id periodKey year month planAllowance bonusAllowance used subscription { id }",
+      PERIOD_FIELDS,
   })) as SaasCompanyCreditPeriodRecord;
 
   await writeLedgerEntry(context, {
@@ -597,7 +679,23 @@ export async function getCompanyRemainingCredits(
 
   const subscription = await getActiveSubscription(context, companyId);
   if (!subscription) {
-    return { ...empty, blockingReason: "no_subscription" };
+    // Kadesh POS alone: its monthly AI credits plus what the business bought.
+    const period = await ensureSaasCompanyCreditPeriod(context, companyId);
+    const allowance = getPeriodAllowance(period);
+    if ((period.posAllowance ?? 0) < 1 && (period.bonusAllowance ?? 0) < 1) {
+      return { ...empty, blockingReason: "no_subscription", periodId: period.id };
+    }
+    return {
+      blockingReason: null,
+      remainingQuota: getPeriodRemaining(period),
+      syncedCount: period.used ?? 0,
+      leadLimit: allowance,
+      planLeadLimit: period.posAllowance ?? 0,
+      extraCredits: period.bonusAllowance ?? 0,
+      periodId: period.id,
+      year,
+      month,
+    };
   }
 
   const isFreePlan = subscription.planCost != null && subscription.planCost <= 0;

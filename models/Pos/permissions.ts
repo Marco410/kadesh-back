@@ -9,6 +9,8 @@ export const POS_PERMISSION = {
   SALE_CREATE: "sale.create",
   /** Discount up to `PosStaff.maxDiscountPercent`; above it needs a supervisor PIN. */
   SALE_DISCOUNT: "sale.discount",
+  /** Sell on credit (fiado) within the customer's limit; over it, a supervisor PIN with customers.edit. */
+  SALE_CREDIT: "sale.credit",
   /** Cancel a sale. Without it, a supervisor PIN is needed. */
   SALE_CANCEL: "sale.cancel",
   /** Open, close and cut the shift of a register. */
@@ -25,6 +27,8 @@ export const POS_PERMISSION = {
   CATALOG_EDIT: "catalog.edit",
   /** Stock adjustments, counts and the initial stock of an import. */
   STOCK_EDIT: "stock.edit",
+  /** Create and edit customers, their credit limit and balance adjustments; authorize going over a limit. */
+  CUSTOMERS_EDIT: "customers.edit",
   /** Reports of the branches the person works in. */
   REPORTS_VIEW: "reports.view",
   /** Staff, roles, branches, registers and settings. */
@@ -38,6 +42,7 @@ export const ALL_POS_PERMISSIONS: PosPermission[] = Object.values(POS_PERMISSION
 export const POS_PERMISSION_LABELS: Record<PosPermission, string> = {
   "sale.create": "Vender y cobrar",
   "sale.discount": "Aplicar descuento (hasta su tope)",
+  "sale.credit": "Vender fiado (dentro del límite del cliente)",
   "sale.cancel": "Cancelar ventas sin autorización",
   "shift.manage": "Abrir y cerrar turno de su caja",
   "shift.manageAny": "Cerrar turnos de otros",
@@ -46,6 +51,7 @@ export const POS_PERMISSION_LABELS: Record<PosPermission, string> = {
   "cost.view": "Ver costos y utilidad",
   "catalog.edit": "Editar productos y precios",
   "stock.edit": "Ajustes de inventario y conteos",
+  "customers.edit": "Dar de alta clientes, límites de crédito y ajustes de saldo",
   "reports.view": "Ver reportes",
   "settings.manage": "Usuarios, roles y configuración",
 };
@@ -75,6 +81,7 @@ export const POS_SYSTEM_ROLES: Array<{
     permissions: [
       P.SALE_CREATE,
       P.SALE_DISCOUNT,
+      P.SALE_CREDIT,
       P.SALE_CANCEL,
       P.SHIFT_MANAGE,
       P.SHIFT_MANAGE_ANY,
@@ -82,6 +89,7 @@ export const POS_SYSTEM_ROLES: Array<{
       P.CASH_MOVE,
       P.CATALOG_EDIT,
       P.STOCK_EDIT,
+      P.CUSTOMERS_EDIT,
       P.REPORTS_VIEW,
     ],
     maxDiscountPercent: 100,
@@ -89,7 +97,7 @@ export const POS_SYSTEM_ROLES: Array<{
   {
     key: POS_SYSTEM_ROLE.CASHIER,
     name: "Cajero",
-    permissions: [P.SALE_CREATE, P.SALE_DISCOUNT, P.SHIFT_MANAGE],
+    permissions: [P.SALE_CREATE, P.SALE_DISCOUNT, P.SALE_CREDIT, P.SHIFT_MANAGE],
     maxDiscountPercent: 10,
   },
   {

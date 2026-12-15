@@ -19,6 +19,8 @@ import {
   type PosAppRow,
 } from "../../../../utils/pos/billing";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
+import { POS_AI_CREDITS_KIND, settlePosCreditPurchase } from "../../../../utils/pos/aiCredits";
+import { PLAN_APP } from "../../../../models/Saas/SaasPlan/constants";
 import { requireBillingAdmin } from "../../queries/pos/billing";
 
 /**
@@ -47,6 +49,10 @@ const definition = `
   posChangePlan(planId: ID!): PosBillingResult!
   posCancelSubscription: PosBillingResult!
   posResumeSubscription: PosBillingResult!
+  "Buys a Kadesh AI credit package. Without paymentMethodId it charges the card the plan uses."
+  posBuyAiCredits(packId: ID!, paymentMethodId: String): PosBillingResult!
+  "After the browser confirmed 3D Secure for a package: grants it if the charge went through."
+  posConfirmAiCredits(paymentIntentId: String!): PosBillingResult!
 `;
 
 const billingAttempts = createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
@@ -125,6 +131,26 @@ async function withStripe<T>(work: () => Promise<T>): Promise<T> {
     if ((error as AnyObject)?.extensions) throw error; // already a posRuleError
     throw posRuleError(stripeErrorMessage(error), "stripe_error");
   }
+}
+
+/** The card to charge a package to: a new one from the browser, or the one the plan uses. */
+async function cardForPurchase(
+  context: KeystoneContext,
+  row: PosAppRow,
+  userId: string,
+  customerId: string,
+  paymentMethodId: string | null | undefined,
+): Promise<{ localId: string; stripeId: string }> {
+  if (paymentMethodId) {
+    const localId = await saveCard(context, userId, customerId, paymentMethodId);
+    return { localId, stripeId: paymentMethodId };
+  }
+  if (!row.paymentMethodId) throw posRuleError("Agrega una tarjeta para comprar créditos.", "no_card");
+  const card = unwrap(
+    await posPrisma(context).saasPaymentMethod.findUnique({ where: { id: row.paymentMethodId }, select: { id: true, stripePaymentMethodId: true } }),
+  ) as { id: string; stripePaymentMethodId: string } | null;
+  if (!card?.stripePaymentMethodId) throw posRuleError("Agrega una tarjeta para comprar créditos.", "no_card");
+  return { localId: card.id, stripeId: card.stripePaymentMethodId };
 }
 
 const resolver = {
@@ -289,6 +315,79 @@ const resolver = {
     return withStripe(async () => {
       await Stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: false });
       return syncFromStripe(context, row, "cancel_withdrawn");
+    });
+  },
+
+  posBuyAiCredits: async (
+    _root: unknown,
+    { packId, paymentMethodId }: { packId: string; paymentMethodId?: string | null },
+    context: KeystoneContext,
+  ) => {
+    const { userId, companyId } = await guard(context);
+    const row = await requireRow(context, companyId);
+    const prisma = posPrisma(context);
+    const pack = unwrap(
+      await prisma.saasCredit.findFirst({
+        where: { id: packId, app: PLAN_APP.POS, active: true },
+        select: { id: true, name: true, cost: true, currency: true, creditsToAdd: true },
+      }),
+    ) as { id: string; name: string; cost: number | null; currency: string | null; creditsToAdd: number } | null;
+    if (!pack || !(pack.cost && pack.cost > 0) || !(pack.creditsToAdd > 0)) {
+      throw posRuleError("Ese paquete ya no está disponible.", "no_pack");
+    }
+
+    return withStripe(async () => {
+      const customerId = row.stripeCustomerId ?? (await ensureCustomer(context, userId));
+      const card = await cardForPurchase(context, row, userId, customerId, paymentMethodId);
+      const amount = Math.round(pack.cost! * 100);
+      // The intent first and the pending payment next, so a webhook or a retry finds it.
+      const intent = (await Stripe.paymentIntents.create({
+        amount,
+        currency: (pack.currency ?? "mxn").toLowerCase(),
+        customer: customerId,
+        payment_method: card.stripeId,
+        payment_method_types: ["card"],
+        description: `Kadesh POS · ${pack.name}`,
+        metadata: { kind: POS_AI_CREDITS_KIND, app: PLAN_APP.POS, companyId, userId, packId: pack.id, packName: pack.name, credits: String(pack.creditsToAdd) },
+      })) as AnyObject;
+      await context.sudo().query.SaasPayment.createOne({
+        data: {
+          user: { connect: { id: userId } },
+          paymentMethod: { connect: { id: card.localId } },
+          paymentMethodType: "card",
+          amount: String(amount / 100),
+          status: "pending",
+          processorStripeChargeId: intent.id,
+          notes: `Kadesh POS · ${pack.name} (+${pack.creditsToAdd} créditos de IA)`,
+        },
+        query: "id",
+      });
+      const confirmed = (await Stripe.paymentIntents.confirm(intent.id, { payment_method: card.stripeId })) as AnyObject;
+      if (confirmed.status === "succeeded") {
+        await settlePosCreditPurchase(context, confirmed, ACTIVITY_SOURCE.WEB);
+        return { status: "succeeded", clientSecret: null, intent: confirmed.id, message: `Se agregaron ${pack.creditsToAdd} créditos.` };
+      }
+      if (confirmed.status === "requires_action") {
+        return { status: "requires_action", clientSecret: confirmed.client_secret, intent: confirmed.id, message: null };
+      }
+      await settlePosCreditPurchase(context, confirmed, ACTIVITY_SOURCE.WEB);
+      throw posRuleError("El banco rechazó el cobro. Prueba con otra tarjeta.", "card_declined");
+    });
+  },
+
+  posConfirmAiCredits: async (_root: unknown, { paymentIntentId }: { paymentIntentId: string }, context: KeystoneContext) => {
+    const { companyId } = await requireBillingAdmin(context);
+    if (!/^pi_[A-Za-z0-9]+$/.test(paymentIntentId ?? "")) throw posRuleError("Cobro no válido.", "bad_intent");
+    return withStripe(async () => {
+      const intent = (await Stripe.paymentIntents.retrieve(paymentIntentId)) as AnyObject;
+      if (intent.metadata?.kind !== POS_AI_CREDITS_KIND || intent.metadata?.companyId !== companyId) {
+        throw posRuleError("Cobro no válido.", "bad_intent");
+      }
+      await settlePosCreditPurchase(context, intent, ACTIVITY_SOURCE.WEB);
+      if (intent.status === "succeeded") {
+        return { status: "succeeded", clientSecret: null, intent: intent.id, message: `Se agregaron ${intent.metadata.credits} créditos.` };
+      }
+      return { status: intent.status, clientSecret: null, intent: intent.id, message: "El cobro no se completó." };
     });
   },
 };

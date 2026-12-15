@@ -101,12 +101,12 @@ export default list({
       many: true,
       ui: { description: "Per-month lead sync usage (legacy quota tracking)" },
     }),
-    /** Cumulative purchased bonus credits (permanent monthly top-up) */
+    /** Lifetime total of purchased credits (history only: what is left carries over in the credit periods) */
     purchasedBonusCredits: integer({
       defaultValue: 0,
       ui: {
         description:
-          "Total extra credits purchased; added to the monthly allowance each period",
+          "Lifetime total of extra credits purchased. Each purchase is granted once; what is left carries over to the next month in SaasCompanyCreditPeriod.bonusAllowance",
       },
     }),
     creditPeriods: relationship({

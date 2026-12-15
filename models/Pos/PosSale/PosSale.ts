@@ -1,5 +1,5 @@
 import { list } from "@keystone-6/core";
-import { integer, relationship, select, text, timestamp } from "@keystone-6/core/fields";
+import { checkbox, integer, relationship, select, text, timestamp } from "@keystone-6/core/fields";
 import { posLedgerAccessWith, posSalesFilter } from "../../../utils/pos/access";
 import { POS_MAX_TAKE, POS_SALE_STATUS, POS_SALE_STATUS_OPTIONS } from "../constants";
 import { createdAtField, posCompanyField, prismaBlock } from "../fields";
@@ -23,6 +23,7 @@ export default list({
       "@@unique([branchId, folio])",
       "@@index([branchId, createdAt])",
       "@@index([companyId, createdAt])",
+      "@@index([customerId, createdAt])",
     ),
   },
   fields: {
@@ -40,6 +41,12 @@ export default list({
     shift: relationship({ ref: "PosShift", many: false }),
     staff: relationship({ ref: "PosStaff", many: false }),
     authorizedBy: relationship({ ref: "PosStaff", many: false }),
+    /** Who bought, when the register picked a customer; required for a credit payment. */
+    customer: relationship({ ref: "PosCustomer", many: false }),
+    customerMovements: relationship({ ref: "PosCustomerMovement.sale", many: true }),
+    loyaltyEvents: relationship({ ref: "PosLoyaltyEvent.sale", many: true }),
+    /** The sale used a loyalty reward (its discount is in the lines). */
+    loyaltyRedeemed: checkbox({ defaultValue: false }),
     items: relationship({ ref: "PosSaleItem.sale", many: true }),
     payments: relationship({ ref: "PosPayment.sale", many: true }),
     cancelledAt: timestamp(),

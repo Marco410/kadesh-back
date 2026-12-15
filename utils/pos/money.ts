@@ -83,7 +83,7 @@ export function settlePayments(
     if (p.method === POS_PAYMENT_METHOD.CASH) cash += p.amountCents;
     else nonCash += p.amountCents;
   }
-  if (nonCash > totalCents) return { error: "Tarjeta y transferencia no pueden pasar del total." };
+  if (nonCash > totalCents) return { error: "Tarjeta, transferencia y fiado no pueden pasar del total." };
   const paid = cash + nonCash;
   if (paid < totalCents) return { error: "Falta dinero para cubrir el total." };
   const changeCents = paid - totalCents;

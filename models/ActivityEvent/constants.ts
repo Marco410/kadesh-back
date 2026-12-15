@@ -128,6 +128,8 @@ export const ACTIVITY_EVENT = {
 
   // Créditos
   CREDITS_EXHAUSTED: "credits.exhausted",
+  /** Kadesh AI credits bought from Kadesh POS. */
+  CREDITS_PURCHASED: "credits.purchased",
 
   // Plan y pagos (Stripe)
   BILLING_STATUS_CHANGED: "billing.status_changed",
@@ -209,6 +211,12 @@ export const ACTIVITY_EVENT = {
   POS_SHIFT_CLOSED: "pos.shift_closed",
   POS_STOCK_ADJUSTED: "pos.stock_adjusted",
   POS_PIN_SET: "pos.pin_set",
+  POS_CREDIT_AUTHORIZED: "pos.credit_authorized",
+  /** A photo read by Kadesh AI (shelf or purchase receipt). */
+  POS_AI_SCANNED: "pos.ai_scanned",
+  /** Reviewed AI scan applied to the catalog and stock. */
+  POS_AI_SCAN_APPLIED: "pos.ai_scan_applied",
+  POS_CUSTOMER_BALANCE_ADJUSTED: "pos.customer_balance_adjusted",
   // Eventos (campañas, jornadas): publicar, editar, revisar (admin) y cancelar.
   PET_EVENT_SUBMITTED: "pet.event_submitted",
   PET_EVENT_UPDATED: "pet.event_updated",

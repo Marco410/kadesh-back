@@ -6,13 +6,14 @@ import { getSessionCompanyId, getSessionUserId } from "../../../../utils/access/
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { activatePos } from "../../../../utils/pos/activation";
 import { posPrisma, posRuleError } from "../../../../utils/pos/errors";
+import { grantPosAiAllowance } from "../../../../utils/saas/companyCredits";
 
 /**
  * posActivate: turns Kadesh POS on for the company of the session, with a free trial (see
  * utils/pos/activation.ts for what it creates). Only a company admin can do it. Calling it again
  * does nothing and returns the current state.
  *
- * Runs once per company: about 6 writes.
+ * Runs once per company: about 6 writes, plus the month's AI credits (about 4 more).
  */
 
 const typeDefs = `
@@ -52,6 +53,8 @@ const resolver = {
     const result = await activatePos(posPrisma(context), { companyId, ownerUserId: userId, ownerName, branchName, timeZone });
 
     if (result.created) {
+      // The month's Kadesh AI credits; activation still succeeds if this fails.
+      await grantPosAiAllowance(context, companyId).catch((err) => console.error("[pos] AI credits on activation", err));
       void logActivity(context, {
         type: ACTIVITY_EVENT.POS_ACTIVATED,
         summary: "Activó Kadesh POS (prueba)",

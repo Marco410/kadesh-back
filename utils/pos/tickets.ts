@@ -39,6 +39,20 @@ export const POS_TICKET_TYPEDEFS = `
     shiftId: ID
     cancelledAt: String
     cancelReason: String
+    customerId: ID
+    customerName: String
+    customerPhone: String
+    "What the customer owed right after this sale (only when part of it was on credit)."
+    customerBalanceCents: Int
+    "This sale gave a loyalty stamp."
+    loyaltyStamped: Boolean!
+    "This sale used a loyalty reward."
+    loyaltyRedeemed: Boolean!
+    "The customer's card after this sale (null without a card)."
+    loyaltyStamps: Int
+    loyaltyStampsRequired: Int
+    loyaltyRewardsAvailable: Int
+    loyaltySerial: String
     lines: [PosTicketLine!]!
     payments: [PosTicketPayment!]!
   }
@@ -62,6 +76,16 @@ export type PosTicket = {
   shiftId: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  customerBalanceCents: number | null;
+  loyaltyStamped: boolean;
+  loyaltyRedeemed: boolean;
+  loyaltyStamps: number | null;
+  loyaltyStampsRequired: number | null;
+  loyaltyRewardsAvailable: number | null;
+  loyaltySerial: string | null;
   lines: Array<{
     variantId: string | null;
     name: string;
@@ -90,6 +114,24 @@ const TICKET_SELECT = {
   cancelReason: true,
   staff: { select: { displayName: true } },
   branch: { select: { id: true, name: true, ticketHeader: true, ticketFooter: true } },
+  customer: {
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      loyaltyCard: {
+        select: { serial: true, stamps: true, rewardsAvailable: true, isActive: true, program: { select: { stampsRequired: true, isActive: true } } },
+      },
+    },
+  },
+  loyaltyRedeemed: true,
+  loyaltyEvents: {
+    where: { type: { in: ["stamp", "redeemed"] } },
+    select: { type: true, resultingStamps: true, resultingRewards: true },
+    orderBy: { createdAt: "asc" },
+    take: 2,
+  },
+  customerMovements: { where: { type: "sale" }, select: { resultingBalanceCents: true }, take: 1 },
   items: {
     select: {
       variantId: true,
@@ -125,6 +167,11 @@ export function rowToTicket(row: any): PosTicket {
     shiftId: row.shiftId ?? null,
     cancelledAt: row.cancelledAt ? new Date(row.cancelledAt).toISOString() : null,
     cancelReason: row.cancelReason || null,
+    customerId: row.customer?.id ?? null,
+    customerName: row.customer?.name ?? null,
+    customerPhone: row.customer?.phone || null,
+    customerBalanceCents: row.customerMovements?.[0]?.resultingBalanceCents ?? null,
+    ...loyaltyOf(row),
     lines: (row.items ?? []).map((i: any) => ({
       variantId: i.variantId ?? null,
       name: i.name,
@@ -148,4 +195,20 @@ export function rowToTicket(row: any): PosTicket {
 export async function loadTicket(prisma: any, companyId: string, where: { id?: string; clientUuid?: string }): Promise<PosTicket | null> {
   const row = unwrap(await prisma.posSale.findFirst({ where: { ...where, companyId }, select: TICKET_SELECT }));
   return row ? rowToTicket(row) : null;
+}
+
+/** The card as this sale left it; without events (no stamp today), the card as it is now. */
+function loyaltyOf(row: any) {
+  const card = row.customer?.loyaltyCard;
+  const events = (row.loyaltyEvents ?? []) as Array<{ type: string; resultingStamps: number; resultingRewards: number }>;
+  const last = events[events.length - 1];
+  const active = !!card?.isActive && !!card.program?.isActive;
+  return {
+    loyaltyStamped: events.some((e) => e.type === "stamp"),
+    loyaltyRedeemed: !!row.loyaltyRedeemed,
+    loyaltyStamps: active ? (last?.resultingStamps ?? card.stamps) : null,
+    loyaltyStampsRequired: active ? card.program.stampsRequired : null,
+    loyaltyRewardsAvailable: active ? (last?.resultingRewards ?? card.rewardsAvailable) : null,
+    loyaltySerial: active ? card.serial : null,
+  };
 }

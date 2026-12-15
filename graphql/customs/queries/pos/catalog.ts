@@ -9,6 +9,7 @@ import {
   stockForVariants,
   toCatalogItem,
   VARIANT_CATALOG_SELECT,
+  productImageUrls,
 } from "../../../../utils/pos/catalog";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 
@@ -18,8 +19,9 @@ import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
  * - posCatalog: search (name without accents, SKU prefix, exact barcode) with pages.
  *   Register: `take` up to 20 with a 300 ms debounce in the front. Panel: up to 100 + total.
  * - posFindByBarcode: exact code from the scanner (unique index per company).
+ * - posCatalogVariant: one variant by id, for the register to add a loyalty reward product.
  *
- * Queries: catalog 3 (variants, count, stock); barcode 2 (code + variant, stock).
+ * Queries: catalog 3 (variants, count, stock); barcode 2 (code + variant, stock); variant 2.
  */
 
 const typeDefs = `
@@ -32,6 +34,7 @@ const typeDefs = `
 const definition = `
   posCatalog(branchId: ID!, q: String, categoryId: ID, includeInactive: Boolean, take: Int, skip: Int): PosCatalogPage!
   posFindByBarcode(branchId: ID!, code: String!): PosCatalogItem
+  posCatalogVariant(branchId: ID!, variantId: ID!): PosCatalogItem
 `;
 
 const resolver = {
@@ -66,8 +69,9 @@ const resolver = {
     const rows = unwrap(variants) as any[];
     const stock = await stockForVariants(prisma, actor.companyId, args.branchId, rows.map((v) => v.id));
     const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+    const images = await productImageUrls(context, rows);
     return {
-      items: rows.map((v) => toCatalogItem(v, stock.get(v.id), canSeeCost)),
+      items: rows.map((v) => toCatalogItem(v, stock.get(v.id), canSeeCost, images.get(v.product?.id) ?? null)),
       total: Number(unwrap(total)),
     };
   },
@@ -101,9 +105,34 @@ const resolver = {
       );
     }
     if (!variant) return null;
-    const stock = await stockForVariants(prisma, actor.companyId, branchId, [variant.id]);
-    return toCatalogItem(variant, stock.get(variant.id), actor.permissions.has(POS_PERMISSION.COST_VIEW));
+    return catalogItem(context, actor, branchId, variant);
+  },
+
+  posCatalogVariant: async (
+    _root: unknown,
+    { branchId, variantId }: { branchId: string; variantId: string },
+    context: KeystoneContext,
+  ) => {
+    const actor = await requirePosActor(context);
+    await assertPosReadable(context, actor.companyId);
+    if (!canUseBranch(actor, branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+    const prisma = posPrisma(context);
+    const variant = unwrap(
+      await prisma.posVariant.findFirst({ where: { id: variantId, companyId: actor.companyId }, select: VARIANT_CATALOG_SELECT }),
+    ) as any;
+    if (!variant) return null;
+    return catalogItem(context, actor, branchId, variant);
   },
 };
+
+/** One variant as a register row: its stock in the branch and its photo. */
+async function catalogItem(context: KeystoneContext, actor: { companyId: string; permissions: Set<string> }, branchId: string, variant: any) {
+  const prisma = posPrisma(context);
+  const [stock, images] = await Promise.all([
+    stockForVariants(prisma, actor.companyId, branchId, [variant.id]),
+    productImageUrls(context, [variant]),
+  ]);
+  return toCatalogItem(variant, stock.get(variant.id), actor.permissions.has(POS_PERMISSION.COST_VIEW), images.get(variant.product?.id) ?? null);
+}
 
 export default { typeDefs, definition, resolver };

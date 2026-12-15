@@ -78,7 +78,10 @@ function actorFromStaff(row: StaffRow, companyId: string, userId: string | null,
     staffId: row.id,
     staffName: row.displayName,
     roleKey: row.role?.key ?? null,
-    permissions: new Set(sanitizePermissions(row.role?.permissions)),
+    // The owner always has every key, also the ones added after the company activated the POS.
+    permissions: new Set(
+      row.role?.key === POS_SYSTEM_ROLE.OWNER ? ALL_POS_PERMISSIONS : sanitizePermissions(row.role?.permissions),
+    ),
     maxDiscountPercent: Math.max(0, Math.min(100, row.maxDiscountPercent ?? 0)),
     branchIds: row.branches.length ? row.branches.map((b) => b.id) : null,
     registerId,

@@ -125,6 +125,12 @@ import PosCashMovement from "./Pos/PosCashMovement/PosCashMovement";
 import PosSale from "./Pos/PosSale/PosSale";
 import PosSaleItem from "./Pos/PosSaleItem/PosSaleItem";
 import PosPayment from "./Pos/PosPayment/PosPayment";
+import PosCustomer from "./Pos/PosCustomer/PosCustomer";
+import PosCustomerMovement from "./Pos/PosCustomerMovement/PosCustomerMovement";
+import PosLoyaltyProgram from "./Pos/PosLoyaltyProgram/PosLoyaltyProgram";
+import PosLoyaltyCard from "./Pos/PosLoyaltyCard/PosLoyaltyCard";
+import PosLoyaltyEvent from "./Pos/PosLoyaltyEvent/PosLoyaltyEvent";
+import PosAiScan from "./Pos/PosAiScan/PosAiScan";
 import SaasPaymentMethod from "./Saas/SaasPaymentMethod/SaasPaymentMethod";
 import SaasPayment from "./Saas/SaasPayment/SaasPayment";
 import SaasProject from "./Saas/Project/SaasProject";
@@ -223,6 +229,12 @@ export default withActivityHooks({
   PosSale,
   PosSaleItem,
   PosPayment,
+  PosCustomer,
+  PosCustomerMovement,
+  PosLoyaltyProgram,
+  PosLoyaltyCard,
+  PosLoyaltyEvent,
+  PosAiScan,
   SaasPayment,
   SaasPaymentMethod,
   SaasPlan,

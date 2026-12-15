@@ -20,7 +20,8 @@ Las claves y los cuatro roles de fábrica (dueño, gerente, cajero, almacenista)
 
 - Sin `sale.cancel`, `cash.move` o un descuento dentro de su tope, la acción necesita el PIN de un supervisor con ese permiso (`authorizeAction`). La fila guarda `authorizedBy`.
 - Sin `cash.viewExpected`, el corte es a ciegas: ni el corte X ni el Z muestran lo esperado ni la diferencia.
-- El rol del dueño siempre conserva todos los permisos.
+- El rol del dueño siempre tiene todos los permisos, también los que se agregan después (`actorFromStaff`). Para gerente y cajero, una clave nueva llega a las empresas existentes con `pnpm pos:backfill-role-permissions`.
+- Fiado: `sale.credit` vende a crédito dentro del límite del cliente; pasar el límite (o vender fiado sin el permiso) pide el PIN de alguien con `customers.edit`, que queda en `authorizedBy` del movimiento.
 
 PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, companyId:pin)`, único por empresa. Así se desbloquea solo con el PIN en una lectura con índice, y dos personas no comparten PIN. **Si cambia el secreto, todos los PIN dejan de servir.** Topes: 5 PIN equivocados por caja y 20 por empresa cada 5 min.
 
@@ -35,6 +36,30 @@ PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, compa
 - **Precios congelados**: la partida copia nombre, precio, costo e impuestos del momento.
 - **Nada se borra**: ninguna lista acepta `delete` por la API. Las ventas se cancelan (solo mientras su turno sigue abierto; después es devolución, que llega en fase 2) y los productos se desactivan.
 - **Días del negocio**: los reportes usan la zona horaria de la sucursal (`utils/pos/time.ts`).
+
+## Clientes y fiado
+
+- **`PosCustomer.balanceCents`** es lo que debe el cliente. Solo lo cambian las mutaciones y cada cambio deja un **`PosCustomerMovement`** (el estado de cuenta) con el saldo que quedó, en la misma sentencia SQL: venta a crédito (`sale`), abono (`payment`), cancelación (`cancellation`) y ajuste (`adjustment`). Solo queda negativo si se cancela una venta que ya estaba pagada: el negocio le debe al cliente.
+- **Venta a crédito**: es un pago con método `credit` dentro de `posCheckout`. El cargo a la cuenta va en la misma sentencia que la venta y el folio solo avanza si el cargo cabe en el límite en ese instante (o si un gerente lo autorizó), así que dos cajas no pueden gastar el mismo crédito.
+- **Abono** (`posCustomerPayment`): en la caja lleva el turno abierto y, si es en efectivo, suma al efectivo esperado del corte (`customerPayments` del corte, sin la línea de efectivo en el corte a ciegas). Desde el panel solo tarjeta o transferencia. Nunca pasa de lo que debe. Idempotente por `clientUuid`.
+- **Cancelar** una venta fiada baja el saldo por lo que esa venta cargó.
+- El estado de cuenta se manda por WhatsApp desde el front (`wa.me`), sin costo de servidor.
+
+## Tarjeta de lealtad (sellos)
+
+- **`PosLoyaltyProgram`**: uno por empresa (`key` = companyId). Meta de 3 a 30 sellos, compra mínima opcional y premio de tipo `product` (una pieza gratis de `rewardVariant`), `percent` o `amount`. `joinSlug` es el enlace del QR del mostrador (`/unirse/<slug>`); se puede regenerar.
+- **`PosLoyaltyCard`**: una por cliente (`PosCustomer.loyaltyCard`). `serial` (`KL` + 10 caracteres) va en el código de barras y en el enlace público `/t/<serial>`. Cada cambio deja un **`PosLoyaltyEvent`** (`stamp`, `redeemed`, `void`, `adjustment`) con el resultado.
+- **Sello**: automático en `posCheckout` cuando la venta lleva cliente con tarjeta, el programa está activo y el total llega a la compra mínima. Uno por día de negocio (zona de la sucursal, `lastStampDay`). Al llegar a la meta los sellos vuelven a 0 y sube `rewardsAvailable`. Va en la misma sentencia que la venta.
+- **Canje** (`redeemReward`): el back calcula el descuento (`utils/pos/loyalty.ts`, `rewardDiscounts`) y no cuenta para el tope de descuento del cajero. La tarjeta se bloquea (`FOR UPDATE`) y el `gate` exige que el premio siga disponible: si otra caja ya lo canjeó, no se cobra y el folio no avanza. `PosSale.loyaltyRedeemed` lo marca.
+- **Cancelar** revierte el sello y el canje de esa venta según sus eventos y escribe eventos `void`.
+- **Públicas sin sesión**: `posPublicLoyaltyCard(serial)` y `posPublicLoyaltyProgram(joinSlug)` exponen solo el nombre de pila, el negocio, el logo, los sellos y el premio; nunca el teléfono ni el saldo. `posJoinLoyalty` tiene tope por IP y por empresa y rechaza un teléfono que ya tiene tarjeta (no entrega la tarjeta de otro).
+- Google Wallet y Apple Wallet son etapas siguientes; hoy la tarjeta es la página web.
+
+## Kadesh IA: fotos de estante y de tickets de compra
+
+- **`posAiScanPhoto(branchId, kind, image)`**: `shelf` (qué productos hay y cuántos) o `receipt` (qué entró, con costo, proveedor y folio). La foto se lee en memoria (tope 4 MB, el front la reduce a 1600 px) y no se guarda. Cuesta `POS_AI_SCAN_CREDITS` (5), cobrados solo si la IA encontró al menos un renglón. 40 fotos por negocio al día. Deja un **`PosAiScan`** con los renglones ya buscados en el catálogo (código de barras y luego nombre, en 2–3 consultas para toda la foto).
+- **`posApplyAiScan(scanId, lines)`**: lo que el dueño dejó después de revisar. Crea los productos nuevos (con `needsReview`) y escribe la existencia en una sentencia: un estante **cuenta** (`set`, las filas quedan contadas); un ticket **suma** como movimiento `purchase` y puede guardar el costo pagado. El escaneo se toma (`review` → `applied`) antes de escribir, así que no se aplica dos veces; si algo falla vuelve a `review`.
+- Créditos y paquetes: ver `docs/ai/decisiones.md` (2026-12-15). Saldo con `posAiCredits`; compra con `posBuyAiCredits` / `posConfirmAiCredits`.
 
 ## Inventario sin capturarlo
 
@@ -51,14 +76,21 @@ PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, compa
 | `posActivate` | ~6 escrituras, una vez por empresa |
 | `posStaffUnlock` / `posSetStaffPin` | 2 |
 | `posOpenShift` / `posCashMovement` / `posCloseShift` | 2 / 2 / 5 |
-| `posShiftSummary` (corte X) | 4 (3 agrupadas) |
-| `posCheckout` | 6, sin importar cuántas partidas lleve (tope 100) |
+| `posShiftSummary` (corte X) | 5 (4 agrupadas) |
+| `posCheckout` | 6 (7 con cliente o tarjeta), sin importar cuántas partidas lleve (tope 100) |
 | `posCancelSale` | 4 |
+| `posSaveCustomer` / `posCustomerPayment` / `posAdjustCustomerBalance` | 2–3 / 4–5 / 3 |
+| `posSearchCustomers` / `posCustomerSummary` / `posCustomerStatement` | 2 / 2 agregados / 3 |
+| `posSaveLoyaltyProgram` / `posEnrollLoyalty` / `posAdjustLoyaltyCard` | 2–3 / 3–4 / 3 |
+| `posLoyaltySetup` / `posFindLoyaltyCard` / `posSearchLoyaltyCards` / `posLoyaltyCardEvents` | 1 / 1 / 3 / 2 |
+| `posPublicLoyaltyCard` / `posPublicLoyaltyProgram` / `posJoinLoyalty` (públicas) | 2 / 2 / 4–5 |
+| `posAiCredits` / `posAiCreditMovements` / `posBuyAiCredits` | 2–3 / 2 / 4 + Stripe |
+| `posAiScanPhoto` / `posApplyAiScan` / `posAiScanHistory` / `posAiScanReview` | ~8 + la IA / ~6 (hasta 100 renglones) / 2 / 1 |
 | `posAdjustStock` | 4 (hasta 100 líneas) |
 | `posCatalog` / `posFindByBarcode` / `posQuickAddProduct` | 3 / 2 / 3–4 |
 | `posSaveProduct` | 4 + 1 por variante |
 | `posImportProducts` | ~8 por lote de hasta 500 filas |
-| `posSalesReport` (hasta 92 días) | 6 |
+| `posSalesReport` (hasta 92 días) | 7 |
 | `posLowStock` | 2 |
 
 Las listas grandes no piden relaciones a-muchos por fila. El catálogo del panel usa `posCatalog` (filas planas), no `posProducts { variants }`.

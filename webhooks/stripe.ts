@@ -25,6 +25,7 @@ import {
 import { handlePosInvoice, handlePosSubscriptionChange } from "./stripePos";
 import { activateNegociosSubscription } from "../utils/saas/negociosBilling";
 import { invoicePaymentRef as sharedInvoicePaymentRef } from "../utils/saas/stripeBilling";
+import { settlePosCreditPurchase } from "../utils/pos/aiCredits";
 
 /**
  * Webhook de Stripe: lo que pasa con el cobro después del checkout.
@@ -355,14 +356,16 @@ const HANDLERS: Record<string, (context: KeystoneContext, event: AnyObject) => P
   "customer.subscription.updated": handleSubscriptionChange,
   "customer.subscription.deleted": handleSubscriptionChange,
   "charge.refunded": handleChargeRefunded,
-  // Each handler only acts on its own `metadata.kind` (store order or donation).
+  // Each handler only acts on its own `metadata.kind` (store order, donation, POS AI credits).
   "payment_intent.succeeded": async (context, event) => {
     await handleStorePaymentIntentSucceeded(context, event);
     await handleDonationPaymentIntentSucceeded(context, event);
+    await settlePosCreditPurchase(context, event?.data?.object, ACTIVITY_SOURCE.WEBHOOK);
   },
   "payment_intent.payment_failed": async (context, event) => {
     await handleStorePaymentIntentFailed(context, event);
     await handleDonationPaymentIntentFailed(context, event);
+    await settlePosCreditPurchase(context, event?.data?.object, ACTIVITY_SOURCE.WEBHOOK);
   },
 };
 
