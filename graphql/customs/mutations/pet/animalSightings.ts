@@ -3,7 +3,7 @@ import { getSessionUserId, isPlatformAdmin } from "../../../../utils/access/tena
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { requestIp } from "../../../../utils/activity/requestMeta";
 import { notifyAnimalSighted } from "../../../../utils/notifications/animalReportAlerts";
-import { fillCityFromCoordinates } from "../../../../utils/pet/animalReport";
+import { fillCityFromCoordinates, stripUrls } from "../../../../utils/pet/animalReport";
 import { normalizeMxPhone } from "../../../../utils/pet/phone";
 import { lastReportLog } from "../../../../utils/pet/reportLogs";
 import { pawsOnSightingChanged } from "../../../../utils/pet/pawsTriggers";
@@ -165,7 +165,7 @@ const resolver = {
         city = place.city;
         if (!state) state = place.state;
       }
-      const placeLabel = clean(input.placeLabel, SIGHTING_PLACE_MAX);
+      const placeLabel = clean(stripUrls(input.placeLabel), SIGHTING_PLACE_MAX);
       const notes = cleanNotes(input.notes);
       const userId = getSessionUserId(context.session);
 
