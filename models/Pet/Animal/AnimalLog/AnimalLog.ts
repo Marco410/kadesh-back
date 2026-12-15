@@ -13,7 +13,7 @@ import { animalLogSlugAfterOperation } from "../Animal.hooks";
 import { syncAnimalOutcomeFromLog } from "../Animal.outcome";
 import { touchAnimalActivity } from "../Animal.followUp";
 import { logAnimalLogActivity } from "../../../../utils/pet/petActivity";
-import { fillCityFromCoordinates } from "../../../../utils/pet/animalReport";
+import { fillCityFromCoordinates, stripUrls } from "../../../../utils/pet/animalReport";
 import { syncAnimalLogFacebookComment } from "./AnimalLog.facebookComment";
 
 export default list({
@@ -94,6 +94,13 @@ export default list({
       },
     }),
     placeLabel: text({
+      // Sin links: un link de Google Maps pegado aquí salía en el título, el slug y Facebook.
+      hooks: {
+        resolveInput: ({ resolvedData, fieldKey }: any) => {
+          const value = resolvedData[fieldKey];
+          return typeof value === "string" ? stripUrls(value) : value;
+        },
+      },
       ui: {
         description: "Lugar que escribió quien reporta. Es el que sale en el título y el slug.",
       },

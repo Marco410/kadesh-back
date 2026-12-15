@@ -19,9 +19,25 @@ const COLONIA_PREFIX = /^(col\.?|colonia|fracc\.?|fraccionamiento|unidad)\s+/i;
 const STREET_LABEL =
   /^(calle|av\.?|avenida|blvd\.?|boulevard|carr\.?|carretera|camino|privada|cerrada|andador|prolongaci[oó]n)\b/i;
 
+// A link ends before «, » or a space (Google Maps URLs carry commas inside: «@19.7,-101.1,17z»).
+const URL_PATTERN = /(?:\b(?:https?:\/\/|www\.)|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gl|com|mx|net|org|ly|app)\/)\S*?(?=,?(?:\s|$))/gi;
+
+/**
+ * Quita links del texto de un lugar. La gente pega el link de Google Maps en la dirección y
+ * terminaba en el título, el slug y la tarjeta de Facebook: «Perdido en https://maps.app.goo.gl/…».
+ */
+export function stripUrls(text: string | null | undefined): string {
+  return (text ?? "")
+    .replace(URL_PATTERN, " ")
+    .split(",")
+    .map((part) => part.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** Lugar del título a partir de lo que escribió la persona, no de la colonia del mapa. */
 export function placeLabelFromAddress(address: string) {
-  const parts = address
+  const parts = stripUrls(address)
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part && !/^\d{4,6}$/.test(part));
