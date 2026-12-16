@@ -4,6 +4,7 @@ import { config } from "@keystone-6/core";
 import { withAuth, session } from "./auth/auth";
 import { sessionEndedNoticePlugin, withSessionGuards } from "./auth/sessionGuards";
 import { impersonationReadOnlyPlugin } from "./auth/impersonation";
+import { posRegisterDevicePlugin } from "./utils/pos/registerDevice";
 import { appErrorsPlugin } from "./utils/activity/appErrorsPlugin";
 import { rateLimitPlugin } from "./utils/security/rateLimitPlugin";
 import { registerIpBlocklist } from "./utils/security/blockedIps";
@@ -244,6 +245,8 @@ export default withSessionGuards(withAuth(
         plugins: [
           // Con un token de "entrar como" no pasa ninguna mutación (solo lectura).
           impersonationReadOnlyPlugin,
+          // Un equipo de caja (Kadesh POS) solo corre operaciones del POS: nada de la cuenta.
+          posRegisterDevicePlugin,
           // Token que ya no vale (sesiones cerradas, suspensión, vencido): se avisa al front.
           sessionEndedNoticePlugin,
           // Errores que ve alguien con sesión: quedan en Actividad → Errores (sin variables).

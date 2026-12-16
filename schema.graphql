@@ -16618,6 +16618,8 @@ type Mutation {
   posActivate(branchName: String, timeZone: String): PosActivateResult!
   posStaffUnlock(registerId: ID!, pin: String!): PosStaffSession!
   posStaffUnlockWithPassword(registerId: ID!, password: String!): PosStaffSession!
+  posBindRegisterDevice(registerId: ID!): PosRegisterDeviceSession!
+  posLeaveRegisterMode(password: String!): PosRegisterDeviceSession!
   posSetStaffPin(staffId: ID!, pin: String!): PosSetStaffPinResult!
   posOpenShift(registerId: ID!, openingCashCents: Int!): PosOpenShiftResult!
   posCashMovement(shiftId: ID!, type: String!, amountCents: Int!, reason: String!, supervisorPin: String): PosCashMovementResult!
@@ -18776,6 +18778,12 @@ type PosStaffSession {
   maxDiscountPercent: Int!
   registerId: ID!
   branchId: ID!
+}
+
+type PosRegisterDeviceSession {
+  """The new session token for the device (replaces the one it had)."""
+  token: String!
+  registerId: ID
 }
 
 type PosSetStaffPinResult {
@@ -22194,6 +22202,11 @@ type PosContext {
   app: PosContextApp
   actor: PosContextActor
   actorError: String
+
+  """
+  The register this device is bound to (register-device session). Null on a normal session.
+  """
+  registerDeviceId: ID
   branches: [PosContextBranch!]!
 
   """

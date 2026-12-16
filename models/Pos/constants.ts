@@ -138,6 +138,8 @@ export const POS_STAFF_TOKEN_HEADER = "x-pos-staff";
 export const POS_PIN_PATTERN = /^\d{4,6}$/;
 export const POS_PIN_ATTEMPTS_PER_REGISTER = { limit: 5, windowMs: 5 * 60_000 };
 export const POS_PIN_ATTEMPTS_PER_COMPANY = { limit: 20, windowMs: 5 * 60_000 };
+/** A day cap on top: with 4-digit PINs, 20 every 5 min would let someone try them all in ~2 days. */
+export const POS_PIN_ATTEMPTS_PER_COMPANY_DAY = { limit: 100, windowMs: 24 * 3600_000 };
 
 /** The POS app state of a company is kept in memory this long. */
 export const POS_APP_STATE_CACHE_MS = 60_000;

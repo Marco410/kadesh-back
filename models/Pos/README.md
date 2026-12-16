@@ -23,7 +23,14 @@ Las claves y los cuatro roles de fábrica (dueño, gerente, cajero, almacenista)
 - El rol del dueño siempre tiene todos los permisos, también los que se agregan después (`actorFromStaff`). Para gerente y cajero, una clave nueva llega a las empresas existentes con `pnpm pos:backfill-role-permissions`.
 - Fiado: `sale.credit` vende a crédito dentro del límite del cliente; pasar el límite (o vender fiado sin el permiso) pide el PIN de alguien con `customers.edit`, que queda en `authorizedBy` del movimiento.
 
-PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, companyId:pin)`, único por empresa. Así se desbloquea solo con el PIN en una lectura con índice, y dos personas no comparten PIN. **Si cambia el secreto, todos los PIN dejan de servir.** Topes: 5 PIN equivocados por caja y 20 por empresa cada 5 min.
+PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, companyId:pin)`, único por empresa. Así se desbloquea solo con el PIN en una lectura con índice, y dos personas no comparten PIN. **Si cambia el secreto, todos los PIN dejan de servir.** Topes: 5 PIN equivocados por caja y 20 por empresa cada 5 min, y 100 por empresa al día (con PIN de 4 números, sin ese tope alguien podría probarlos todos en unos dos días).
+
+**Equipo de caja** (`utils/pos/registerDevice.ts`): al elegir su caja, el equipo cambia la sesión completa de la cuenta por una de caja (`posBindRegisterDevice`), que lleva `posRegister: { cid, rid }`. Esa sesión:
+- solo corre operaciones del POS (`posRegisterDevicePlugin`): nada de la cuenta, la empresa ni la tienda; `posActivate` y `posBindRegisterDevice` tampoco;
+- no tiene actor propio: sin `x-pos-staff` el actor sale `locked`, y el token debe ser de esa misma caja. `posContext` solo da esa caja, para la pantalla del PIN;
+- el dueño entra con la contraseña de la cuenta (`posStaffUnlockWithPassword`) y la recupera completa con la contraseña (`posLeaveRegisterMode`), para cambiar de caja.
+
+Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 
 ## Reglas de datos
 

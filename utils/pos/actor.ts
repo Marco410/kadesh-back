@@ -1,6 +1,7 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import {
   POS_PIN_ATTEMPTS_PER_COMPANY,
+  POS_PIN_ATTEMPTS_PER_COMPANY_DAY,
   POS_PIN_ATTEMPTS_PER_REGISTER,
   POS_STAFF_TOKEN_HEADER,
 } from "../../models/Pos/constants";
@@ -18,6 +19,7 @@ import { createRateLimiter } from "../security/rateLimit";
 import { posPrisma, posRuleError, unwrap } from "./errors";
 import { isValidPin, pinLookupFor, verifyPosStaffToken } from "./pin";
 import { isRequestDeviceRevoked } from "./device";
+import { registerDeviceClaim } from "./registerDevice";
 
 /**
  * Who is acting in the POS. A device is always signed in as a person of the company (Bearer
@@ -27,6 +29,9 @@ import { isRequestDeviceRevoked } from "./device";
  * 2. Otherwise, the `PosStaff` linked to the signed-in user (a cashier with their own account).
  * 3. Otherwise, a company admin acts as owner and Gerencia as manager (the panel, before or
  *    without a staff row).
+ *
+ * A register device (session with `posRegister`, utils/pos/registerDevice.ts) skips 2 and 3: with
+ * no token it is locked, and a token only counts for the register the device is bound to.
  *
  * The actor is worked out once per request (WeakMap on the request), so list access rules and
  * resolvers can ask for it freely.
@@ -47,12 +52,16 @@ export type PosActor = {
   viaToken: boolean;
 };
 
-export type PosActorResult = { actor: PosActor | null; reason: "no_session" | "no_company" | "token_invalid" | "no_staff" | "device_revoked" | null };
+export type PosActorResult = {
+  actor: PosActor | null;
+  reason: "no_session" | "no_company" | "token_invalid" | "no_staff" | "device_revoked" | "locked" | null;
+};
 
 const perRequest = new WeakMap<object, Promise<PosActorResult>>();
 
 export const pinAttemptsPerRegister = createRateLimiter(POS_PIN_ATTEMPTS_PER_REGISTER);
 export const pinAttemptsPerCompany = createRateLimiter(POS_PIN_ATTEMPTS_PER_COMPANY);
+export const pinAttemptsPerCompanyDay = createRateLimiter(POS_PIN_ATTEMPTS_PER_COMPANY_DAY);
 
 const STAFF_SELECT = {
   id: true,
@@ -128,16 +137,21 @@ async function resolveActor(context: KeystoneContext): Promise<PosActorResult> {
   if (await isRequestDeviceRevoked(context, companyId)) return { actor: null, reason: "device_revoked" };
   const prisma = posPrisma(context);
 
+  const device = registerDeviceClaim(session);
+  if (device && device.cid !== companyId) return { actor: null, reason: "token_invalid" };
   const token = headerToken(context);
   if (token) {
     const payload = verifyPosStaffToken(token);
     if (!payload || payload.cid !== companyId) return { actor: null, reason: "token_invalid" };
+    if (device && payload.rid !== device.rid) return { actor: null, reason: "token_invalid" };
     const row = unwrap(
       await prisma.posStaff.findFirst({ where: { id: payload.sid, companyId, isActive: true }, select: STAFF_SELECT }),
     ) as StaffRow | null;
     if (!row) return { actor: null, reason: "token_invalid" };
     return { actor: actorFromStaff(row, companyId, null, payload.rid), reason: null };
   }
+
+  if (device) return { actor: null, reason: "locked" };
 
   const linked = unwrap(
     await prisma.posStaff.findFirst({ where: { userId, companyId, isActive: true }, select: STAFF_SELECT }),
@@ -165,6 +179,7 @@ export async function requirePosActor(context: KeystoneContext): Promise<PosActo
   if (reason === "no_session") throw posRuleError("Inicia sesión para usar la caja.", reason);
   if (reason === "no_company") throw posRuleError("Tu cuenta no pertenece a ningún negocio.", reason);
   if (reason === "token_invalid") throw posRuleError("Tu turno de cajero venció. Vuelve a escribir tu PIN.", reason);
+  if (reason === "locked") throw posRuleError("La caja está bloqueada. Escribe tu PIN para seguir.", reason);
   if (reason === "device_revoked") throw posRuleError("Cerraron la sesión de este dispositivo. Vuelve a iniciar sesión.", reason);
   throw posRuleError("No tienes acceso a Kadesh POS en este negocio.", reason ?? "no_staff");
 }
@@ -206,8 +221,8 @@ export async function authorizeAction(
   if (!isValidPin(supervisorPin)) throw posRuleError("El PIN debe tener de 4 a 6 números.", "pin_format");
 
   const companyKey = `auth:${actor.companyId}`;
-  const limited = pinAttemptsPerCompany.peek(companyKey);
-  if (!limited.ok) {
+  const limited = [pinAttemptsPerCompany.peek(companyKey), pinAttemptsPerCompanyDay.peek(companyKey)].find((s) => !s.ok);
+  if (limited && !limited.ok) {
     throw posRuleError(`Demasiados PIN incorrectos. Espera ${limited.retryAfterSec} s.`, "rate_limited");
   }
   const supervisor = unwrap(
@@ -222,6 +237,7 @@ export async function authorizeAction(
     (options.minDiscountPercent === undefined || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
   if (!supervisor || !allowed) {
     pinAttemptsPerCompany.hit(companyKey);
+    pinAttemptsPerCompanyDay.hit(companyKey);
     throw posRuleError("Ese PIN no puede autorizar esta acción.", "bad_supervisor_pin");
   }
   return supervisor.id;

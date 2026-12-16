@@ -21243,6 +21243,7 @@ var POS_STAFF_TOKEN_HEADER = "x-pos-staff";
 var POS_PIN_PATTERN = /^\d{4,6}$/;
 var POS_PIN_ATTEMPTS_PER_REGISTER = { limit: 5, windowMs: 5 * 6e4 };
 var POS_PIN_ATTEMPTS_PER_COMPANY = { limit: 20, windowMs: 5 * 6e4 };
+var POS_PIN_ATTEMPTS_PER_COMPANY_DAY = { limit: 100, windowMs: 24 * 36e5 };
 var POS_APP_STATE_CACHE_MS = 6e4;
 var POS_TRIAL_DAYS = 14;
 var POS_GRACE_DAYS = 7;
@@ -22661,10 +22662,70 @@ async function isRequestDeviceRevoked(context, companyId) {
   }
 }
 
+// utils/pos/registerDevice.ts
+var import_bcryptjs = __toESM(require("bcryptjs"));
+var import_graphql3 = require("graphql");
+function registerDeviceClaim(session2) {
+  const claim = session2?.posRegister;
+  return claim && typeof claim.cid === "string" && typeof claim.rid === "string" ? { cid: claim.cid, rid: claim.rid } : null;
+}
+var wrongPasswords = createRateLimiter({ limit: 5, windowMs: 5 * 6e4 });
+var wrongPasswordsDay = createRateLimiter({ limit: 30, windowMs: 24 * 36e5 });
+async function checkAccountPassword(context, userId, password2) {
+  const key = `user:${userId}`;
+  for (const limiter of [wrongPasswords, wrongPasswordsDay]) {
+    const state = limiter.peek(key);
+    if (!state.ok) throw posRuleError(`Demasiados intentos. Espera ${formatWait(state.retryAfterSec)}.`, "rate_limited");
+  }
+  const user = await context.sudo().prisma.user.findUnique({ where: { id: userId }, select: { password: true } });
+  const hash = user?.password ?? "";
+  const ok = !!password2 && !!hash && await import_bcryptjs.default.compare(String(password2), hash);
+  if (ok) {
+    wrongPasswords.reset(key);
+    return true;
+  }
+  wrongPasswords.hit(key);
+  wrongPasswordsDay.hit(key);
+  return false;
+}
+function formatWait(seconds) {
+  return seconds >= 120 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`;
+}
+var POS_ROOT = /^(pos[A-Z]\w*|(create|update)Pos[A-Z]\w*|posContext)$/;
+var ALWAYS_ALLOWED = /* @__PURE__ */ new Set(["__typename", "endSession", "trackEvents", "authenticateUserWithPassword"]);
+var NEVER_ON_DEVICE = /* @__PURE__ */ new Set(["posActivate", "posBindRegisterDevice"]);
+var REGISTER_DEVICE_FORBIDDEN_MESSAGE = "Este equipo es una caja: esa acci\xF3n no est\xE1 disponible aqu\xED.";
+function rootFields(operation) {
+  return operation.selectionSet.selections.map((selection) => selection.kind === import_graphql3.Kind.FIELD ? selection.name.value : null);
+}
+function isAllowedOnRegisterDevice(field) {
+  if (!field) return false;
+  if (ALWAYS_ALLOWED.has(field)) return true;
+  return POS_ROOT.test(field) && !NEVER_ON_DEVICE.has(field);
+}
+var posRegisterDevicePlugin = {
+  async requestDidStart() {
+    return {
+      async didResolveOperation(requestContext) {
+        if (!registerDeviceClaim(requestContext.contextValue?.session)) return;
+        const operation = requestContext.operation;
+        if (!operation) return;
+        const fields = rootFields(operation);
+        if (fields.every(isAllowedOnRegisterDevice)) return;
+        console.info(`[pos] register device: blocked ${requestContext.operationName ?? "unnamed"} \u2192 ${fields.join(", ")}`);
+        throw new import_graphql3.GraphQLError(REGISTER_DEVICE_FORBIDDEN_MESSAGE, {
+          extensions: { code: "POS_REGISTER_DEVICE", http: { status: 200 } }
+        });
+      }
+    };
+  }
+};
+
 // utils/pos/actor.ts
 var perRequest2 = /* @__PURE__ */ new WeakMap();
 var pinAttemptsPerRegister = createRateLimiter(POS_PIN_ATTEMPTS_PER_REGISTER);
 var pinAttemptsPerCompany = createRateLimiter(POS_PIN_ATTEMPTS_PER_COMPANY);
+var pinAttemptsPerCompanyDay = createRateLimiter(POS_PIN_ATTEMPTS_PER_COMPANY_DAY);
 var STAFF_SELECT = {
   id: true,
   displayName: true,
@@ -22720,16 +22781,20 @@ async function resolveActor(context) {
   if (!companyId) return { actor: null, reason: "no_company" };
   if (await isRequestDeviceRevoked(context, companyId)) return { actor: null, reason: "device_revoked" };
   const prisma = posPrisma(context);
+  const device = registerDeviceClaim(session2);
+  if (device && device.cid !== companyId) return { actor: null, reason: "token_invalid" };
   const token = headerToken(context);
   if (token) {
     const payload = verifyPosStaffToken(token);
     if (!payload || payload.cid !== companyId) return { actor: null, reason: "token_invalid" };
+    if (device && payload.rid !== device.rid) return { actor: null, reason: "token_invalid" };
     const row = unwrap2(
       await prisma.posStaff.findFirst({ where: { id: payload.sid, companyId, isActive: true }, select: STAFF_SELECT })
     );
     if (!row) return { actor: null, reason: "token_invalid" };
     return { actor: actorFromStaff(row, companyId, null, payload.rid), reason: null };
   }
+  if (device) return { actor: null, reason: "locked" };
   const linked = unwrap2(
     await prisma.posStaff.findFirst({ where: { userId, companyId, isActive: true }, select: STAFF_SELECT })
   );
@@ -22752,6 +22817,7 @@ async function requirePosActor(context) {
   if (reason === "no_session") throw posRuleError("Inicia sesi\xF3n para usar la caja.", reason);
   if (reason === "no_company") throw posRuleError("Tu cuenta no pertenece a ning\xFAn negocio.", reason);
   if (reason === "token_invalid") throw posRuleError("Tu turno de cajero venci\xF3. Vuelve a escribir tu PIN.", reason);
+  if (reason === "locked") throw posRuleError("La caja est\xE1 bloqueada. Escribe tu PIN para seguir.", reason);
   if (reason === "device_revoked") throw posRuleError("Cerraron la sesi\xF3n de este dispositivo. Vuelve a iniciar sesi\xF3n.", reason);
   throw posRuleError("No tienes acceso a Kadesh POS en este negocio.", reason ?? "no_staff");
 }
@@ -22775,8 +22841,8 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
   if (!supervisorPin) throw posRuleError(deniedMessage, "needs_supervisor");
   if (!isValidPin(supervisorPin)) throw posRuleError("El PIN debe tener de 4 a 6 n\xFAmeros.", "pin_format");
   const companyKey = `auth:${actor.companyId}`;
-  const limited = pinAttemptsPerCompany.peek(companyKey);
-  if (!limited.ok) {
+  const limited = [pinAttemptsPerCompany.peek(companyKey), pinAttemptsPerCompanyDay.peek(companyKey)].find((s) => !s.ok);
+  if (limited && !limited.ok) {
     throw posRuleError(`Demasiados PIN incorrectos. Espera ${limited.retryAfterSec} s.`, "rate_limited");
   }
   const supervisor = unwrap2(
@@ -22788,6 +22854,7 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
   const allowed = !!supervisor && sanitizePermissions(supervisor.role?.permissions).includes(permission) && (options.minDiscountPercent === void 0 || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
   if (!supervisor || !allowed) {
     pinAttemptsPerCompany.hit(companyKey);
+    pinAttemptsPerCompanyDay.hit(companyKey);
     throw posRuleError("Ese PIN no puede autorizar esta acci\xF3n.", "bad_supervisor_pin");
   }
   return supervisor.id;
@@ -27149,7 +27216,7 @@ var sessionEndedNoticePlugin = {
 };
 
 // auth/impersonation.ts
-var import_graphql3 = require("graphql");
+var import_graphql4 = require("graphql");
 var IMPERSONATION_TTL_MS = 60 * 60 * 1e3;
 var ALLOWED_MUTATIONS = /* @__PURE__ */ new Set([
   "endImpersonation",
@@ -27163,9 +27230,9 @@ function getImpersonation(session2) {
   const impersonation = session2?.impersonation;
   return impersonation?.adminId ? impersonation : null;
 }
-function rootFields(operation) {
+function rootFields2(operation) {
   return operation.selectionSet.selections.map(
-    (selection) => selection.kind === import_graphql3.Kind.FIELD ? selection.name.value : null
+    (selection) => selection.kind === import_graphql4.Kind.FIELD ? selection.name.value : null
   );
 }
 var impersonationReadOnlyPlugin = {
@@ -27175,13 +27242,13 @@ var impersonationReadOnlyPlugin = {
         if (!getImpersonation(requestContext.contextValue?.session)) return;
         const operation = requestContext.operation;
         if (!operation || operation.operation !== "mutation") return;
-        const fields = rootFields(operation);
+        const fields = rootFields2(operation);
         const allowed = fields.every((field) => field !== null && ALLOWED_MUTATIONS.has(field));
         if (allowed) return;
         console.info(
           `[impersonation] mutaci\xF3n bloqueada (solo lectura): ${requestContext.operationName ?? "sin nombre"} \u2192 ${fields.join(", ")}`
         );
-        throw new import_graphql3.GraphQLError(IMPERSONATION_READ_ONLY_MESSAGE, {
+        throw new import_graphql4.GraphQLError(IMPERSONATION_READ_ONLY_MESSAGE, {
           extensions: { code: "IMPERSONATION_READ_ONLY", http: { status: 200 } }
         });
       }
@@ -27259,7 +27326,7 @@ var appErrorsPlugin = {
 };
 
 // utils/security/rateLimitPlugin.ts
-var import_graphql4 = require("graphql");
+var import_graphql5 = require("graphql");
 
 // utils/security/constants.ts
 var MINUTE = 60 * 1e3;
@@ -27587,8 +27654,8 @@ for (const rule of RATE_LIMIT_RULES) {
     rulesByField.set(field, [...rulesByField.get(field) ?? [], rule]);
   }
 }
-function rootFields2(operation) {
-  return operation.selectionSet.selections.filter((selection) => selection.kind === import_graphql4.Kind.FIELD).map((selection) => selection.name.value);
+function rootFields3(operation) {
+  return operation.selectionSet.selections.filter((selection) => selection.kind === import_graphql5.Kind.FIELD).map((selection) => selection.name.value);
 }
 function isAutomation(context) {
   const expected = process.env.PET_AUTOMATION_TOKEN?.trim();
@@ -27605,7 +27672,7 @@ var rateLimitPlugin = {
         const context = requestContext.contextValue;
         if (!operation || operation.operation !== "mutation" || !context) return;
         if (isPlatformAdmin(context.session) || isAutomation(context)) return;
-        const rules = [...new Set(rootFields2(operation).flatMap((field) => rulesByField.get(field) ?? []))];
+        const rules = [...new Set(rootFields3(operation).flatMap((field) => rulesByField.get(field) ?? []))];
         if (rules.length === 0) return;
         const ip = requestIp(context.req) ?? "?";
         const userId = getSessionUserId(context.session);
@@ -27622,7 +27689,7 @@ var rateLimitPlugin = {
             firstExceeded: result6.firstExceeded,
             alertAlways: rule.alertAlways
           });
-          throw new import_graphql4.GraphQLError(rateLimitedMessage(result6.retryAfterSec), {
+          throw new import_graphql5.GraphQLError(rateLimitedMessage(result6.retryAfterSec), {
             extensions: {
               code: RATE_LIMITED_CODE,
               retryAfter: result6.retryAfterSec,
@@ -27999,7 +28066,7 @@ var resolver = {
 var authenticateUserWithGoogle_default = { typeDefs, definition, resolver };
 
 // graphql/customs/mutations/auth/registerUser.ts
-var import_graphql5 = require("graphql");
+var import_graphql6 = require("graphql");
 
 // utils/store/orders.ts
 var import_crypto7 = require("crypto");
@@ -29091,11 +29158,11 @@ function duplicateAccountError(error) {
   if (!isUniqueViolation(error)) return null;
   const text135 = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
   if (text135.includes("username")) {
-    return new import_graphql5.GraphQLError("Ese usuario ya est\xE1 registrado. Inicia sesi\xF3n o usa otros datos.", {
+    return new import_graphql6.GraphQLError("Ese usuario ya est\xE1 registrado. Inicia sesi\xF3n o usa otros datos.", {
       extensions: { code: "USERNAME_TAKEN" }
     });
   }
-  return new import_graphql5.GraphQLError("Ya existe una cuenta con este correo. Inicia sesi\xF3n o usa otro correo.", {
+  return new import_graphql6.GraphQLError("Ya existe una cuenta con este correo. Inicia sesi\xF3n o usa otro correo.", {
     extensions: { code: "EMAIL_TAKEN" }
   });
 }
@@ -29202,7 +29269,7 @@ var resolver2 = {
 var registerUser_default = { typeDefs: typeDefs2, definition: definition2, resolver: resolver2 };
 
 // graphql/customs/mutations/auth/passwordReset.ts
-var import_bcryptjs = __toESM(require("bcryptjs"));
+var import_bcryptjs2 = __toESM(require("bcryptjs"));
 
 // utils/auth/passwordReset.ts
 var import_crypto8 = require("crypto");
@@ -29423,7 +29490,7 @@ var resolver3 = {
     const lock = wrongCurrent.peek(`user:${user.id}`);
     if (!lock.ok) return fail20("rate_limited", rateLimitedMessage(lock.retryAfterSec));
     const current = String(currentPassword ?? "");
-    const matches = current.length > 0 && await import_bcryptjs.default.compare(current, user.password);
+    const matches = current.length > 0 && await import_bcryptjs2.default.compare(current, user.password);
     if (!matches) {
       wrongCurrent.hit(`user:${user.id}`);
       return fail20("wrong_current", "La contrase\xF1a actual no es correcta.");
@@ -39676,7 +39743,7 @@ var veterinary_default = veterinaryMutations;
 
 // graphql/customs/mutations/pet/createAnimalReport.ts
 var import_stream = require("stream");
-var import_graphql6 = require("graphql");
+var import_graphql7 = require("graphql");
 var import_image_size = require("image-size");
 var TYPE_ALIASES2 = {
   perro: "dog",
@@ -39737,7 +39804,7 @@ function assertCanCreate(context) {
   const token = serviceToken(context);
   if (expected && token && token === expected) return;
   if (isSignedIn(context.session)) return;
-  throw new import_graphql6.GraphQLError("No autorizado para crear reportes.");
+  throw new import_graphql7.GraphQLError("No autorizado para crear reportes.");
 }
 function parseLostDate(value2) {
   const raw = value2?.trim();
@@ -39745,10 +39812,10 @@ function parseLostDate(value2) {
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
   const date = dateOnly ? /* @__PURE__ */ new Date(`${raw}T12:00:00-06:00`) : new Date(raw);
   if (Number.isNaN(date.getTime())) {
-    throw new import_graphql6.GraphQLError("La fecha no es v\xE1lida.");
+    throw new import_graphql7.GraphQLError("La fecha no es v\xE1lida.");
   }
   if (date.getTime() > Date.now()) {
-    throw new import_graphql6.GraphQLError("La fecha no puede ser posterior a hoy.");
+    throw new import_graphql7.GraphQLError("La fecha no puede ser posterior a hoy.");
   }
   return date.toISOString();
 }
@@ -39766,7 +39833,7 @@ async function resolveType(context, type) {
     query: "id name",
     take: 1
   });
-  if (!rows2[0]) throw new import_graphql6.GraphQLError("Elige un tipo de animal v\xE1lido.");
+  if (!rows2[0]) throw new import_graphql7.GraphQLError("Elige un tipo de animal v\xE1lido.");
   return rows2[0];
 }
 async function resolveBreed(context, typeId, breed) {
@@ -39796,19 +39863,19 @@ async function storeRemoteImage(context, url) {
   const res = await fetch(url, {
     headers: { "User-Agent": "KadeshPet/1.0 (https://pet.kadesh.com.mx)" }
   });
-  if (!res.ok) throw new import_graphql6.GraphQLError("No se pudo descargar una imagen del reporte.");
+  if (!res.ok) throw new import_graphql7.GraphQLError("No se pudo descargar una imagen del reporte.");
   const buffer = Buffer.from(await res.arrayBuffer());
   if (buffer.length > 8 * 1024 * 1024) {
-    throw new import_graphql6.GraphQLError("Una imagen pesa m\xE1s de 8 MB.");
+    throw new import_graphql7.GraphQLError("Una imagen pesa m\xE1s de 8 MB.");
   }
   let probed;
   try {
     probed = (0, import_image_size.imageSize)(buffer);
   } catch {
-    throw new import_graphql6.GraphQLError("La imagen debe ser jpg, png o webp.");
+    throw new import_graphql7.GraphQLError("La imagen debe ser jpg, png o webp.");
   }
   if (probed.type !== "jpg" && probed.type !== "png" && probed.type !== "webp") {
-    throw new import_graphql6.GraphQLError("La imagen debe ser jpg, png o webp.");
+    throw new import_graphql7.GraphQLError("La imagen debe ser jpg, png o webp.");
   }
   const images = context.images("s3_animals");
   const stored = await images.getDataFromStream(
@@ -39852,7 +39919,7 @@ var resolver29 = {
         });
         const duplicate = similar.find(isStrongDuplicate);
         if (duplicate) {
-          throw new import_graphql6.GraphQLError(`Parece que este reporte ya existe: ${duplicate.url}`);
+          throw new import_graphql7.GraphQLError(`Parece que este reporte ya existe: ${duplicate.url}`);
         }
       }
       const sessionUser = getSessionUserId(context.session);
@@ -39918,9 +39985,9 @@ var resolver29 = {
       return { id: animal.id, slug, url: petPublicUrl(slug) };
     } catch (error) {
       console.error("[animal] createAnimalReport", error);
-      if (error instanceof import_graphql6.GraphQLError) throw error;
+      if (error instanceof import_graphql7.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo publicar el reporte.";
-      throw new import_graphql6.GraphQLError(message);
+      throw new import_graphql7.GraphQLError(message);
     }
   }
 };
@@ -44189,7 +44256,6 @@ var resolver42 = {
 var activate_default = { typeDefs: typeDefs46, definition: definition42, resolver: resolver42 };
 
 // graphql/customs/mutations/pos/staff.ts
-var import_bcryptjs2 = __toESM(require("bcryptjs"));
 var typeDefs47 = `
   type PosStaffSession {
     token: String!
@@ -44203,6 +44269,12 @@ var typeDefs47 = `
     branchId: ID!
   }
 
+  type PosRegisterDeviceSession {
+    "The new session token for the device (replaces the one it had)."
+    token: String!
+    registerId: ID
+  }
+
   type PosSetStaffPinResult {
     success: Boolean!
     message: String!
@@ -44211,10 +44283,29 @@ var typeDefs47 = `
 var definition43 = `
   posStaffUnlock(registerId: ID!, pin: String!): PosStaffSession!
   posStaffUnlockWithPassword(registerId: ID!, password: String!): PosStaffSession!
+  posBindRegisterDevice(registerId: ID!): PosRegisterDeviceSession!
+  posLeaveRegisterMode(password: String!): PosRegisterDeviceSession!
   posSetStaffPin(staffId: ID!, pin: String!): PosSetStaffPinResult!
 `;
 var TOKEN_SECONDS = 12 * 3600;
-var wrongPasswords = createRateLimiter({ limit: 5, windowMs: 5 * 6e4 });
+function assertBoundRegister(context, registerId) {
+  const claim = registerDeviceClaim(context.session);
+  if (claim && claim.rid !== registerId) throw posRuleError("Este equipo est\xE1 asignado a otra caja.", "other_register");
+}
+function waitText(seconds) {
+  return seconds >= 120 ? `${Math.ceil(seconds / 60)} min` : `${seconds} s`;
+}
+async function startDeviceSession(context, userId, claim) {
+  if (!context.sessionStrategy) throw posRuleError("No se pudo iniciar la sesi\xF3n.", "session");
+  const token = await context.sessionStrategy.start({
+    data: { listKey: "User", itemId: userId, ...claim ? { posRegister: claim } : {} },
+    // The token goes back in the answer (Bearer); no cookie is set.
+    context: { ...context, res: { setHeader() {
+    } } }
+  });
+  if (typeof token !== "string" || !token) throw posRuleError("No se pudo iniciar la sesi\xF3n.", "session");
+  return token;
+}
 var STAFF_SESSION_SELECT = {
   id: true,
   displayName: true,
@@ -44252,11 +44343,16 @@ var resolver43 = {
     if (await isRequestDeviceRevoked(context, companyId)) {
       throw posRuleError("Cerraron la sesi\xF3n de este dispositivo. Vuelve a iniciar sesi\xF3n.", "device_revoked");
     }
+    assertBoundRegister(context, registerId);
     const registerKey = `reg:${registerId}`;
     const companyKey = `co:${companyId}`;
-    for (const [limiter, key] of [[pinAttemptsPerRegister, registerKey], [pinAttemptsPerCompany, companyKey]]) {
+    for (const [limiter, key] of [
+      [pinAttemptsPerRegister, registerKey],
+      [pinAttemptsPerCompany, companyKey],
+      [pinAttemptsPerCompanyDay, companyKey]
+    ]) {
       const state = limiter.peek(key);
-      if (!state.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${state.retryAfterSec} s.`, "rate_limited");
+      if (!state.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${waitText(state.retryAfterSec)}.`, "rate_limited");
     }
     const prisma = posPrisma(context);
     const register = unwrap2(
@@ -44275,6 +44371,7 @@ var resolver43 = {
     if (!staff) {
       pinAttemptsPerRegister.hit(registerKey);
       pinAttemptsPerCompany.hit(companyKey);
+      pinAttemptsPerCompanyDay.hit(companyKey);
       logPosActivity(
         context,
         // Nobody is known yet: the PIN matched no one.
@@ -44298,21 +44395,16 @@ var resolver43 = {
     if (await isRequestDeviceRevoked(context, companyId)) {
       throw posRuleError("Cerraron la sesi\xF3n de este dispositivo. Vuelve a iniciar sesi\xF3n.", "device_revoked");
     }
-    const key = `user:${userId}`;
-    const state = wrongPasswords.peek(key);
-    if (!state.ok) throw posRuleError(`Demasiados intentos. Espera ${state.retryAfterSec} s.`, "rate_limited");
+    assertBoundRegister(context, registerId);
     const prisma = posPrisma(context);
-    const [registerRow, userRow, staffRow] = await Promise.all([
+    const [registerRow, passwordOk, staffRow] = await Promise.all([
       prisma.posRegister.findFirst({ where: { id: registerId, companyId, isActive: true }, select: { id: true, branchId: true, name: true } }),
-      context.sudo().prisma.user.findUnique({ where: { id: userId }, select: { password: true } }),
+      checkAccountPassword(context, userId, password2),
       prisma.posStaff.findFirst({ where: { companyId, userId, isActive: true }, select: STAFF_SESSION_SELECT })
     ]);
     const register = unwrap2(registerRow);
     if (!register?.branchId) throw posRuleError("Esta caja no existe o est\xE1 desactivada.", "no_register");
-    const hash = userRow?.password ?? "";
-    const ok = !!password2 && !!hash && await import_bcryptjs2.default.compare(String(password2), hash);
-    if (!ok) {
-      wrongPasswords.hit(key);
+    if (!passwordOk) {
       logPosActivity(
         context,
         { companyId, userId, staffId: null, staffName: "Alguien" },
@@ -44320,7 +44412,6 @@ var resolver43 = {
       );
       throw posRuleError("La contrase\xF1a no es correcta.", "bad_password");
     }
-    wrongPasswords.reset(key);
     const staff = unwrap2(staffRow);
     if (!staff) throw posRuleError("Tu cuenta no tiene perfil en la caja. Agr\xE9gate en Panel \u2192 Personal o entra con un PIN.", "no_staff");
     const branchIds = staff.branches.map((b) => b.id);
@@ -44328,6 +44419,39 @@ var resolver43 = {
       throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
     }
     return openStaffSession(context, { companyId, userId, register, staff, summary: `Entr\xF3 con su contrase\xF1a a ${register.name}` });
+  },
+  posBindRegisterDevice: async (_root, { registerId }, context) => {
+    if (registerDeviceClaim(context.session)) throw posRuleError("Este equipo ya es una caja.", "already_register");
+    const actor = await requirePosActor(context);
+    const userId = getSessionUserId(context.session);
+    if (!userId || actor.viaToken) throw posRuleError("Entra con la cuenta del negocio para elegir la caja.", "no_session");
+    const register = unwrap2(
+      await posPrisma(context).posRegister.findFirst({
+        where: { id: registerId, companyId: actor.companyId, isActive: true },
+        select: { id: true, branchId: true, name: true }
+      })
+    );
+    if (!register?.branchId) throw posRuleError("Esta caja no existe o est\xE1 desactivada.", "no_register");
+    if (actor.branchIds && !actor.branchIds.includes(register.branchId)) {
+      throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
+    }
+    const token = await startDeviceSession(context, userId, { cid: actor.companyId, rid: register.id });
+    return { token, registerId: register.id };
+  },
+  posLeaveRegisterMode: async (_root, { password: password2 }, context) => {
+    const claim = registerDeviceClaim(context.session);
+    const userId = getSessionUserId(context.session);
+    if (!claim || !userId) throw posRuleError("Este equipo no es una caja.", "not_register");
+    if (!await checkAccountPassword(context, userId, password2)) {
+      logPosActivity(
+        context,
+        { companyId: claim.cid, userId, staffId: null, staffName: "Alguien" },
+        { action: POS_ACTIVITY.PIN_FAILED, summary: "Escribi\xF3 mal la contrase\xF1a de la cuenta al cambiar de caja", registerId: claim.rid }
+      );
+      throw posRuleError("La contrase\xF1a no es correcta.", "bad_password");
+    }
+    const token = await startDeviceSession(context, userId, null);
+    return { token, registerId: null };
   },
   posSetStaffPin: async (_root, { staffId, pin }, context) => {
     const actor = await requirePosActor(context);
@@ -49171,11 +49295,11 @@ var resolver61 = {
 var sendAnimalFollowUps_default = { typeDefs: typeDefs63, definition: definition61, resolver: resolver61 };
 
 // graphql/customs/mutations/pet/adoptionApplications.ts
-var import_graphql8 = require("graphql");
+var import_graphql9 = require("graphql");
 
 // utils/pet/petCard.ts
 var import_stream5 = require("stream");
-var import_graphql7 = require("graphql");
+var import_graphql8 = require("graphql");
 var MAX_REPORT_PHOTOS = 3;
 var MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 function petFrontendBase() {
@@ -49198,11 +49322,11 @@ function rescuePetCardUrl(organizationId, petId) {
 }
 async function requirePetOwner(context, petId, { principal = false } = {}) {
   const userId = getSessionUserId(context.session);
-  if (!userId) throw new import_graphql7.GraphQLError("Inicia sesi\xF3n para continuar.");
+  if (!userId) throw new import_graphql8.GraphQLError("Inicia sesi\xF3n para continuar.");
   const role = petId ? await findPetOwnerRole(context, petId, userId) : null;
-  if (!role) throw new import_graphql7.GraphQLError("No encontramos esta mascota en tu cartilla.");
+  if (!role) throw new import_graphql8.GraphQLError("No encontramos esta mascota en tu cartilla.");
   if (principal && role !== PET_OWNER_ROLE.PRINCIPAL) {
-    throw new import_graphql7.GraphQLError("Solo el due\xF1o principal puede hacer esto.");
+    throw new import_graphql8.GraphQLError("Solo el due\xF1o principal puede hacer esto.");
   }
   return { userId, role };
 }
@@ -49500,7 +49624,7 @@ function prismaOf11(context) {
   return context.sudo().prisma;
 }
 function errorMessage(error, fallback) {
-  return error instanceof import_graphql8.GraphQLError ? error.message : fallback;
+  return error instanceof import_graphql9.GraphQLError ? error.message : fallback;
 }
 function animalLabel(animal) {
   return animal?.name?.trim() || "este animal";
@@ -49517,7 +49641,7 @@ async function loadApplication(context, applicationId) {
     where: { id: applicationId },
     query: `id status applicantName applicant { id } animal { ${ANIMAL_FIELDS} }`
   });
-  if (!application?.animal) throw new import_graphql8.GraphQLError("No encontramos esa solicitud.");
+  if (!application?.animal) throw new import_graphql9.GraphQLError("No encontramos esa solicitud.");
   return application;
 }
 async function canReview(context, animal, userId) {
@@ -49867,7 +49991,7 @@ var resolver62 = {
 var adoptionApplications_default = { typeDefs: typeDefs64, definition: definition62, resolver: resolver62 };
 
 // graphql/customs/mutations/pet/card/markPetAsLost.ts
-var import_graphql9 = require("graphql");
+var import_graphql10 = require("graphql");
 var typeDefs65 = `
   input PetLastSeenLocationInput {
     lat: String!
@@ -49899,18 +50023,18 @@ var resolver63 = {
         where: { id: args.petId },
         query: "id name status sex color distinctiveMarks approximateAge birthday animal_type { id } animal_breed { id } lostReport { id slug }"
       });
-      if (!pet) throw new import_graphql9.GraphQLError("No encontramos esta mascota en tu cartilla.");
+      if (!pet) throw new import_graphql10.GraphQLError("No encontramos esta mascota en tu cartilla.");
       if (pet.status === PET_STATUS.LOST) {
         const slug = pet.lostReport?.slug;
-        throw new import_graphql9.GraphQLError(
+        throw new import_graphql10.GraphQLError(
           slug ? `Ya est\xE1 reportada como perdida: ${petPublicUrl(slug)}` : "Ya est\xE1 reportada como perdida."
         );
       }
       if (pet.status !== PET_STATUS.ACTIVE) {
-        throw new import_graphql9.GraphQLError("Solo puedes reportar como perdida una mascota activa.");
+        throw new import_graphql10.GraphQLError("Solo puedes reportar como perdida una mascota activa.");
       }
       if (!pet.animal_type?.id) {
-        throw new import_graphql9.GraphQLError("Elige la especie de tu mascota antes de reportarla.");
+        throw new import_graphql10.GraphQLError("Elige la especie de tu mascota antes de reportarla.");
       }
       let phone = args.contactPhone?.trim() || "";
       if (!phone) {
@@ -49920,7 +50044,7 @@ var resolver63 = {
         });
         phone = user?.phone?.trim() || "";
       }
-      if (!phone) throw new import_graphql9.GraphQLError("Agrega un tel\xE9fono de contacto para el reporte.");
+      if (!phone) throw new import_graphql10.GraphQLError("Agrega un tel\xE9fono de contacto para el reporte.");
       const report = await createAnimalReport_default.resolver.createAnimalReport(
         null,
         {
@@ -49959,16 +50083,16 @@ var resolver63 = {
       return { petId: pet.id, reportId: report.id, slug: report.slug, url: report.url };
     } catch (error) {
       console.error("[pet] markPetAsLost", error);
-      if (error instanceof import_graphql9.GraphQLError) throw error;
+      if (error instanceof import_graphql10.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo reportar la mascota.";
-      throw new import_graphql9.GraphQLError(message);
+      throw new import_graphql10.GraphQLError(message);
     }
   }
 };
 var markPetAsLost_default = { typeDefs: typeDefs65, definition: definition63, resolver: resolver63 };
 
 // graphql/customs/mutations/pet/card/markPetAsFound.ts
-var import_graphql10 = require("graphql");
+var import_graphql11 = require("graphql");
 var BACK_HOME_STATUS = "in_family";
 var typeDefs66 = `
   type MarkPetAsFoundResult {
@@ -49989,9 +50113,9 @@ var resolver64 = {
         where: { id: petId },
         query: "id status lostReport { id }"
       });
-      if (!pet) throw new import_graphql10.GraphQLError("No encontramos esta mascota en tu cartilla.");
+      if (!pet) throw new import_graphql11.GraphQLError("No encontramos esta mascota en tu cartilla.");
       if (pet.status !== PET_STATUS.LOST) {
-        throw new import_graphql10.GraphQLError("Esta mascota no est\xE1 reportada como perdida.");
+        throw new import_graphql11.GraphQLError("Esta mascota no est\xE1 reportada como perdida.");
       }
       const reportId = pet.lostReport?.id ?? null;
       if (reportId) {
@@ -50030,16 +50154,16 @@ var resolver64 = {
       return { petId, reportId };
     } catch (error) {
       console.error("[pet] markPetAsFound", error);
-      if (error instanceof import_graphql10.GraphQLError) throw error;
+      if (error instanceof import_graphql11.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo cerrar el reporte.";
-      throw new import_graphql10.GraphQLError(message);
+      throw new import_graphql11.GraphQLError(message);
     }
   }
 };
 var markPetAsFound_default = { typeDefs: typeDefs66, definition: definition64, resolver: resolver64 };
 
 // graphql/customs/mutations/pet/card/addPetFamilyMember.ts
-var import_graphql11 = require("graphql");
+var import_graphql12 = require("graphql");
 var PET_FAMILY_USER_NOT_FOUND = "PET_FAMILY_USER_NOT_FOUND";
 var typeDefs67 = `
   type PetFamilyMemberResult {
@@ -50060,7 +50184,7 @@ var resolver65 = {
     try {
       await requirePetOwner(context, petId, { principal: true });
       const clean7 = (email ?? "").trim().toLowerCase();
-      if (!clean7) throw new import_graphql11.GraphQLError("Escribe el correo de la persona.");
+      if (!clean7) throw new import_graphql12.GraphQLError("Escribe el correo de la persona.");
       const sudo = context.sudo();
       const [user] = await sudo.query.User.findMany({
         where: { email: { equals: clean7, mode: "insensitive" } },
@@ -50068,12 +50192,12 @@ var resolver65 = {
         take: 1
       });
       if (!user) {
-        throw new import_graphql11.GraphQLError("No encontramos una cuenta de Kadesh con ese correo.", {
+        throw new import_graphql12.GraphQLError("No encontramos una cuenta de Kadesh con ese correo.", {
           extensions: { code: PET_FAMILY_USER_NOT_FOUND }
         });
       }
       if (await findPetOwnerRole(context, petId, user.id)) {
-        throw new import_graphql11.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
+        throw new import_graphql12.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
       }
       const row = await sudo.query.PetOwner.createOne({
         data: {
@@ -50086,16 +50210,16 @@ var resolver65 = {
       return { id: row.id, role: row.role, userName: row.userName ?? "" };
     } catch (error) {
       console.error("[pet] addPetFamilyMember", error);
-      if (error instanceof import_graphql11.GraphQLError) throw error;
+      if (error instanceof import_graphql12.GraphQLError) throw error;
       const message = error instanceof Error ? error.message : "No se pudo agregar al familiar.";
-      throw new import_graphql11.GraphQLError(message);
+      throw new import_graphql12.GraphQLError(message);
     }
   }
 };
 var addPetFamilyMember_default = { typeDefs: typeDefs67, definition: definition65, resolver: resolver65 };
 
 // graphql/customs/mutations/pet/card/registerPetFamilyMember.ts
-var import_graphql12 = require("graphql");
+var import_graphql13 = require("graphql");
 var EMAIL_PATTERN6 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var MIN_PASSWORD_LENGTH = 8;
 var typeDefs68 = `
@@ -50134,12 +50258,12 @@ var resolver66 = {
       const lastName = (input.lastName ?? "").trim();
       const email = (input.email ?? "").trim().toLowerCase();
       const password2 = input.password ?? "";
-      if (!name) throw new import_graphql12.GraphQLError("Escribe su nombre.");
-      if (!EMAIL_PATTERN6.test(email)) throw new import_graphql12.GraphQLError("Escribe un correo v\xE1lido.");
+      if (!name) throw new import_graphql13.GraphQLError("Escribe su nombre.");
+      if (!EMAIL_PATTERN6.test(email)) throw new import_graphql13.GraphQLError("Escribe un correo v\xE1lido.");
       let phone = "";
       if (input.phone?.trim()) {
         const normalized = normalizeMxPhone(input.phone);
-        if (!normalized.ok) throw new import_graphql12.GraphQLError(normalized.reason);
+        if (!normalized.ok) throw new import_graphql13.GraphQLError(normalized.reason);
         phone = normalized.digits;
       }
       const sudo = context.sudo();
@@ -50151,11 +50275,11 @@ var resolver66 = {
       let memberId = existing?.id ?? "";
       if (memberId) {
         if (await findPetOwnerRole(context, petId, memberId)) {
-          throw new import_graphql12.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
+          throw new import_graphql13.GraphQLError("Esa persona ya es due\xF1a de esta mascota.");
         }
       } else {
         if (password2.length < MIN_PASSWORD_LENGTH) {
-          throw new import_graphql12.GraphQLError(`La contrase\xF1a debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
+          throw new import_graphql13.GraphQLError(`La contrase\xF1a debe tener al menos ${MIN_PASSWORD_LENGTH} caracteres.`);
         }
         const created = await sudo.query.User.createOne({
           data: { name, lastName, email, phone, password: password2, product: PRODUCT.PET },
@@ -50196,8 +50320,8 @@ var resolver66 = {
       };
     } catch (error) {
       console.error("[pet] registerPetFamilyMember", error);
-      if (error instanceof import_graphql12.GraphQLError) throw error;
-      throw new import_graphql12.GraphQLError("No se pudo registrar a esta persona. Intenta de nuevo.");
+      if (error instanceof import_graphql13.GraphQLError) throw error;
+      throw new import_graphql13.GraphQLError("No se pudo registrar a esta persona. Intenta de nuevo.");
     }
   }
 };
@@ -50444,7 +50568,7 @@ var sendDuePetReminders_default = { typeDefs: typeDefs69, definition: definition
 
 // graphql/customs/mutations/pet/card/petTransfer.ts
 var import_crypto17 = require("crypto");
-var import_graphql13 = require("graphql");
+var import_graphql14 = require("graphql");
 var typeDefs70 = `
   type PetTransferCodeResult {
     success: Boolean!
@@ -50483,7 +50607,7 @@ function prismaOf12(context) {
   return context.sudo().prisma;
 }
 function errorMessage2(error, fallback) {
-  return error instanceof import_graphql13.GraphQLError ? error.message : fallback;
+  return error instanceof import_graphql14.GraphQLError ? error.message : fallback;
 }
 function normalizeTransferCode(raw) {
   return (raw ?? "").toUpperCase().replace(/[^0-9A-Z]/g, "");
@@ -50497,20 +50621,20 @@ function newCode() {
 }
 async function requireGiver(context, petId) {
   const userId = getSessionUserId(context.session);
-  if (!userId) throw new import_graphql13.GraphQLError("Inicia sesi\xF3n para continuar.");
+  if (!userId) throw new import_graphql14.GraphQLError("Inicia sesi\xF3n para continuar.");
   const pet = await prismaOf12(context).pet.findUnique({
     where: { id: petId },
     select: { id: true, name: true, status: true, organizationId: true, organization: { select: { id: true, name: true } } }
   });
-  if (!pet || pet instanceof Error) throw new import_graphql13.GraphQLError("No encontramos esta mascota.");
+  if (!pet || pet instanceof Error) throw new import_graphql14.GraphQLError("No encontramos esta mascota.");
   const admin = isPlatformAdmin(context.session);
   if (pet.organizationId) {
     const role = await findRescueMemberRole(context, pet.organizationId, userId);
     if (!admin && !(role && RESCUE_ANIMAL_MANAGER_ROLES.includes(role))) {
-      throw new import_graphql13.GraphQLError("Solo admin y coordinaci\xF3n del espacio pueden entregar a este animal.");
+      throw new import_graphql14.GraphQLError("Solo admin y coordinaci\xF3n del espacio pueden entregar a este animal.");
     }
   } else if (!admin && await findPetOwnerRole(context, pet.id, userId) !== PET_OWNER_ROLE.PRINCIPAL) {
-    throw new import_graphql13.GraphQLError("Solo el due\xF1o principal puede traspasar a esta mascota.");
+    throw new import_graphql14.GraphQLError("Solo el due\xF1o principal puede traspasar a esta mascota.");
   }
   return {
     userId,
@@ -52143,7 +52267,7 @@ var resolver79 = {
 var activateRescueOrganization_default = { typeDefs: typeDefs81, definition: definition79, resolver: resolver79 };
 
 // graphql/customs/mutations/pet/rescue/rescueMembers.ts
-var import_graphql14 = require("graphql");
+var import_graphql15 = require("graphql");
 
 // graphql/customs/mutations/pet/rescue/shared.ts
 var rescueSharedTypeDefs = `
@@ -52211,7 +52335,7 @@ function failure3(message, code = null) {
   return { success: false, message, code, member: null };
 }
 function errorMessage3(error, fallback) {
-  if (error instanceof import_graphql14.GraphQLError) return error.message;
+  if (error instanceof import_graphql15.GraphQLError) return error.message;
   return fallback;
 }
 async function loadMember(context, memberId) {
@@ -52359,7 +52483,7 @@ var resolver80 = {
 var rescueMembers_default = { typeDefs: typeDefs82, definition: definition80, resolver: resolver80 };
 
 // graphql/customs/mutations/pet/rescue/rescuePets.ts
-var import_graphql15 = require("graphql");
+var import_graphql16 = require("graphql");
 var PUBLISHABLE_STATUSES = ["in_adoption", "rescued"];
 var STATUS_LABEL2 = {
   in_adoption: "En adopci\xF3n",
@@ -52401,7 +52525,7 @@ var definition81 = `
   completeRescueAdoption(petId: ID!, email: String!): CompleteRescueAdoptionResult!
 `;
 function errorMessage4(error, fallback) {
-  return error instanceof import_graphql15.GraphQLError || error instanceof Error ? error.message || fallback : fallback;
+  return error instanceof import_graphql16.GraphQLError || error instanceof Error ? error.message || fallback : fallback;
 }
 function stageForReportStatus(status) {
   return status === "in_adoption" ? PET_RESCUE_STAGE.AVAILABLE : PET_RESCUE_STAGE.INTAKE;
@@ -52412,8 +52536,8 @@ async function loadRescuePet(context, petId) {
     where: { id: petId },
     query: RESCUE_PET_QUERY
   });
-  if (!pet) throw new import_graphql15.GraphQLError("No encontramos esta ficha.");
-  if (!pet.organization) throw new import_graphql15.GraphQLError("Esta mascota no es ficha de un espacio de rescate.");
+  if (!pet) throw new import_graphql16.GraphQLError("No encontramos esta ficha.");
+  if (!pet.organization) throw new import_graphql16.GraphQLError("Esta mascota no es ficha de un espacio de rescate.");
   return pet;
 }
 var resolver81 = {
@@ -59182,7 +59306,7 @@ var resolver120 = {
 var subscriptionStatus_default = { typeDefs: typeDefs122, definition: definition120, resolver: resolver120 };
 
 // graphql/customs/queries/saas/companyPayments.ts
-var import_graphql16 = require("graphql");
+var import_graphql17 = require("graphql");
 var typeDefs123 = `
   type CompanyPayment {
     id: ID!
@@ -59199,9 +59323,9 @@ var definition121 = `
 var resolver121 = {
   companyPayments: async (_root, { companyId }, context) => {
     const resolved = resolveAuthorizedCompanyId(context.session, companyId);
-    if (!resolved) throw new import_graphql16.GraphQLError(companyId ? denyOtherCompanyMessage() : "No se encontr\xF3 un negocio asignado.");
+    if (!resolved) throw new import_graphql17.GraphQLError(companyId ? denyOtherCompanyMessage() : "No se encontr\xF3 un negocio asignado.");
     if (!isPlatformAdmin(context.session) && !isCompanyAdmin(context.session)) {
-      throw new import_graphql16.GraphQLError("Solo el administrador del negocio puede ver los pagos.");
+      throw new import_graphql17.GraphQLError("Solo el administrador del negocio puede ver los pagos.");
     }
     const prisma = context.sudo().prisma;
     const rows2 = await prisma.saasPayment.findMany({
@@ -65618,7 +65742,7 @@ var adminNotifications = { typeDefs: typeDefs149, definition: definition147, res
 var adminNotifications_default = adminNotifications;
 
 // graphql/customs/queries/analytics/companyAnalytics.ts
-var import_graphql17 = require("graphql");
+var import_graphql18 = require("graphql");
 var STALLED_LIMIT = 50;
 var typeDefs150 = `
   input CompanyAnalyticsInput {
@@ -65699,7 +65823,7 @@ var typeDefs150 = `
 var definition148 = `
   companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
 `;
-var fail19 = (message, code) => new import_graphql17.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
+var fail19 = (message, code) => new import_graphql18.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
 var clampDays = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? Math.min(365, Math.max(30, Math.floor(value2))) : 90;
 var fullName4 = (user) => [user?.name, user?.lastName].filter(Boolean).join(" ").trim() || "Sin nombre";
 var resolver148 = {
@@ -67790,6 +67914,8 @@ var typeDefs164 = `
     app: PosContextApp
     actor: PosContextActor
     actorError: String
+    "The register this device is bound to (register-device session). Null on a normal session."
+    registerDeviceId: ID
     branches: [PosContextBranch!]!
     "Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look)."
     business: PosBusinessInfo
@@ -67805,7 +67931,9 @@ var resolver163 = {
     if (!userId || !companyId) {
       return { companyId: null, canActivate: false, app: null, actor: null, actorError: "no_session", branches: [] };
     }
-    const canActivate = hasRole(context.session, ["admin_company" /* ADMIN_COMPANY */]);
+    const device = registerDeviceClaim(context.session);
+    const registerDeviceId = device?.rid ?? null;
+    const canActivate = !device && hasRole(context.session, ["admin_company" /* ADMIN_COMPANY */]);
     const [app, actorResult] = await Promise.all([getPosAppState(context, companyId), getPosActor(context)]);
     const appOut = {
       status: app.status,
@@ -67816,13 +67944,16 @@ var resolver163 = {
       subscribed: app.subscribed
     };
     const { actor, reason } = actorResult;
-    if (!app.status || !actor) {
-      return { companyId, canActivate, app: appOut, actor: null, actorError: reason, branches: [] };
+    const lockedDevice = !actor && reason === "locked" && !!device;
+    if (!app.status || !actor && !lockedDevice) {
+      return { companyId, canActivate, app: appOut, actor: null, actorError: reason, registerDeviceId, branches: [] };
     }
-    void touchPosDevice(context, { companyId, userId, ...actor.staffId ? { staffId: actor.staffId, staffName: actor.staffName } : {} });
+    void touchPosDevice(context, { companyId, userId, ...actor?.staffId ? { staffId: actor.staffId, staffName: actor.staffName } : {} });
     const prisma = posPrisma(context);
     const branchWhere = { companyId, isActive: true };
-    if (actor.branchIds) branchWhere.id = { in: actor.branchIds };
+    if (lockedDevice) branchWhere.registers = { some: { id: device.rid } };
+    else if (actor?.branchIds) branchWhere.id = { in: actor.branchIds };
+    const registerWhere = lockedDevice ? { isActive: true, id: device.rid } : { isActive: true };
     const [branches, openShifts, business] = await Promise.all([
       prisma.posBranch.findMany({
         where: branchWhere,
@@ -67837,11 +67968,11 @@ var resolver163 = {
           phone: true,
           ticketHeader: true,
           ticketFooter: true,
-          registers: { where: { isActive: true }, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, name: true } }
+          registers: { where: registerWhere, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, name: true } }
         }
       }),
       prisma.posShift.findMany({
-        where: { companyId, status: POS_SHIFT_STATUS.OPEN },
+        where: { companyId, status: POS_SHIFT_STATUS.OPEN, ...lockedDevice ? { registerId: device.rid } : {} },
         take: 500,
         select: { id: true, registerId: true, staffId: true, staff: { select: { displayName: true } } }
       }),
@@ -67855,7 +67986,7 @@ var resolver163 = {
       companyId,
       canActivate,
       app: appOut,
-      actor: {
+      actor: actor ? {
         staffId: actor.staffId,
         staffName: actor.staffName,
         roleKey: actor.roleKey,
@@ -67863,8 +67994,9 @@ var resolver163 = {
         maxDiscountPercent: actor.maxDiscountPercent,
         branchIds: actor.branchIds,
         viaToken: actor.viaToken
-      },
-      actorError: null,
+      } : null,
+      actorError: actor ? null : reason,
+      registerDeviceId,
       business,
       branches: unwrap2(branches).map((b) => ({
         ...b,
@@ -73472,6 +73604,8 @@ var keystone_default = withSessionGuards(withAuth(
         plugins: [
           // Con un token de "entrar como" no pasa ninguna mutación (solo lectura).
           impersonationReadOnlyPlugin,
+          // Un equipo de caja (Kadesh POS) solo corre operaciones del POS: nada de la cuenta.
+          posRegisterDevicePlugin,
           // Token que ya no vale (sesiones cerradas, suspensión, vencido): se avisa al front.
           sessionEndedNoticePlugin,
           // Errores que ve alguien con sesión: quedan en Actividad → Errores (sin variables).

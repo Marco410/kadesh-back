@@ -5,6 +5,7 @@ import { getSessionCompanyId, getSessionUserId } from "../../../../utils/access/
 import { hasRole } from "../../../../auth/permissions";
 import { Role } from "../../../../models/Role/constants";
 import { getPosActor } from "../../../../utils/pos/actor";
+import { registerDeviceClaim } from "../../../../utils/pos/registerDevice";
 import { getPosAppState } from "../../../../utils/pos/app";
 import { readBusinessInfo } from "../../../../utils/pos/business";
 import { posPrisma, unwrap } from "../../../../utils/pos/errors";
@@ -63,6 +64,8 @@ const typeDefs = `
     app: PosContextApp
     actor: PosContextActor
     actorError: String
+    "The register this device is bound to (register-device session). Null on a normal session."
+    registerDeviceId: ID
     branches: [PosContextBranch!]!
     "Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look)."
     business: PosBusinessInfo
@@ -80,7 +83,11 @@ const resolver = {
     if (!userId || !companyId) {
       return { companyId: null, canActivate: false, app: null, actor: null, actorError: "no_session", branches: [] };
     }
-    const canActivate = hasRole(context.session, [Role.ADMIN_COMPANY]);
+    // A register device is locked until a PIN or the account password: it still gets its own
+    // register (name, branch, open shift) and the business look, for the lock screen.
+    const device = registerDeviceClaim(context.session);
+    const registerDeviceId = device?.rid ?? null;
+    const canActivate = !device && hasRole(context.session, [Role.ADMIN_COMPANY]);
     const [app, actorResult] = await Promise.all([getPosAppState(context, companyId), getPosActor(context)]);
     const appOut = {
       status: app.status,
@@ -91,16 +98,19 @@ const resolver = {
       subscribed: app.subscribed,
     };
     const { actor, reason } = actorResult;
-    if (!app.status || !actor) {
-      return { companyId, canActivate, app: appOut, actor: null, actorError: reason, branches: [] };
+    const lockedDevice = !actor && reason === "locked" && !!device;
+    if (!app.status || (!actor && !lockedDevice)) {
+      return { companyId, canActivate, app: appOut, actor: null, actorError: reason, registerDeviceId, branches: [] };
     }
 
     // The device's "last seen" for the owner's Actividad: one conditional update, at most every 10 min.
-    void touchPosDevice(context, { companyId, userId, ...(actor.staffId ? { staffId: actor.staffId, staffName: actor.staffName } : {}) });
+    void touchPosDevice(context, { companyId, userId, ...(actor?.staffId ? { staffId: actor.staffId, staffName: actor.staffName } : {}) });
 
     const prisma = posPrisma(context);
     const branchWhere: Record<string, unknown> = { companyId, isActive: true };
-    if (actor.branchIds) branchWhere.id = { in: actor.branchIds };
+    if (lockedDevice) branchWhere.registers = { some: { id: device!.rid } };
+    else if (actor?.branchIds) branchWhere.id = { in: actor.branchIds };
+    const registerWhere: Record<string, unknown> = lockedDevice ? { isActive: true, id: device!.rid } : { isActive: true };
     const [branches, openShifts, business] = await Promise.all([
       prisma.posBranch.findMany({
         where: branchWhere,
@@ -115,11 +125,11 @@ const resolver = {
           phone: true,
           ticketHeader: true,
           ticketFooter: true,
-          registers: { where: { isActive: true }, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, name: true } },
+          registers: { where: registerWhere, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, name: true } },
         },
       }),
       prisma.posShift.findMany({
-        where: { companyId, status: POS_SHIFT_STATUS.OPEN },
+        where: { companyId, status: POS_SHIFT_STATUS.OPEN, ...(lockedDevice ? { registerId: device!.rid } : {}) },
         take: 500,
         select: { id: true, registerId: true, staffId: true, staff: { select: { displayName: true } } },
       }),
@@ -134,16 +144,19 @@ const resolver = {
       companyId,
       canActivate,
       app: appOut,
-      actor: {
-        staffId: actor.staffId,
-        staffName: actor.staffName,
-        roleKey: actor.roleKey,
-        permissions: [...actor.permissions],
-        maxDiscountPercent: actor.maxDiscountPercent,
-        branchIds: actor.branchIds,
-        viaToken: actor.viaToken,
-      },
-      actorError: null,
+      actor: actor
+        ? {
+            staffId: actor.staffId,
+            staffName: actor.staffName,
+            roleKey: actor.roleKey,
+            permissions: [...actor.permissions],
+            maxDiscountPercent: actor.maxDiscountPercent,
+            branchIds: actor.branchIds,
+            viaToken: actor.viaToken,
+          }
+        : null,
+      actorError: actor ? null : reason,
+      registerDeviceId,
       business,
       branches: (unwrap(branches) as any[]).map((b) => ({
         ...b,
