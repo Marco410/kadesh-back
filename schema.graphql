@@ -22328,7 +22328,47 @@ type PosInsightDay {
   costCents: Int
 }
 
+"""
+This period against the one before (same length): sales, distinct customers, units sold.
+"""
+type PosInsightSummary {
+  salesCount: Int!
+  previousSalesCount: Int!
+  customers: Int!
+  previousCustomers: Int!
+
+  """
+  Pieces sold, in thousandths; a line sold by weight or length counts as one.
+  """
+  unitsMilli: Int!
+  previousUnitsMilli: Int!
+}
+
+type PosInsightProduct {
+  variantId: ID
+  name: String!
+  unit: String!
+  quantityMilli: Int!
+  totalCents: Int!
+}
+
+type PosInsightSale {
+  id: ID!
+  folio: String!
+  status: String!
+  totalCents: Int!
+  customerName: String
+  createdAt: String!
+}
+
 type PosDashboardInsights {
+  summary: PosInsightSummary!
+
+  """Top 5 of the period by amount."""
+  topProducts: [PosInsightProduct!]!
+
+  """The branch's latest 5 sales, cancelled ones included."""
+  recentSales: [PosInsightSale!]!
   days: [PosInsightDay!]!
   heat: [PosInsightHeatCell!]!
   categories: [PosInsightCategory!]!

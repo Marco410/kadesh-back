@@ -77,7 +77,40 @@ const typeDefs = `
     costCents: Int
   }
 
+  "This period against the one before (same length): sales, distinct customers, units sold."
+  type PosInsightSummary {
+    salesCount: Int!
+    previousSalesCount: Int!
+    customers: Int!
+    previousCustomers: Int!
+    "Pieces sold, in thousandths; a line sold by weight or length counts as one."
+    unitsMilli: Int!
+    previousUnitsMilli: Int!
+  }
+
+  type PosInsightProduct {
+    variantId: ID
+    name: String!
+    unit: String!
+    quantityMilli: Int!
+    totalCents: Int!
+  }
+
+  type PosInsightSale {
+    id: ID!
+    folio: String!
+    status: String!
+    totalCents: Int!
+    customerName: String
+    createdAt: String!
+  }
+
   type PosDashboardInsights {
+    summary: PosInsightSummary!
+    "Top 5 of the period by amount."
+    topProducts: [PosInsightProduct!]!
+    "The branch's latest 5 sales, cancelled ones included."
+    recentSales: [PosInsightSale!]!
     days: [PosInsightDay!]!
     heat: [PosInsightHeatCell!]!
     categories: [PosInsightCategory!]!
@@ -221,11 +254,14 @@ const resolver: Record<string, unknown> = {
 
 /**
  * posDashboardInsights: the panel's deeper charts for the same period (7 or 30 days), sent in the
- * same document as posDashboard. 4 queries in parallel, all on the (branch, createdAt) index:
+ * same document as posDashboard. 8 queries in parallel, all on the (branch, createdAt) index:
  * - per day: sales, how many had a customer, and (cost.view only) sales and cost of costed lines;
  * - weekday × hour: when the shop sells (at most 7 × 24 rows);
  * - by category (rows = categories of the business; the front keeps the top ones);
- * - receivables of the whole business (one aggregate over its customers).
+ * - receivables of the whole business (one aggregate over its customers);
+ * - this period against the previous one: sales and distinct customers (1 grouped query, 2 rows),
+ *   units sold (1 grouped query over the lines, 2 rows);
+ * - top 5 products of the period (grouped by variant, LIMIT 5) and the latest 5 sales (take 5).
  */
 async function insights(_root: unknown, args: { branchId: string; days?: number | null }, context: KeystoneContext) {
   const actor = await requirePosActor(context);
@@ -246,9 +282,12 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
   const to = localDayStart(shiftDayString(today, 1), tz);
   const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
   const base = [actor.companyId, branch.id, tz, POS_SALE_STATUS.PAID, from, to] as const;
+  const previousFrom = localDayStart(shiftDayString(periodStart, -days), tz);
+  const both = [actor.companyId, branch.id, tz, POS_SALE_STATUS.PAID, from, to, previousFrom] as const;
+  const BOTH_WHERE = `s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text AND s."createdAt" >= $7 AND s."createdAt" < $6`;
   const WHERE = `s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text AND s."createdAt" >= $5 AND s."createdAt" < $6`;
 
-  const [dayRows, costRows, heatRows, categoryRows, owed] = await Promise.all([
+  const [dayRows, costRows, heatRows, categoryRows, owed, saleSummary, unitSummary, topRows, recent] = await Promise.all([
     prisma.$queryRawUnsafe(
       `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents",
          COUNT(*)::int AS "salesCount", (COUNT(*) FILTER (WHERE s."customer" IS NOT NULL))::int AS "withCustomerCount"
@@ -284,12 +323,57 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
       _sum: { balanceCents: true },
       _count: { _all: true },
     }),
+    prisma.$queryRawUnsafe(
+      `SELECT (s."createdAt" >= $5) AS "current", COUNT(*)::int AS "salesCount", COUNT(DISTINCT s."customer")::int AS "customers"
+       FROM "PosSale" s WHERE ${BOTH_WHERE} AND ($3::text IS NOT NULL) GROUP BY 1`,
+      ...both,
+    ),
+    prisma.$queryRawUnsafe(
+      `SELECT (s."createdAt" >= $5) AS "current",
+         COALESCE(SUM(CASE WHEN i."unit" IN ('kg', 'g', 'l', 'm') THEN 1000 ELSE i."quantityMilli" END), 0)::int AS "unitsMilli"
+       FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
+       WHERE ${BOTH_WHERE} AND ($3::text IS NOT NULL) GROUP BY 1`,
+      ...both,
+    ),
+    prisma.$queryRawUnsafe(
+      `SELECT i."variant" AS "variantId", MAX(i."name") AS "name", MAX(i."unit") AS "unit",
+         COALESCE(SUM(i."quantityMilli"), 0)::int AS "quantityMilli", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "totalCents"
+       FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
+       WHERE ${WHERE} GROUP BY i."variant" ORDER BY 5 DESC LIMIT 5`,
+      ...base,
+    ),
+    prisma.posSale.findMany({
+      where: { companyId: actor.companyId, branchId: branch.id },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: { id: true, folio: true, status: true, totalCents: true, createdAt: true, customer: { select: { name: true } } },
+    }),
   ]);
 
   const byDay = new Map((unwrap(dayRows) as any[]).map((r) => [r.day, r]));
   const costByDay = new Map((unwrap(costRows) as any[]).map((r) => [r.day, r]));
   const owedRow = unwrap(owed) as { _sum: { balanceCents: number | null }; _count: { _all: number } };
+  const sales = unwrap(saleSummary) as Array<{ current: boolean; salesCount: number; customers: number }>;
+  const units = unwrap(unitSummary) as Array<{ current: boolean; unitsMilli: number }>;
+  const pick = <T extends { current: boolean }>(rows: T[], current: boolean) => rows.find((r) => r.current === current);
   return {
+    summary: {
+      salesCount: pick(sales, true)?.salesCount ?? 0,
+      previousSalesCount: pick(sales, false)?.salesCount ?? 0,
+      customers: pick(sales, true)?.customers ?? 0,
+      previousCustomers: pick(sales, false)?.customers ?? 0,
+      unitsMilli: pick(units, true)?.unitsMilli ?? 0,
+      previousUnitsMilli: pick(units, false)?.unitsMilli ?? 0,
+    },
+    topProducts: (unwrap(topRows) as any[]).map((r) => ({ ...r, name: r.name || "Sin nombre", unit: r.unit || "pz" })),
+    recentSales: (unwrap(recent) as any[]).map((r) => ({
+      id: r.id,
+      folio: r.folio,
+      status: r.status,
+      totalCents: r.totalCents,
+      customerName: r.customer?.name ?? null,
+      createdAt: new Date(r.createdAt).toISOString(),
+    })),
     days: Array.from({ length: days }, (_, i) => {
       const day = shiftDayString(periodStart, i);
       const row = byDay.get(day);
