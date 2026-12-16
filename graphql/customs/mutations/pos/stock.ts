@@ -1,4 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
   POS_ADJUST_MAX_LINES,
@@ -110,6 +112,19 @@ const resolver = {
         entityType: "PosBranch",
         entityId: args.branchId,
         metadata: { mode: args.mode, reason: args.reason, lines: changed.length, staffId: actor.staffId },
+      });
+      const first = byId.get(changed[0].variant)?.product?.name ?? "";
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.STOCK_ADJUSTED,
+        summary: `${args.mode === "set" ? "Contó" : "Ajustó"} inventario (${args.reason}): ${changed.length === 1 ? `«${first}»` : `${changed.length} productos`}`,
+        branchId: args.branchId,
+        entityType: "PosBranch",
+        entityId: args.branchId,
+        metadata: {
+          mode: args.mode,
+          reason: args.reason,
+          lines: changed.slice(0, 20).map((c) => ({ name: byId.get(c.variant)?.product?.name ?? "", deltaMilli: c.deltaMilli, resultingMilli: c.resultingMilli })),
+        },
       });
     }
     return {

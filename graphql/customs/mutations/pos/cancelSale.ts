@@ -1,4 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { POS_SHIFT_STATUS } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
@@ -80,7 +82,7 @@ account AS (
     s."id", s."shift", s."branch", $4::text, $5::text, 'Venta cancelada'
   FROM refund CROSS JOIN s
   RETURNING 1
-)
+),
 lev AS (
   SELECT e."card",
     sum(CASE WHEN e."type" = 'stamp' THEN 1 ELSE 0 END)::int AS "stamped",
@@ -172,6 +174,15 @@ const resolver = {
       entityType: "PosSale",
       entityId: sale.id,
       metadata: { staffId: actor.staffId, authorizedById },
+    });
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SALE_CANCELLED,
+      summary: `Canceló la venta ${sale.folio} de ${mxn(sale.totalCents)}: ${cleanReason.slice(0, 120)}`,
+      branchId: sale.branchId,
+      entityType: "PosSale",
+      entityId: sale.id,
+      amountCents: sale.totalCents,
+      authorizedById,
     });
 
     const ticket = await loadTicket(prisma, actor.companyId, { id: sale.id });

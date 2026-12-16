@@ -55,6 +55,26 @@ PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, compa
 - **Públicas sin sesión**: `posPublicLoyaltyCard(serial)` y `posPublicLoyaltyProgram(joinSlug)` exponen solo el nombre de pila, el negocio, el logo, los sellos y el premio; nunca el teléfono ni el saldo. `posJoinLoyalty` tiene tope por IP y por empresa y rechaza un teléfono que ya tiene tarjeta (no entrega la tarjeta de otro).
 - Google Wallet y Apple Wallet son etapas siguientes; hoy la tarjeta es la página web.
 
+## Mi negocio: logo, color y ticket
+
+- **`PosBusinessSettings`**: uno por empresa (`key` = companyId), escrito solo por `posSaveBusinessSettings` (`settings.manage`). `brandColor` pinta la app y el ticket en pantalla (null = carmín de Kadesh; el front oscurece un color demasiado claro para letra blanca). Razón social y RFC, y qué lleva el ticket: logo, razón social y RFC, dirección y teléfono de la sucursal, y un QR al pie (la tarjeta de lealtad del cliente si la venta lleva una; si no, una liga del negocio).
+- **`posSetBusinessLogo(image)`**: pone, cambia o quita `SaasCompany.logo` (el mismo que muestra Negocios). Tope de 1 MB, JPG, PNG o WebP.
+- Se lee con `posContext` (campo `business`, 2 consultas en paralelo con las demás); si falla, la app sigue con el aspecto de Kadesh. Encabezado y pie del ticket siguen en cada sucursal.
+
+## Accesos rápidos de la caja
+
+Bajo el buscador, la caja muestra hasta 24 productos: primero los que la sucursal fijó (`PosBranch.quickKeys`, ids en orden, solo los escribe `posSaveQuickKeys` con `catalog.edit`) y luego los más vendidos de la sucursal en 30 días. `posQuickKeys` se pide una vez al abrir la caja: 4 consultas, y los más vendidos se guardan 10 min en memoria por sucursal. Los ids de productos borrados o desactivados se saltan al leer.
+
+## Actividad y dispositivos
+
+`PosActivity` es la bitácora del dueño: quién hizo qué, en qué dispositivo, sucursal y caja. Se escribe con `logPosActivity` (`utils/pos/activity.ts`, sin esperar y sin romper la operación) desde las mutaciones del POS y con `posChangeLogHook` en personal, roles, sucursales y cajas. Registra accesos (contraseña y PIN, correctos y fallidos), turnos, efectivo, cancelaciones, descuentos y fiado autorizados, altas y precios de productos, inventario, clientes, lealtad, «Mi negocio» y plan. Las ventas normales no se copian: ya están en `PosSale`.
+
+`PosDevice`: el navegador inventa su id (`x-pos-device`, localStorage). Se registra al iniciar sesión, al entrar con PIN y al abrir la app (cuando más, cada 10 min). No hay límite de dispositivos en ningún plan.
+
+**Cerrar sesión de un dispositivo** (`posSignOutDevice`): marca `revokedAt`, y desde ahí toda petición del POS con esa llave se rechaza (`device_revoked`, también el PIN) y la app regresa al login. Las llaves cerradas se leen una vez por minuto por negocio y viven en memoria. Volver a entrar con contraseña en ese dispositivo lo limpia. Con `allSessions`, el dueño también sube `User.sessionVersion` de la cuenta que se usó ahí: se cierran sus sesiones en todos lados (contraseña robada). Si alguien borra los datos del navegador, su dispositivo aparece como nuevo en la lista; por eso existe `allSessions`.
+
+Se leen con `posActivityLog` (50 por página, filtros por persona, tipo, dispositivo y días) y `posDeviceList`, con `settings.manage`. Se guarda 180 días: `pnpm pos:prune-activity --apply` desde un disparador externo.
+
 ## Kadesh IA: fotos de estante y de tickets de compra
 
 - **`posAiScanPhoto(branchId, kind, image)`**: `shelf` (qué productos hay y cuántos) o `receipt` (qué entró, con costo, proveedor y folio). La foto se lee en memoria (tope 4 MB, el front la reduce a 1600 px) y no se guarda. Cuesta `POS_AI_SCAN_CREDITS` (5), cobrados solo si la IA encontró al menos un renglón. 40 fotos por negocio al día. Deja un **`PosAiScan`** con los renglones ya buscados en el catálogo (código de barras y luego nombre, en 2–3 consultas para toda la foto).
@@ -80,6 +100,7 @@ PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, compa
 | `posCheckout` | 6 (7 con cliente o tarjeta), sin importar cuántas partidas lleve (tope 100) |
 | `posCancelSale` | 4 |
 | `posSaveCustomer` / `posCustomerPayment` / `posAdjustCustomerBalance` | 2–3 / 4–5 / 3 |
+| `posQuickCreateCustomer` (caja, `sale.create`: nombre y teléfono, sin crédito; un teléfono que ya existe devuelve a ese cliente) | 2–3 |
 | `posSearchCustomers` / `posCustomerSummary` / `posCustomerStatement` | 2 / 2 agregados / 3 |
 | `posSaveLoyaltyProgram` / `posEnrollLoyalty` / `posAdjustLoyaltyCard` | 2–3 / 3–4 / 3 |
 | `posLoyaltySetup` / `posFindLoyaltyCard` / `posSearchLoyaltyCards` / `posLoyaltyCardEvents` | 1 / 1 / 3 / 2 |

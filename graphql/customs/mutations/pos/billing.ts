@@ -1,4 +1,8 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivityForSession } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
+import { assertFitsTier } from "../../../../utils/pos/plan";
+import { POS_TIER, type PosTier } from "../../../../models/Pos/constants";
 import Stripe from "../../../../utils/intregrations/stripe";
 import { ACTIVITY_EVENT, ACTIVITY_SOURCE } from "../../../../models/ActivityEvent/constants";
 import { COMPANY_APP_STATUS, effectiveCompanyAppStatus } from "../../../../models/Saas/SaasCompanyApp/constants";
@@ -153,6 +157,11 @@ async function cardForPurchase(
   return { localId: card.id, stripeId: card.stripePaymentMethodId };
 }
 
+/** The tier a plan sells; a POS plan without one is the old Pro. */
+function tierOfPlan(plan: { posTier?: string | null }): PosTier {
+  return plan.posTier === POS_TIER.BASIC || plan.posTier === POS_TIER.BUSINESS ? plan.posTier : POS_TIER.PRO;
+}
+
 const resolver = {
   posSubscribe: async (
     _root: unknown,
@@ -162,6 +171,7 @@ const resolver = {
     const { userId, companyId } = await guard(context);
     const row = await requireRow(context, companyId);
     const plan = await findSellablePosPlan(context, planId);
+    await assertFitsTier(context, companyId, tierOfPlan(plan));
 
     return withStripe(async () => {
       if (row.stripeSubscriptionId) {
@@ -227,6 +237,7 @@ const resolver = {
         summary: `Contrató Kadesh POS ${plan.name ?? ""}`.trim(),
         metadata: { app: "pos", planId: plan.id, stripeSubscriptionId: subscription.id, trialEnd: trialEnd ?? null },
       });
+      logPosActivityForSession(context, companyId, { action: POS_ACTIVITY.PLAN_CHANGED, summary: `Contrató ${plan.name ?? "Kadesh POS"}` });
 
       const pending = pendingConfirmation(subscription);
       return { status, clientSecret: pending?.clientSecret ?? null, intent: pending?.intent ?? null, message: null };
@@ -283,6 +294,7 @@ const resolver = {
     const subscriptionId = requireSubscription(row);
     const plan = await findSellablePosPlan(context, planId);
     if (plan.id === row.planId) throw posRuleError("Ya estás en ese plan.", "same_plan");
+    await assertFitsTier(context, companyId, tierOfPlan(plan));
     return withStripe(async () => {
       const current = (await Stripe.subscriptions.retrieve(subscriptionId)) as AnyObject;
       const itemId = current.items?.data?.[0]?.id;
@@ -294,6 +306,7 @@ const resolver = {
         payment_behavior: "pending_if_incomplete",
         cancel_at_period_end: false,
       });
+      logPosActivityForSession(context, companyId, { action: POS_ACTIVITY.PLAN_CHANGED, summary: `Cambió al plan ${plan.name ?? ""}`.trim() });
       return syncFromStripe(context, row, "plan_changed");
     });
   },
@@ -304,6 +317,7 @@ const resolver = {
     const subscriptionId = requireSubscription(row);
     return withStripe(async () => {
       await Stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+      logPosActivityForSession(context, companyId, { action: POS_ACTIVITY.PLAN_CHANGED, summary: "Canceló el plan (sigue activo hasta el fin del periodo)" });
       return syncFromStripe(context, row, "cancel_requested");
     });
   },
@@ -314,6 +328,7 @@ const resolver = {
     const subscriptionId = requireSubscription(row);
     return withStripe(async () => {
       await Stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: false });
+      logPosActivityForSession(context, companyId, { action: POS_ACTIVITY.PLAN_CHANGED, summary: "Retiró la cancelación del plan" });
       return syncFromStripe(context, row, "cancel_withdrawn");
     });
   },

@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import {
   POS_CART_MAX_LINES,
   POS_DEFAULT_TIME_ZONE,
@@ -573,6 +575,16 @@ const resolver = {
         entityId: saleId,
         metadata: { creditCents, customerId: customer?.id ?? null, staffId: actor.staffId, authorizedById: creditAuthorizedById },
       });
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.CREDIT_AUTHORIZED,
+        summary: `Fió ${mxn(creditCents)} a ${customer?.name ?? "un cliente"} sobre su límite (venta ${row.folio})`,
+        branchId,
+        registerId: shift.registerId,
+        entityType: "PosSale",
+        entityId: saleId,
+        amountCents: creditCents,
+        authorizedById: creditAuthorizedById,
+      });
     }
 
     if (authorizedById) {
@@ -582,6 +594,16 @@ const resolver = {
         entityType: "PosSale",
         entityId: saleId,
         metadata: { discountCents: totals.discountCents, staffId: actor.staffId, authorizedById },
+      });
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.DISCOUNT_AUTHORIZED,
+        summary: `Dio un descuento de ${mxn(totals.discountCents)} sobre su tope (venta ${row.folio})`,
+        branchId,
+        registerId: shift.registerId,
+        entityType: "PosSale",
+        entityId: saleId,
+        amountCents: totals.discountCents,
+        authorizedById,
       });
     }
 

@@ -17,7 +17,8 @@ import { getFreePlanTrialInfo } from "./freePlanTrial";
 import { ACTIVITY_EVENT } from "../../models/ActivityEvent/constants";
 import { logActivity } from "../activity/logActivity";
 import { COMPANY_APP, COMPANY_APP_STATUS } from "../../models/Saas/SaasCompanyApp/constants";
-import { POS_AI_MONTHLY_CREDITS } from "../../models/Pos/constants";
+import { POS_TIER_LIMITS } from "../../models/Pos/constants";
+import { getPosAppState } from "../pos/app";
 
 const PERIOD_FIELDS = "id periodKey year month planAllowance posAllowance bonusAllowance used subscription { id }";
 
@@ -73,7 +74,10 @@ async function getPosMonthlyAllowance(context: KeystoneContext, companyId: strin
     take: 1,
     query: "id",
   });
-  return app ? POS_AI_MONTHLY_CREDITS : 0;
+  if (!app) return 0;
+  // The plan's size decides how many (Básico 20, Pro 50, Negocio 150; a trial gets Negocio's).
+  const { tier } = await getPosAppState(context, companyId);
+  return POS_TIER_LIMITS[tier].aiCredits;
 }
 
 /**
@@ -350,9 +354,9 @@ export async function ensureSaasCompanyCreditPeriod(
  */
 export async function grantPosAiAllowance(context: KeystoneContext, companyId: string): Promise<void> {
   const period = await ensureSaasCompanyCreditPeriod(context, companyId);
-  if ((period.posAllowance ?? 0) >= POS_AI_MONTHLY_CREDITS) return;
   const allowance = await getPosMonthlyAllowance(context, companyId);
-  if (!allowance) return;
+  // Raises the month's allowance to the plan's (moving up mid-month); never takes credits back.
+  if (!allowance || (period.posAllowance ?? 0) >= allowance) return;
   const prisma = (context as KeystoneContext & { prisma?: any }).prisma;
   // Conditional so two calls at once grant it once.
   const updated = await prisma.saasCompanyCreditPeriod.updateMany({

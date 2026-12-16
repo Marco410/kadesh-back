@@ -6914,6 +6914,7 @@ type PosBranch {
   ticketHeader: String
   ticketFooter: String
   isActive: Boolean
+  quickKeys: JSON
   registers(where: PosRegisterWhereInput! = {}, orderBy: [PosRegisterOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosRegisterWhereUniqueInput): [PosRegister!]
   registersCount(where: PosRegisterWhereInput! = {}): Int
   createdAt: DateTime
@@ -8998,6 +8999,307 @@ input PosAiScanCreateInput {
   appliedBy: PosStaffRelateToOneForCreateInput
 }
 
+type PosBusinessSettings {
+  id: ID!
+  company: SaasCompany
+  key: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean
+  ticketShowLegal: Boolean
+  ticketShowAddress: Boolean
+  ticketShowPhone: Boolean
+  ticketQrLoyalty: Boolean
+  ticketQrUrl: String
+  ticketQrLabel: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosBusinessSettingsWhereUniqueInput {
+  id: ID
+  key: String
+}
+
+input PosBusinessSettingsWhereInput {
+  AND: [PosBusinessSettingsWhereInput!]
+  OR: [PosBusinessSettingsWhereInput!]
+  NOT: [PosBusinessSettingsWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  brandColor: StringNullableFilter
+  legalName: StringFilter
+  taxId: StringFilter
+  ticketShowLogo: BooleanFilter
+  ticketShowLegal: BooleanFilter
+  ticketShowAddress: BooleanFilter
+  ticketShowPhone: BooleanFilter
+  ticketQrLoyalty: BooleanFilter
+  ticketQrUrl: StringFilter
+  ticketQrLabel: StringFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosBusinessSettingsOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  brandColor: OrderDirection
+  legalName: OrderDirection
+  taxId: OrderDirection
+  ticketShowLogo: OrderDirection
+  ticketShowLegal: OrderDirection
+  ticketShowAddress: OrderDirection
+  ticketShowPhone: OrderDirection
+  ticketQrLoyalty: OrderDirection
+  ticketQrUrl: OrderDirection
+  ticketQrLabel: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosBusinessSettingsUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean
+  ticketShowLegal: Boolean
+  ticketShowAddress: Boolean
+  ticketShowPhone: Boolean
+  ticketQrLoyalty: Boolean
+  ticketQrUrl: String
+  ticketQrLabel: String
+}
+
+input PosBusinessSettingsUpdateArgs {
+  where: PosBusinessSettingsWhereUniqueInput!
+  data: PosBusinessSettingsUpdateInput!
+}
+
+input PosBusinessSettingsCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean
+  ticketShowLegal: Boolean
+  ticketShowAddress: Boolean
+  ticketShowPhone: Boolean
+  ticketQrLoyalty: Boolean
+  ticketQrUrl: String
+  ticketQrLabel: String
+}
+
+type PosActivity {
+  id: ID!
+  company: SaasCompany
+  branch: PosBranch
+  register: PosRegister
+  staff: PosStaff
+  staffName: String
+  user: User
+  device: PosDevice
+  action: String
+  category: String
+  summary: String
+  entityType: String
+  entityId: String
+  amountCents: Int
+  metadata: JSON
+  ip: String
+  createdAt: DateTime
+}
+
+input PosActivityWhereUniqueInput {
+  id: ID
+}
+
+input PosActivityWhereInput {
+  AND: [PosActivityWhereInput!]
+  OR: [PosActivityWhereInput!]
+  NOT: [PosActivityWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  staff: PosStaffWhereInput
+  staffName: StringFilter
+  user: UserWhereInput
+  device: PosDeviceWhereInput
+  action: StringFilter
+  category: StringFilter
+  summary: StringFilter
+  entityType: StringFilter
+  entityId: StringFilter
+  amountCents: IntNullableFilter
+  ip: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosActivityOrderByInput {
+  id: OrderDirection
+  staffName: OrderDirection
+  action: OrderDirection
+  category: OrderDirection
+  summary: OrderDirection
+  entityType: OrderDirection
+  entityId: OrderDirection
+  amountCents: OrderDirection
+  ip: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosActivityUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  staffName: String
+  user: UserRelateToOneForUpdateInput
+  device: PosDeviceRelateToOneForUpdateInput
+  action: String
+  category: String
+  summary: String
+  entityType: String
+  entityId: String
+  amountCents: Int
+  metadata: JSON
+  ip: String
+}
+
+input PosDeviceRelateToOneForUpdateInput {
+  create: PosDeviceCreateInput
+  connect: PosDeviceWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosActivityUpdateArgs {
+  where: PosActivityWhereUniqueInput!
+  data: PosActivityUpdateInput!
+}
+
+input PosActivityCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  staffName: String
+  user: UserRelateToOneForCreateInput
+  device: PosDeviceRelateToOneForCreateInput
+  action: String
+  category: String
+  summary: String
+  entityType: String
+  entityId: String
+  amountCents: Int
+  metadata: JSON
+  ip: String
+}
+
+input PosDeviceRelateToOneForCreateInput {
+  create: PosDeviceCreateInput
+  connect: PosDeviceWhereUniqueInput
+}
+
+type PosDevice {
+  id: ID!
+  company: SaasCompany
+  key: String
+  name: String
+  label: String
+  userAgent: String
+  lastIp: String
+  lastUser: User
+  lastStaff: PosStaff
+  lastStaffName: String
+  lastBranch: PosBranch
+  lastSeenAt: DateTime
+  revokedAt: DateTime
+  revokedByName: String
+  createdAt: DateTime
+}
+
+input PosDeviceWhereUniqueInput {
+  id: ID
+}
+
+input PosDeviceWhereInput {
+  AND: [PosDeviceWhereInput!]
+  OR: [PosDeviceWhereInput!]
+  NOT: [PosDeviceWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  name: StringFilter
+  label: StringFilter
+  userAgent: StringFilter
+  lastIp: StringFilter
+  lastUser: UserWhereInput
+  lastStaff: PosStaffWhereInput
+  lastStaffName: StringFilter
+  lastBranch: PosBranchWhereInput
+  lastSeenAt: DateTimeNullableFilter
+  revokedAt: DateTimeNullableFilter
+  revokedByName: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosDeviceOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  name: OrderDirection
+  label: OrderDirection
+  userAgent: OrderDirection
+  lastIp: OrderDirection
+  lastStaffName: OrderDirection
+  lastSeenAt: OrderDirection
+  revokedAt: OrderDirection
+  revokedByName: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosDeviceUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  name: String
+  label: String
+  userAgent: String
+  lastIp: String
+  lastUser: UserRelateToOneForUpdateInput
+  lastStaff: PosStaffRelateToOneForUpdateInput
+  lastStaffName: String
+  lastBranch: PosBranchRelateToOneForUpdateInput
+  lastSeenAt: DateTime
+  revokedAt: DateTime
+  revokedByName: String
+}
+
+input PosDeviceUpdateArgs {
+  where: PosDeviceWhereUniqueInput!
+  data: PosDeviceUpdateInput!
+}
+
+input PosDeviceCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  name: String
+  label: String
+  userAgent: String
+  lastIp: String
+  lastUser: UserRelateToOneForCreateInput
+  lastStaff: PosStaffRelateToOneForCreateInput
+  lastStaffName: String
+  lastBranch: PosBranchRelateToOneForCreateInput
+  lastSeenAt: DateTime
+  revokedAt: DateTime
+  revokedByName: String
+}
+
 type SaasPayment {
   id: ID!
   user: User
@@ -9188,6 +9490,7 @@ type SaasPlan {
   id: ID!
   name: String
   app: String
+  posTier: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -9224,6 +9527,7 @@ input SaasPlanWhereInput {
   id: IDFilter
   name: StringFilter
   app: StringFilter
+  posTier: StringNullableFilter
   cost: FloatNullableFilter
   costOld: FloatNullableFilter
   referralUpfrontCommissionPct: FloatNullableFilter
@@ -9253,6 +9557,7 @@ input SaasPlanOrderByInput {
   id: OrderDirection
   name: OrderDirection
   app: OrderDirection
+  posTier: OrderDirection
   cost: OrderDirection
   costOld: OrderDirection
   referralUpfrontCommissionPct: OrderDirection
@@ -9271,6 +9576,7 @@ input SaasPlanOrderByInput {
 input SaasPlanUpdateInput {
   name: String
   app: String
+  posTier: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -9306,6 +9612,7 @@ input SaasPlanUpdateArgs {
 input SaasPlanCreateInput {
   name: String
   app: String
+  posTier: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -15859,6 +16166,24 @@ type Mutation {
   updatePosAiScans(data: [PosAiScanUpdateArgs!]!): [PosAiScan]
   deletePosAiScan(where: PosAiScanWhereUniqueInput!): PosAiScan
   deletePosAiScans(where: [PosAiScanWhereUniqueInput!]!): [PosAiScan]
+  createPosBusinessSettings(data: PosBusinessSettingsCreateInput!): PosBusinessSettings
+  createPosBusinessSettingsRecords(data: [PosBusinessSettingsCreateInput!]!): [PosBusinessSettings]
+  updatePosBusinessSettings(where: PosBusinessSettingsWhereUniqueInput!, data: PosBusinessSettingsUpdateInput!): PosBusinessSettings
+  updatePosBusinessSettingsRecords(data: [PosBusinessSettingsUpdateArgs!]!): [PosBusinessSettings]
+  deletePosBusinessSettings(where: PosBusinessSettingsWhereUniqueInput!): PosBusinessSettings
+  deletePosBusinessSettingsRecords(where: [PosBusinessSettingsWhereUniqueInput!]!): [PosBusinessSettings]
+  createPosActivity(data: PosActivityCreateInput!): PosActivity
+  createPosActivities(data: [PosActivityCreateInput!]!): [PosActivity]
+  updatePosActivity(where: PosActivityWhereUniqueInput!, data: PosActivityUpdateInput!): PosActivity
+  updatePosActivities(data: [PosActivityUpdateArgs!]!): [PosActivity]
+  deletePosActivity(where: PosActivityWhereUniqueInput!): PosActivity
+  deletePosActivities(where: [PosActivityWhereUniqueInput!]!): [PosActivity]
+  createPosDevice(data: PosDeviceCreateInput!): PosDevice
+  createPosDevices(data: [PosDeviceCreateInput!]!): [PosDevice]
+  updatePosDevice(where: PosDeviceWhereUniqueInput!, data: PosDeviceUpdateInput!): PosDevice
+  updatePosDevices(data: [PosDeviceUpdateArgs!]!): [PosDevice]
+  deletePosDevice(where: PosDeviceWhereUniqueInput!): PosDevice
+  deletePosDevices(where: [PosDeviceWhereUniqueInput!]!): [PosDevice]
   createSaasPayment(data: SaasPaymentCreateInput!): SaasPayment
   createSaasPayments(data: [SaasPaymentCreateInput!]!): [SaasPayment]
   updateSaasPayment(where: SaasPaymentWhereUniqueInput!, data: SaasPaymentUpdateInput!): SaasPayment
@@ -16304,6 +16629,7 @@ type Mutation {
   posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!): PosImportResult!
   posSetProductImage(productId: ID!, image: Upload): PosProductImageResult!
   posSaveCustomer(input: PosCustomerInput!): PosCustomerDetail!
+  posQuickCreateCustomer(name: String!, phone: String): PosCustomerDetail!
   posCustomerPayment(input: PosCustomerPaymentInput!): PosCustomerAccountResult!
   posAdjustCustomerBalance(customerId: ID!, amountCents: Int!, note: String!, clientUuid: String!): PosCustomerAccountResult!
   posSaveLoyaltyProgram(input: PosLoyaltyProgramInput!): PosLoyaltyProgramInfo!
@@ -16329,6 +16655,11 @@ type Mutation {
   After the browser confirmed 3D Secure for a package: grants it if the charge went through.
   """
   posConfirmAiCredits(paymentIntentId: String!): PosBillingResult!
+  posSaveBusinessSettings(input: PosBusinessSettingsInput!): PosBusinessInfo!
+  posSetBusinessLogo(image: Upload): PosBusinessInfo!
+  posSaveQuickKeys(branchId: ID!, variantIds: [ID!]!): PosQuickKeys!
+  posRenameDevice(deviceId: ID!, name: String!): Boolean!
+  posSignOutDevice(deviceId: ID!, allSessions: Boolean): Boolean!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -16656,6 +16987,15 @@ type Query {
   posAiScan(where: PosAiScanWhereUniqueInput!): PosAiScan
   posAiScans(where: PosAiScanWhereInput! = {}, orderBy: [PosAiScanOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosAiScanWhereUniqueInput): [PosAiScan!]
   posAiScansCount(where: PosAiScanWhereInput! = {}): Int
+  posBusinessSettings(where: PosBusinessSettingsWhereUniqueInput!): PosBusinessSettings
+  posBusinessSettingsRecords(where: PosBusinessSettingsWhereInput! = {}, orderBy: [PosBusinessSettingsOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosBusinessSettingsWhereUniqueInput): [PosBusinessSettings!]
+  posBusinessSettingsRecordsCount(where: PosBusinessSettingsWhereInput! = {}): Int
+  posActivity(where: PosActivityWhereUniqueInput!): PosActivity
+  posActivities(where: PosActivityWhereInput! = {}, orderBy: [PosActivityOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosActivityWhereUniqueInput): [PosActivity!]
+  posActivitiesCount(where: PosActivityWhereInput! = {}): Int
+  posDevice(where: PosDeviceWhereUniqueInput!): PosDevice
+  posDevices(where: PosDeviceWhereInput! = {}, orderBy: [PosDeviceOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosDeviceWhereUniqueInput): [PosDevice!]
+  posDevicesCount(where: PosDeviceWhereInput! = {}): Int
   saasPayment(where: SaasPaymentWhereUniqueInput!): SaasPayment
   saasPayments(where: SaasPaymentWhereInput! = {}, orderBy: [SaasPaymentOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasPaymentWhereUniqueInput): [SaasPayment!]
   saasPaymentsCount(where: SaasPaymentWhereInput! = {}): Int
@@ -16946,6 +17286,7 @@ type Query {
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
   posLowStock(branchId: ID!, take: Int, skip: Int): PosLowStockPage!
   posDashboard(branchId: ID!, days: Int): PosDashboard!
+  posDashboardInsights(branchId: ID!, days: Int): PosDashboardInsights!
   posBilling: PosBilling!
   posSearchCustomers(q: String, withBalance: Boolean, includeInactive: Boolean, inactiveOnly: Boolean, take: Int, skip: Int): PosCustomerPage!
   posCustomerSummary: PosCustomerSummary!
@@ -16961,6 +17302,9 @@ type Query {
   posAiCreditMovements(take: Int, skip: Int): PosAiCreditMovementPage!
   posAiScanHistory(status: String, take: Int, skip: Int): PosAiScanPage!
   posAiScanReview(scanId: ID!): PosAiScanInfo
+  posQuickKeys(branchId: ID!): PosQuickKeys!
+  posActivityLog(staffId: ID, category: String, branchId: ID, deviceId: ID, days: Int, take: Int, skip: Int): PosActivityPage!
+  posDeviceList: [PosDeviceInfo!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -18188,6 +18532,8 @@ type PosTicket {
   staffName: String
   branchId: ID
   branchName: String
+  branchAddress: String
+  branchPhone: String
   ticketHeader: String
   ticketFooter: String
   shiftId: ID
@@ -18396,6 +18742,21 @@ type PosAiCredits {
   """Price of reading one photo."""
   scanCredits: Int!
   packs: [PosAiCreditPack!]!
+}
+
+type PosBusinessInfo {
+  name: String!
+  logoUrl: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean!
+  ticketShowLegal: Boolean!
+  ticketShowAddress: Boolean!
+  ticketShowPhone: Boolean!
+  ticketQrLoyalty: Boolean!
+  ticketQrUrl: String
+  ticketQrLabel: String
 }
 
 type PosActivateResult {
@@ -18693,6 +19054,20 @@ type PosBillingResult {
   clientSecret: String
   intent: String
   message: String
+}
+
+input PosBusinessSettingsInput {
+  """Null: the Kadesh carmine."""
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean!
+  ticketShowLegal: Boolean!
+  ticketShowAddress: Boolean!
+  ticketShowPhone: Boolean!
+  ticketQrLoyalty: Boolean!
+  ticketQrUrl: String
+  ticketQrLabel: String
 }
 
 input StartDonationInput {
@@ -21819,6 +22194,11 @@ type PosContext {
   actor: PosContextActor
   actorError: String
   branches: [PosContextBranch!]!
+
+  """
+  Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look).
+  """
+  business: PosBusinessInfo
 }
 
 type PosCatalogPage {
@@ -21924,6 +22304,41 @@ type PosDashboard {
   lowStockCount: Int!
 }
 
+type PosInsightHeatCell {
+  """1 = lunes … 7 = domingo"""
+  weekday: Int!
+  hour: Int!
+  totalCents: Int!
+  salesCount: Int!
+}
+
+type PosInsightCategory {
+  name: String!
+  totalCents: Int!
+}
+
+type PosInsightDay {
+  day: String!
+  totalCents: Int!
+  salesCount: Int!
+  withCustomerCount: Int!
+
+  """Only with cost.view: sales of lines that have a cost, and that cost."""
+  costedSalesCents: Int
+  costCents: Int
+}
+
+type PosDashboardInsights {
+  days: [PosInsightDay!]!
+  heat: [PosInsightHeatCell!]!
+  categories: [PosInsightCategory!]!
+  canSeeCost: Boolean!
+
+  """Whole business, not only this branch."""
+  receivableCents: Int!
+  customersOwing: Int!
+}
+
 type PosBillingPlan {
   id: ID!
   name: String!
@@ -21933,6 +22348,9 @@ type PosBillingPlan {
   frequency: String!
   features: JSON
   bestSeller: Boolean!
+
+  """basic, pro or business"""
+  tier: String!
 }
 
 type PosBillingCard {
@@ -21950,6 +22368,16 @@ type PosBillingPayment {
   note: String
 }
 
+type PosBillingUsage {
+  """
+  basic, pro or business: the limits in force now (a trial without a plan: business)
+  """
+  tier: String!
+  branches: Int!
+  registers: Int!
+  staff: Int!
+}
+
 type PosBilling {
   status: String
   trialEndsAt: String
@@ -21964,6 +22392,7 @@ type PosBilling {
   card: PosBillingCard
   plans: [PosBillingPlan!]!
   payments: [PosBillingPayment!]!
+  usage: PosBillingUsage!
 }
 
 type PosCustomerPage {
@@ -22091,6 +22520,65 @@ type PosAiCreditMovementPage {
 type PosAiScanPage {
   items: [PosAiScanInfo!]!
   total: Int!
+}
+
+type PosQuickKeys {
+  """Pinned by the branch, in order."""
+  pinned: [PosCatalogItem!]!
+
+  """
+  Best sellers of the branch that are not pinned, filling up to 24 tiles.
+  """
+  top: [PosCatalogItem!]!
+}
+
+type PosActivityDevice {
+  id: ID!
+  name: String
+  label: String
+}
+
+type PosActivityItem {
+  id: ID!
+  createdAt: String!
+  action: String!
+  category: String!
+  summary: String!
+  staffId: ID
+  staffName: String
+  branchName: String
+  registerName: String
+  device: PosActivityDevice
+  amountCents: Int
+  ip: String
+}
+
+type PosActivityPage {
+  items: [PosActivityItem!]!
+  total: Int!
+}
+
+type PosDeviceInfo {
+  id: ID!
+  name: String
+  label: String!
+  lastStaffName: String
+  lastBranchName: String
+  lastIp: String
+  lastSeenAt: String
+  createdAt: String
+
+  """
+  The account last signed in on it (for «close every session of this account»).
+  """
+  lastUserName: String
+
+  """Signed out by the owner and not signed in again since."""
+  revokedAt: String
+  revokedByName: String
+
+  """The device making this request."""
+  isCurrent: Boolean!
 }
 
 type DonationWallEntry {

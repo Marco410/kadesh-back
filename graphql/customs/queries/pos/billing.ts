@@ -1,4 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { countPosUsage } from "../../../../utils/pos/plan";
+import { getPosAppState } from "../../../../utils/pos/app";
 import { hasRole } from "../../../../auth/permissions";
 import { Role } from "../../../../models/Role/constants";
 import { PLAN_APP } from "../../../../models/Saas/SaasPlan/constants";
@@ -13,7 +15,7 @@ import { POS_SYSTEM_ROLE } from "../../../../models/Pos/permissions";
  * posBilling: the "Plan y pago" screen. The POS plans on sale, the company's plan and card, and
  * its last 12 charges. Only the account administrator (who can pay) sees it.
  *
- * Queries: app row 1, then plans and payments in parallel (2). Fired when the screen opens.
+ * Queries: app row 1, then plans, payments, card and usage (3 counts) in parallel. Fired when the screen opens.
  */
 
 const typeDefs = `
@@ -26,6 +28,8 @@ const typeDefs = `
     frequency: String!
     features: JSON
     bestSeller: Boolean!
+    "basic, pro or business"
+    tier: String!
   }
 
   type PosBillingCard {
@@ -43,6 +47,14 @@ const typeDefs = `
     note: String
   }
 
+  type PosBillingUsage {
+    "basic, pro or business: the limits in force now (a trial without a plan: business)"
+    tier: String!
+    branches: Int!
+    registers: Int!
+    staff: Int!
+  }
+
   type PosBilling {
     status: String
     trialEndsAt: String
@@ -57,6 +69,7 @@ const typeDefs = `
     card: PosBillingCard
     plans: [PosBillingPlan!]!
     payments: [PosBillingPayment!]!
+    usage: PosBillingUsage!
   }
 `;
 
@@ -90,6 +103,7 @@ function planOut(plan: PosPlanRow) {
     frequency: plan.frequency ?? "",
     features: plan.planFeatures ?? null,
     bestSeller: Boolean(plan.bestSeller),
+    tier: plan.posTier || "pro",
   };
 }
 
@@ -100,11 +114,11 @@ const resolver = {
     if (!row) throw posRuleError("Este negocio aún no activa Kadesh POS.", "not_activated");
 
     const prisma = posPrisma(context);
-    const [plans, payments, card] = await Promise.all([
+    const [plans, payments, card, usage, app] = await Promise.all([
       prisma.saasPlan.findMany({
         where: { app: PLAN_APP.POS, active: true },
         orderBy: { cost: "asc" },
-        take: 10,
+        take: 12,
         select: POS_PLAN_SELECT,
       }),
       prisma.saasPayment.findMany({
@@ -119,7 +133,9 @@ const resolver = {
             select: { cardType: true, lastFourDigits: true, expMonth: true, expYear: true },
           })
         : null,
-    ]).then((r) => r.map(unwrap) as [PosPlanRow[], any[], any]);
+      countPosUsage(context, companyId),
+      getPosAppState(context, companyId),
+    ]).then((r) => [unwrap(r[0]), unwrap(r[1]), unwrap(r[2]), r[3], r[4]] as [PosPlanRow[], any[], any, Awaited<ReturnType<typeof countPosUsage>>, Awaited<ReturnType<typeof getPosAppState>>]);
 
     return {
       status: effectiveCompanyAppStatus(row),
@@ -136,6 +152,7 @@ const resolver = {
         ? { brand: card.cardType, last4: card.lastFourDigits, expMonth: card.expMonth, expYear: card.expYear }
         : null,
       plans: plans.map(planOut),
+      usage: { tier: app.tier, ...usage },
       payments: payments.map((p) => ({
         id: p.id,
         amountCents: toCents(Number(p.amount)),

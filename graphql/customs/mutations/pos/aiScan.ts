@@ -1,4 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
   POS_AI_SCAN_CREDITS,
@@ -379,6 +381,13 @@ const resolver = {
         entityId: scan.id,
         summary: receipt ? `Aplicó una compra leída con IA (${moved.length} productos)` : `Aplicó un conteo leído con IA (${moved.length} productos)`,
         metadata: { kind: scan.kind, created: newProducts.length, stocked: moved.length, costsUpdated: costs.length },
+      });
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.AI_SCAN_APPLIED,
+        summary: `${receipt ? "Cargó una compra" : "Aplicó un conteo"} leído con IA: ${moved.length} productos al inventario${newProducts.length ? `, ${newProducts.length} nuevos` : ""}`,
+        branchId: scan.branchId,
+        entityType: "PosAiScan",
+        entityId: scan.id,
       });
       return { scan: toAiScan(row, canSeeCost), created: newProducts.length, stocked: moved.length, costsUpdated: costs.length };
     } catch (error) {

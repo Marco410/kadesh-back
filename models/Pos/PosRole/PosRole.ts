@@ -1,4 +1,5 @@
 import { list } from "@keystone-6/core";
+import { posChangeLogHook } from "../../../utils/pos/activityHooks";
 import { checkbox, json, text } from "@keystone-6/core/fields";
 import { forcePosCompany, posSettingsAccess } from "../../../utils/pos/access";
 import { isSudoContext } from "../../../utils/activity/listActivityHooks";
@@ -17,6 +18,7 @@ export default list({
   ui: { label: "POS · Roles", listView: { initialColumns: ["company", "name", "key", "isSystem"] } },
   db: { extendPrismaSchema: prismaBlock("@@unique([companyId, key])") },
   hooks: {
+    afterOperation: posChangeLogHook("role"),
     resolveInput: async (args: any) => {
       const data = forcePosCompany(args);
       const { operation, item, context } = args;

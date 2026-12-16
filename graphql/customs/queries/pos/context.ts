@@ -1,10 +1,12 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { touchPosDevice } from "../../../../utils/pos/device";
 import { POS_SHIFT_STATUS } from "../../../../models/Pos/constants";
 import { getSessionCompanyId, getSessionUserId } from "../../../../utils/access/tenant";
 import { hasRole } from "../../../../auth/permissions";
 import { Role } from "../../../../models/Role/constants";
 import { getPosActor } from "../../../../utils/pos/actor";
 import { getPosAppState } from "../../../../utils/pos/app";
+import { readBusinessInfo } from "../../../../utils/pos/business";
 import { posPrisma, unwrap } from "../../../../utils/pos/errors";
 
 /**
@@ -12,7 +14,7 @@ import { posPrisma, unwrap } from "../../../../utils/pos/errors";
  * app, who is acting (and with which permissions), the branches with their registers, and the
  * open shifts of those registers. Each part tolerates the others failing (nullable fields).
  *
- * Queries: actor 1, app state (cached 1 min), branches + open shifts 2.
+ * Queries: actor 1, app state (cached 1 min), branches + open shifts + business look 4, in parallel.
  */
 
 const typeDefs = `
@@ -62,6 +64,8 @@ const typeDefs = `
     actor: PosContextActor
     actorError: String
     branches: [PosContextBranch!]!
+    "Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look)."
+    business: PosBusinessInfo
   }
 `;
 
@@ -91,10 +95,13 @@ const resolver = {
       return { companyId, canActivate, app: appOut, actor: null, actorError: reason, branches: [] };
     }
 
+    // The device's "last seen" for the owner's Actividad: one conditional update, at most every 10 min.
+    void touchPosDevice(context, { companyId, userId, ...(actor.staffId ? { staffId: actor.staffId, staffName: actor.staffName } : {}) });
+
     const prisma = posPrisma(context);
     const branchWhere: Record<string, unknown> = { companyId, isActive: true };
     if (actor.branchIds) branchWhere.id = { in: actor.branchIds };
-    const [branches, openShifts] = await Promise.all([
+    const [branches, openShifts, business] = await Promise.all([
       prisma.posBranch.findMany({
         where: branchWhere,
         orderBy: { createdAt: "asc" },
@@ -116,6 +123,10 @@ const resolver = {
         take: 500,
         select: { id: true, registerId: true, staffId: true, staff: { select: { displayName: true } } },
       }),
+      readBusinessInfo(context, prisma, companyId).catch((error: unknown) => {
+        console.error("[pos] could not read the business look:", companyId, error);
+        return null;
+      }),
     ]);
     const shiftByRegister = new Map<string, any>((unwrap(openShifts) as any[]).map((s) => [s.registerId, s]));
 
@@ -133,6 +144,7 @@ const resolver = {
         viaToken: actor.viaToken,
       },
       actorError: null,
+      business,
       branches: (unwrap(branches) as any[]).map((b) => ({
         ...b,
         registers: b.registers.map((r: { id: string; name: string }) => {

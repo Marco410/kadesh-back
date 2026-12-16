@@ -34,6 +34,8 @@ export const POS_TICKET_TYPEDEFS = `
     staffName: String
     branchId: ID
     branchName: String
+    branchAddress: String
+    branchPhone: String
     ticketHeader: String
     ticketFooter: String
     shiftId: ID
@@ -71,6 +73,8 @@ export type PosTicket = {
   staffName: string | null;
   branchId: string | null;
   branchName: string | null;
+  branchAddress: string | null;
+  branchPhone: string | null;
   ticketHeader: string | null;
   ticketFooter: string | null;
   shiftId: string | null;
@@ -113,7 +117,7 @@ const TICKET_SELECT = {
   cancelledAt: true,
   cancelReason: true,
   staff: { select: { displayName: true } },
-  branch: { select: { id: true, name: true, ticketHeader: true, ticketFooter: true } },
+  branch: { select: { id: true, name: true, address: true, phone: true, ticketHeader: true, ticketFooter: true } },
   customer: {
     select: {
       id: true,
@@ -162,6 +166,8 @@ export function rowToTicket(row: any): PosTicket {
     staffName: row.staff?.displayName ?? null,
     branchId: row.branch?.id ?? null,
     branchName: row.branch?.name ?? null,
+    branchAddress: row.branch?.address || null,
+    branchPhone: row.branch?.phone || null,
     ticketHeader: row.branch?.ticketHeader ?? null,
     ticketFooter: row.branch?.ticketFooter ?? null,
     shiftId: row.shiftId ?? null,

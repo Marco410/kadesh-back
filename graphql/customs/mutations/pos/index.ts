@@ -13,16 +13,20 @@ import productImage from "./productImage";
 import customers from "./customers";
 import loyalty from "./loyalty";
 import aiScan from "./aiScan";
+import business from "./business";
+import quickKeys from "./quickKeys";
+import devices from "./devices";
 import { POS_LOYALTY_TYPEDEFS } from "../../../../utils/pos/loyalty";
 import { POS_AI_SCAN_TYPEDEFS } from "../../../../utils/pos/aiScan";
 import { POS_AI_CREDITS_TYPEDEFS } from "../../../../utils/pos/aiCredits";
+import { POS_BUSINESS_TYPEDEFS } from "../../../../utils/pos/business";
 
 /**
  * Kadesh POS, write side. See models/Pos/README.md.
  * The types shared by POS queries and mutations (ticket, catalog item, shift summary) are
  * declared here, once.
  */
-const modules = [activate, staff, shifts, checkout, cancelSale, stock, products, productImage, customers, loyalty, aiScan, billing];
+const modules = [activate, staff, shifts, checkout, cancelSale, stock, products, productImage, customers, loyalty, aiScan, billing, business, quickKeys, devices];
 
 const posMutations = {
   typeDefs: `
@@ -32,6 +36,7 @@ const posMutations = {
     ${POS_LOYALTY_TYPEDEFS}
     ${POS_AI_SCAN_TYPEDEFS}
     ${POS_AI_CREDITS_TYPEDEFS}
+    ${POS_BUSINESS_TYPEDEFS}
     ${modules.map((m) => m.typeDefs).join("\n")}
   `,
   definition: modules.map((m) => m.definition).join("\n"),

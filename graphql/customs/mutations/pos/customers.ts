@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
   POS_CUSTOMER_MAX_CENTS,
@@ -21,6 +23,9 @@ import { loadShift } from "../../../../utils/pos/shifts";
  * Customers and their account (fiado).
  *
  * - posSaveCustomer: create or edit a customer (`customers.edit`). Never touches the balance.
+ * - posQuickCreateCustomer: the register creates a customer while charging (`sale.create`): name
+ *   and phone (required) only, no credit (the limit stays with whoever has `customers.edit`). A phone that
+ *   already belongs to a customer returns that customer instead of a duplicate.
  * - posCustomerPayment (abono): lowers the balance. At the register it carries the open shift
  *   (`sale.create`), and a cash abono adds to the cut. Without a shift (from the panel) only card
  *   or transfer, and it needs `customers.edit`. Idempotent by `clientUuid`.
@@ -30,7 +35,7 @@ import { loadShift } from "../../../../utils/pos/shifts";
  * Every balance change is one SQL statement: the UPDATE of the balance (with its condition) and
  * the INSERT of the movement with the balance it left, so they cannot drift apart.
  *
- * Queries: save 1–2; abono: actor 1, customer 1, shift 0–1, statement 1; adjustment 2.
+ * Queries: save 1–2; quick create 2 (phone lookup by index, insert); abono: actor 1, customer 1, shift 0–1, statement 1; adjustment 2.
  */
 
 const typeDefs = `
@@ -101,6 +106,7 @@ const typeDefs = `
 
 const definition = `
   posSaveCustomer(input: PosCustomerInput!): PosCustomerDetail!
+  posQuickCreateCustomer(name: String!, phone: String): PosCustomerDetail!
   posCustomerPayment(input: PosCustomerPaymentInput!): PosCustomerAccountResult!
   posAdjustCustomerBalance(customerId: ID!, amountCents: Int!, note: String!, clientUuid: String!): PosCustomerAccountResult!
 `;
@@ -212,10 +218,21 @@ const resolver = {
     let id: string;
     if (input.id) {
       const existing = unwrap(
-        await prisma.posCustomer.findFirst({ where: { id: input.id, companyId: actor.companyId }, select: { id: true } }),
-      );
+        await prisma.posCustomer.findFirst({ where: { id: input.id, companyId: actor.companyId }, select: { id: true, creditLimitCents: true, isActive: true } }),
+      ) as { id: string; creditLimitCents: number; isActive: boolean } | null;
       if (!existing) throw posRuleError("No encontramos ese cliente.", "no_customer");
       id = (unwrap(await prisma.posCustomer.update({ where: { id: input.id }, data, select: { id: true } })) as any).id;
+      const changes = [
+        existing.creditLimitCents !== limit ? `límite de fiado de ${mxn(existing.creditLimitCents)} a ${mxn(limit)}` : null,
+        typeof input.isActive === "boolean" && input.isActive !== existing.isActive ? (input.isActive ? "lo reactivó" : "lo desactivó") : null,
+      ].filter(Boolean);
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.CUSTOMER_SAVED,
+        summary: changes.length ? `Cambió al cliente ${name}: ${changes.join(", ")}` : `Editó los datos del cliente ${name}`,
+        entityType: "PosCustomer",
+        entityId: id,
+        metadata: { creditLimitBefore: existing.creditLimitCents, creditLimitAfter: limit },
+      });
     } else {
       id = (
         unwrap(
@@ -225,8 +242,51 @@ const resolver = {
           }),
         ) as any
       ).id;
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.CUSTOMER_SAVED,
+        summary: `Dio de alta al cliente ${name}${limit ? ` con ${mxn(limit)} de fiado` : ""}`,
+        entityType: "PosCustomer",
+        entityId: id,
+      });
     }
     return loadCustomerDetail(prisma, actor.companyId, id);
+  },
+
+  posQuickCreateCustomer: async (_root: unknown, args: { name: string; phone?: string | null }, context: KeystoneContext) => {
+    const actor = await requirePosActor(context);
+    if (!actor.permissions.has(POS_PERMISSION.SALE_CREATE) && !actor.permissions.has(POS_PERMISSION.CUSTOMERS_EDIT)) {
+      throw posRuleError("Tu rol no puede dar de alta clientes.", "forbidden");
+    }
+    await assertPosWritable(context, actor.companyId);
+    const name = clean(args.name, 120);
+    if (name.length < 2) throw posRuleError("Escribe el nombre del cliente.", "no_name");
+    const phone = clean(args.phone, 20).replace(/[^\d+]/g, "");
+    // The phone is required: it is what tells two customers with the same name apart.
+    if (phone.replace(/\D/g, "").length < 10) throw posRuleError("Escribe el teléfono a 10 dígitos: así no se repite el cliente.", "bad_phone");
+
+    const prisma = posPrisma(context);
+    {
+      const existing = unwrap(
+        await prisma.posCustomer.findFirst({ where: { companyId: actor.companyId, phone }, select: CUSTOMER_DETAIL_SELECT }),
+      ) as any;
+      if (existing) {
+        if (!existing.isActive) throw posRuleError(`Ese teléfono es de ${existing.name}, que está desactivado. Un gerente lo puede reactivar.`, "inactive");
+        return toCustomerDetail(existing);
+      }
+    }
+    const row = unwrap(
+      await prisma.posCustomer.create({
+        data: { name, nameSearch: normalizeSearchText(name), phone, creditLimitCents: 0, company: { connect: { id: actor.companyId } } },
+        select: CUSTOMER_DETAIL_SELECT,
+      }),
+    ) as any;
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.CUSTOMER_SAVED,
+      summary: `Dio de alta al cliente ${name} desde la caja`,
+      entityType: "PosCustomer",
+      entityId: row.id,
+    });
+    return toCustomerDetail(row);
   },
 
   posCustomerPayment: async (_root: unknown, { input }: { input: any }, context: KeystoneContext) => {
@@ -298,6 +358,15 @@ const resolver = {
     const row = (raw as any[])[0];
     // The balance changed between the read and the statement (another abono at the same time).
     if (!row) throw posRuleError(`El abono pasa de lo que debe ${customer.name}. Revisa el monto.`, "over_balance");
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.CUSTOMER_PAYMENT,
+      summary: `Recibió un abono de ${mxn(amount)} de ${customer.name}`,
+      branchId,
+      entityType: "PosCustomer",
+      entityId: customer.id,
+      amountCents: amount,
+      metadata: { method: input.method },
+    });
     return toResult(
       {
         id: row.id,
@@ -366,6 +435,13 @@ const resolver = {
       entityType: "PosCustomer",
       entityId: customer.id,
       metadata: { amountCents: amount, staffId: actor.staffId },
+    });
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.CUSTOMER_BALANCE_ADJUSTED,
+      summary: `${amount > 0 ? "Subió" : "Bajó"} el saldo de ${customer.name} ${mxn(Math.abs(amount))}: ${note.slice(0, 120)}`,
+      entityType: "PosCustomer",
+      entityId: customer.id,
+      amountCents: amount,
     });
 
     return toResult(

@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import {
   POS_DEFAULT_TAX_BPS,
   POS_IMPORT_MAX_ROWS,
@@ -224,6 +226,14 @@ const resolver = {
       throw created;
     }
     const variant = unwrap(await prisma.posVariant.findUnique({ where: { id: variantId }, select: VARIANT_CATALOG_SELECT }));
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.PRODUCT_CREATED,
+      summary: `Dio de alta «${name}» desde la caja a ${mxn(args.priceCents)}`,
+      branchId: args.branchId,
+      entityType: "PosProduct",
+      entityId: (created as { id: string }).id,
+      amountCents: args.priceCents,
+    });
     return toCatalogItem(variant, undefined, canSeeCost);
   },
 
@@ -260,7 +270,10 @@ const resolver = {
       input.categoryId ? prisma.posCategory.findFirst({ where: { id: input.categoryId, companyId }, select: { id: true } }) : null,
       input.brandId ? prisma.posBrand.findFirst({ where: { id: input.brandId, companyId }, select: { id: true } }) : null,
       isUpdate
-        ? prisma.posProduct.findFirst({ where: { id: input.id, companyId }, select: { id: true, variants: { select: { id: true } } } })
+        ? prisma.posProduct.findFirst({
+            where: { id: input.id, companyId },
+            select: { id: true, name: true, isActive: true, variants: { select: { id: true, title: true, priceCents: true, costCents: true } } },
+          })
         : null,
     ]);
     if (input.categoryId && !unwrap(category)) throw posRuleError("Esa categoría no existe.", "bad_category");
@@ -346,6 +359,7 @@ const resolver = {
       if (dropped.length) {
         unwrap(await prisma.posVariant.updateMany({ where: { id: { in: dropped }, companyId }, data: { isActive: false } }));
       }
+      logProductSave(context, actor, productId, name, input, unwrap(existing) as any);
       return { productId, variantIds };
     } catch (error) {
       if (isUniqueViolation(error)) {
@@ -386,6 +400,8 @@ const resolver = {
       type: string;
       taxBps: number;
       stockMilli: number;
+      // The file gave a stock (0 included): that is a count, so the product does not stay "sin contar".
+      stockGiven: boolean;
       minMilli: number;
     };
     const clean: Clean[] = [];
@@ -415,6 +431,7 @@ const resolver = {
         type,
         taxBps: Number.isInteger(r.taxBps) && r.taxBps >= 0 && r.taxBps <= 10_000 ? r.taxBps : POS_DEFAULT_TAX_BPS,
         stockMilli: Number.isInteger(r.stockMilli) && r.stockMilli > 0 && type !== POS_PRODUCT_TYPE.SERVICE ? r.stockMilli : 0,
+        stockGiven: Number.isInteger(r.stockMilli) && r.stockMilli >= 0 && type !== POS_PRODUCT_TYPE.SERVICE,
         minMilli: Number.isInteger(r.minMilli) && r.minMilli > 0 ? r.minMilli : 0,
       });
     });
@@ -462,7 +479,8 @@ const resolver = {
       const variants: any[] = [];
       const barcodes: any[] = [];
       const stockLines: Array<{ variantId: string; valueMilli: number; unitCostCents: number }> = [];
-      const minLines: Array<{ variantId: string; minMilli: number }> = [];
+      // Rows without a kárdex movement: a minimum, or a stock of exactly 0 (counted, nothing to move).
+      const minLines: Array<{ variantId: string; minMilli: number; counted: boolean }> = [];
       for (const c of toCreate) {
         const productId = randomUUID();
         const variantId = randomUUID();
@@ -480,7 +498,8 @@ const resolver = {
         variants.push({ id: variantId, companyId, productId, sku: c.sku, priceCents: c.priceCents, costCents: c.costCents });
         if (c.barcode) barcodes.push({ id: randomUUID(), companyId, variantId, code: c.barcode });
         if (c.stockMilli > 0) stockLines.push({ variantId, valueMilli: c.stockMilli, unitCostCents: c.costCents });
-        if (c.minMilli > 0) minLines.push({ variantId, minMilli: c.minMilli });
+        const countedZero = c.stockGiven && c.stockMilli === 0;
+        if (c.minMilli > 0 || countedZero) minLines.push({ variantId, minMilli: c.minMilli, counted: countedZero });
       }
       unwrap(await prisma.posProduct.createMany({ data: products }));
       unwrap(await prisma.posVariant.createMany({ data: variants }));
@@ -501,13 +520,13 @@ const resolver = {
       if (minLines.length) {
         unwrap(
           await prisma.$executeRawUnsafe(
-            `INSERT INTO "PosStock" ("id", "company", "variant", "branch", "quantityMilli", "minMilli", "updatedAt")
-             SELECT gen_random_uuid()::text, $1::text, m."variant", $2::text, 0, m."min", now()
-             FROM jsonb_to_recordset($3::jsonb) AS m("variant" text, "min" int)
+            `INSERT INTO "PosStock" ("id", "company", "variant", "branch", "quantityMilli", "minMilli", "updatedAt", "countedAt")
+             SELECT gen_random_uuid()::text, $1::text, m."variant", $2::text, 0, m."min", now(), CASE WHEN m."counted" THEN now() ELSE NULL END
+             FROM jsonb_to_recordset($3::jsonb) AS m("variant" text, "min" int, "counted" boolean)
              ON CONFLICT ("variant", "branch") DO UPDATE SET "minMilli" = EXCLUDED."minMilli"`,
             companyId,
             branchId,
-            JSON.stringify(minLines.map((m) => ({ variant: m.variantId, min: m.minMilli }))),
+            JSON.stringify(minLines.map((m) => ({ variant: m.variantId, min: m.minMilli, counted: m.counted }))),
           ),
         );
       }
@@ -527,8 +546,63 @@ const resolver = {
       );
     }
 
+    if (created || updates.length) {
+      logPosActivity(context, actor, {
+        action: POS_ACTIVITY.PRODUCTS_IMPORTED,
+        summary: `Importó productos: ${created} nuevos, ${updates.length} con precio actualizado`,
+        branchId,
+        metadata: { created, updated: updates.length, skipped: errors.length },
+      });
+    }
     return { created, updated: updates.length, skipped: errors.length, errors };
   },
 };
 
 export default { typeDefs, definition, resolver };
+
+type ExistingProduct = { name: string; isActive: boolean; variants: Array<{ id: string; title: string; priceCents: number; costCents: number }> } | null;
+
+/** A product saved from the panel: price changes go as their own action (what an owner looks for). */
+function logProductSave(context: KeystoneContext, actor: Parameters<typeof logPosActivity>[1], productId: string, name: string, input: ProductInput, before: ExistingProduct) {
+  if (!before) {
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.PRODUCT_CREATED,
+      summary: `Dio de alta «${name}» a ${mxn(input.variants[0]?.priceCents ?? 0)}`,
+      entityType: "PosProduct",
+      entityId: productId,
+    });
+    return;
+  }
+  const old = new Map(before.variants.map((v) => [v.id, v]));
+  const prices = input.variants
+    .filter((v) => v.id && old.has(v.id) && old.get(v.id)!.priceCents !== v.priceCents)
+    .map((v) => {
+      const o = old.get(v.id!)!;
+      return { title: (v.title ?? o.title ?? "").trim(), from: o.priceCents, to: v.priceCents };
+    });
+  if (prices.length) {
+    const label = (p: { title: string }) => (p.title ? `«${name} ${p.title}»` : `«${name}»`);
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.PRICE_CHANGED,
+      summary:
+        prices.length === 1
+          ? `Cambió el precio de ${label(prices[0])} de ${mxn(prices[0].from)} a ${mxn(prices[0].to)}`
+          : `Cambió el precio de ${prices.length} variantes de «${name}»`,
+      entityType: "PosProduct",
+      entityId: productId,
+      metadata: { prices },
+    });
+  }
+  const other = [
+    before.name !== name ? `nombre «${before.name}» → «${name}»` : null,
+    input.isActive === false && before.isActive ? "lo desactivó" : input.isActive !== false && !before.isActive ? "lo reactivó" : null,
+  ].filter(Boolean);
+  if (other.length || !prices.length) {
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.PRODUCT_UPDATED,
+      summary: other.length ? `Cambió «${name}»: ${other.join(", ")}` : `Editó «${name}»`,
+      entityType: "PosProduct",
+      entityId: productId,
+    });
+  }
+}

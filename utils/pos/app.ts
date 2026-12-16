@@ -1,5 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { POS_APP_STATE_CACHE_MS } from "../../models/Pos/constants";
+import { POS_APP_STATE_CACHE_MS, POS_TIER, type PosTier } from "../../models/Pos/constants";
 import {
   COMPANY_APP,
   effectiveCompanyAppStatus,
@@ -22,6 +22,8 @@ export type PosAppState = {
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
   subscribed: boolean;
+  /** The size whose limits apply now (see `POS_TIER_LIMITS`). */
+  tier: PosTier;
 };
 
 type Row = {
@@ -31,6 +33,7 @@ type Row = {
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean | null;
   stripeSubscriptionId: string | null;
+  plan: { posTier: string | null } | null;
 };
 
 const cache = new Map<string, { at: number; row: Row | null }>();
@@ -63,6 +66,7 @@ async function loadRow(context: KeystoneContext, companyId: string): Promise<Row
         currentPeriodEnd: true,
         cancelAtPeriodEnd: true,
         stripeSubscriptionId: true,
+        plan: { select: { posTier: true } },
       },
     }),
   ) as Row | null;
@@ -80,7 +84,15 @@ export async function getPosAppState(context: KeystoneContext, companyId: string
     currentPeriodEnd: row?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
     subscribed: Boolean(row?.stripeSubscriptionId),
+    tier: tierOf(row),
   };
+}
+
+/** A trial that has not chosen a plan tries everything; a plan without a tier is the old Pro. */
+function tierOf(row: Row | null): PosTier {
+  if (!row?.stripeSubscriptionId || !row.plan) return POS_TIER.BUSINESS;
+  const tier = row.plan.posTier;
+  return tier === POS_TIER.BASIC || tier === POS_TIER.BUSINESS ? tier : POS_TIER.PRO;
 }
 
 /** Throws unless the POS can sell (trial, active or grace). */

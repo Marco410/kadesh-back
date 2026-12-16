@@ -1285,6 +1285,9 @@ model SaasCompany {
   from_PosLoyaltyCard_company         PosLoyaltyCard[]             @relation("PosLoyaltyCard_company")
   from_PosLoyaltyEvent_company        PosLoyaltyEvent[]            @relation("PosLoyaltyEvent_company")
   from_PosAiScan_company              PosAiScan[]                  @relation("PosAiScan_company")
+  from_PosBusinessSettings_company    PosBusinessSettings[]        @relation("PosBusinessSettings_company")
+  from_PosActivity_company            PosActivity[]                @relation("PosActivity_company")
+  from_PosDevice_company              PosDevice[]                  @relation("PosDevice_company")
   from_SaasReferralCommission_company SaasReferralCommission[]     @relation("SaasReferralCommission_company")
   from_TechLeadStageChange_company    TechLeadStageChange[]        @relation("TechLeadStageChange_company")
   from_UserActivityDay_company        UserActivityDay[]            @relation("UserActivityDay_company")
@@ -1471,6 +1474,7 @@ model PosBranch {
   ticketHeader                    String                @default("")
   ticketFooter                    String                @default("")
   isActive                        Boolean               @default(true)
+  quickKeys                       Json?                 @default("[]")
   registers                       PosRegister[]         @relation("PosRegister_branch")
   createdAt                       DateTime?             @default(now())
   from_PosStaff_branches          PosStaff[]            @relation("PosStaff_branches")
@@ -1481,21 +1485,24 @@ model PosBranch {
   from_PosCustomerMovement_branch PosCustomerMovement[] @relation("PosCustomerMovement_branch")
   from_PosLoyaltyEvent_branch     PosLoyaltyEvent[]     @relation("PosLoyaltyEvent_branch")
   from_PosAiScan_branch           PosAiScan[]           @relation("PosAiScan_branch")
+  from_PosActivity_branch         PosActivity[]         @relation("PosActivity_branch")
+  from_PosDevice_lastBranch       PosDevice[]           @relation("PosDevice_lastBranch")
 
   @@index([companyId])
 }
 
 model PosRegister {
-  id                     String       @id @default(cuid())
-  company                SaasCompany? @relation("PosRegister_company", fields: [companyId], references: [id])
-  companyId              String?      @map("company")
-  branch                 PosBranch?   @relation("PosRegister_branch", fields: [branchId], references: [id])
-  branchId               String?      @map("branch")
-  name                   String       @default("")
-  isActive               Boolean      @default(true)
-  createdAt              DateTime?    @default(now())
-  from_PosShift_register PosShift[]   @relation("PosShift_register")
-  from_PosSale_register  PosSale[]    @relation("PosSale_register")
+  id                        String        @id @default(cuid())
+  company                   SaasCompany?  @relation("PosRegister_company", fields: [companyId], references: [id])
+  companyId                 String?       @map("company")
+  branch                    PosBranch?    @relation("PosRegister_branch", fields: [branchId], references: [id])
+  branchId                  String?       @map("branch")
+  name                      String        @default("")
+  isActive                  Boolean       @default(true)
+  createdAt                 DateTime?     @default(now())
+  from_PosShift_register    PosShift[]    @relation("PosShift_register")
+  from_PosSale_register     PosSale[]     @relation("PosSale_register")
+  from_PosActivity_register PosActivity[] @relation("PosActivity_register")
 
   @@index([companyId])
   @@index([branchId])
@@ -1545,6 +1552,8 @@ model PosStaff {
   from_PosLoyaltyEvent_staff            PosLoyaltyEvent[]     @relation("PosLoyaltyEvent_staff")
   from_PosAiScan_staff                  PosAiScan[]           @relation("PosAiScan_staff")
   from_PosAiScan_appliedBy              PosAiScan[]           @relation("PosAiScan_appliedBy")
+  from_PosActivity_staff                PosActivity[]         @relation("PosActivity_staff")
+  from_PosDevice_lastStaff              PosDevice[]           @relation("PosDevice_lastStaff")
 
   @@unique([companyId, pinLookup])
   @@unique([companyId, userId])
@@ -2034,6 +2043,94 @@ model PosAiScan {
   @@index([companyId, createdAt])
 }
 
+model PosBusinessSettings {
+  id                String       @id @default(cuid())
+  company           SaasCompany? @relation("PosBusinessSettings_company", fields: [companyId], references: [id])
+  companyId         String?      @map("company")
+  key               String       @unique @default("")
+  brandColor        String?
+  legalName         String       @default("")
+  taxId             String       @default("")
+  ticketShowLogo    Boolean      @default(true)
+  ticketShowLegal   Boolean      @default(false)
+  ticketShowAddress Boolean      @default(true)
+  ticketShowPhone   Boolean      @default(true)
+  ticketQrLoyalty   Boolean      @default(true)
+  ticketQrUrl       String       @default("")
+  ticketQrLabel     String       @default("")
+  createdAt         DateTime?    @default(now())
+  updatedAt         DateTime?    @updatedAt
+
+  @@index([companyId])
+}
+
+model PosActivity {
+  id          String       @id @default(cuid())
+  company     SaasCompany? @relation("PosActivity_company", fields: [companyId], references: [id])
+  companyId   String?      @map("company")
+  branch      PosBranch?   @relation("PosActivity_branch", fields: [branchId], references: [id])
+  branchId    String?      @map("branch")
+  register    PosRegister? @relation("PosActivity_register", fields: [registerId], references: [id])
+  registerId  String?      @map("register")
+  staff       PosStaff?    @relation("PosActivity_staff", fields: [staffId], references: [id])
+  staffId     String?      @map("staff")
+  staffName   String       @default("")
+  user        User?        @relation("PosActivity_user", fields: [userId], references: [id])
+  userId      String?      @map("user")
+  device      PosDevice?   @relation("PosActivity_device", fields: [deviceId], references: [id])
+  deviceId    String?      @map("device")
+  action      String       @default("")
+  category    String       @default("")
+  summary     String       @default("")
+  entityType  String       @default("")
+  entityId    String       @default("")
+  amountCents Int?
+  metadata    Json?
+  ip          String       @default("")
+  createdAt   DateTime?    @default(now())
+
+  @@index([companyId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([staffId])
+  @@index([userId])
+  @@index([deviceId])
+  @@index([companyId, createdAt])
+  @@index([companyId, staffId, createdAt])
+  @@index([companyId, category, createdAt])
+  @@index([deviceId, createdAt])
+}
+
+model PosDevice {
+  id                      String        @id @default(cuid())
+  company                 SaasCompany?  @relation("PosDevice_company", fields: [companyId], references: [id])
+  companyId               String?       @map("company")
+  key                     String        @default("")
+  name                    String        @default("")
+  label                   String        @default("")
+  userAgent               String        @default("")
+  lastIp                  String        @default("")
+  lastUser                User?         @relation("PosDevice_lastUser", fields: [lastUserId], references: [id])
+  lastUserId              String?       @map("lastUser")
+  lastStaff               PosStaff?     @relation("PosDevice_lastStaff", fields: [lastStaffId], references: [id])
+  lastStaffId             String?       @map("lastStaff")
+  lastStaffName           String        @default("")
+  lastBranch              PosBranch?    @relation("PosDevice_lastBranch", fields: [lastBranchId], references: [id])
+  lastBranchId            String?       @map("lastBranch")
+  lastSeenAt              DateTime?     @default(now())
+  revokedAt               DateTime?
+  revokedByName           String        @default("")
+  createdAt               DateTime?     @default(now())
+  from_PosActivity_device PosActivity[] @relation("PosActivity_device")
+
+  @@unique([companyId, key])
+  @@index([companyId])
+  @@index([lastUserId])
+  @@index([lastStaffId])
+  @@index([lastBranchId])
+  @@index([companyId, lastSeenAt])
+}
+
 model SaasPayment {
   id                      String                   @id @default(cuid())
   user                    User?                    @relation("SaasPayment_user", fields: [userId], references: [id])
@@ -2085,6 +2182,7 @@ model SaasPlan {
   id                               String                    @id @default(cuid())
   name                             String                    @default("")
   app                              String                    @default("negocios")
+  posTier                          String?
   cost                             Float?
   costOld                          Float?
   referralUpfrontCommissionPct     Float?
@@ -3582,6 +3680,8 @@ model User {
   from_SaasCompanyNote_author              SaasCompanyNote[]          @relation("SaasCompanyNote_author")
   from_SaasCompanyApp_billingUser          SaasCompanyApp[]           @relation("SaasCompanyApp_billingUser")
   from_PosStaff_user                       PosStaff[]                 @relation("PosStaff_user")
+  from_PosActivity_user                    PosActivity[]              @relation("PosActivity_user")
+  from_PosDevice_lastUser                  PosDevice[]                @relation("PosDevice_lastUser")
   from_SaasReferralCommission_referrer     SaasReferralCommission[]   @relation("SaasReferralCommission_referrer")
   from_SaasReferralCommission_referredUser SaasReferralCommission[]   @relation("SaasReferralCommission_referredUser")
   from_StoreAddress_user                   StoreAddress[]             @relation("StoreAddress_user")

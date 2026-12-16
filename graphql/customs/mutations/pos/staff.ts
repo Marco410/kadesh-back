@@ -1,4 +1,7 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity } from "../../../../utils/pos/activity";
+import { isRequestDeviceRevoked, touchPosDevice } from "../../../../utils/pos/device";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { POS_PERMISSION, sanitizePermissions } from "../../../../models/Pos/permissions";
 import { getSessionCompanyId, getSessionUserId } from "../../../../utils/access/tenant";
@@ -62,6 +65,9 @@ const resolver = {
     if (!userId || !companyId) throw posRuleError("Inicia sesión en este dispositivo con la cuenta del negocio.", "no_session");
     if (!isValidPin(pin)) throw posRuleError("El PIN debe tener de 4 a 6 números.", "pin_format");
     await assertPosReadable(context, companyId);
+    if (await isRequestDeviceRevoked(context, companyId)) {
+      throw posRuleError("Cerraron la sesión de este dispositivo. Vuelve a iniciar sesión.", "device_revoked");
+    }
 
     const registerKey = `reg:${registerId}`;
     const companyKey = `co:${companyId}`;
@@ -74,9 +80,9 @@ const resolver = {
     const register = unwrap(
       await prisma.posRegister.findFirst({
         where: { id: registerId, companyId, isActive: true },
-        select: { id: true, branchId: true },
+        select: { id: true, branchId: true, name: true },
       }),
-    ) as { id: string; branchId: string | null } | null;
+    ) as { id: string; branchId: string | null; name: string } | null;
     if (!register?.branchId) throw posRuleError("Esta caja no existe o está desactivada.", "no_register");
 
     const staff = unwrap(
@@ -94,6 +100,13 @@ const resolver = {
     if (!staff) {
       pinAttemptsPerRegister.hit(registerKey);
       pinAttemptsPerCompany.hit(companyKey);
+      // Bounded by the limiter above: at most 5 per register every 5 minutes.
+      logPosActivity(
+        context,
+        // Nobody is known yet: the PIN matched no one.
+        { companyId, userId, staffId: null, staffName: "Alguien" },
+        { action: POS_ACTIVITY.PIN_FAILED, summary: `Escribió un PIN incorrecto en ${register.name}`, branchId: register.branchId, registerId: register.id },
+      );
       throw posRuleError("PIN incorrecto.", "bad_pin");
     }
     const branchIds: string[] = staff.branches.map((b: { id: string }) => b.id);
@@ -101,6 +114,16 @@ const resolver = {
       throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
     }
     pinAttemptsPerRegister.reset(registerKey);
+    const who = { companyId, userId, staffId: staff.id as string, staffName: staff.displayName as string };
+    void touchPosDevice(context, { companyId, userId, staffId: staff.id, staffName: staff.displayName, branchId: register.branchId, force: true }).then((deviceId) =>
+      logPosActivity(context, who, {
+        action: POS_ACTIVITY.PIN_UNLOCK,
+        summary: `Entró con su PIN a ${register.name}`,
+        branchId: register.branchId,
+        registerId: register.id,
+        deviceId,
+      }),
+    );
 
     return {
       token: signPosStaffToken({ sid: staff.id, cid: companyId, rid: register.id }),
@@ -142,6 +165,16 @@ const resolver = {
       entityType: "PosStaff",
       entityId: staffId,
     });
+    void prisma.posStaff
+      .findFirst({ where: { id: staffId, companyId: actor.companyId }, select: { displayName: true } })
+      .then((row: any) =>
+        logPosActivity(context, actor, {
+          action: POS_ACTIVITY.PIN_SET,
+          summary: `Cambió el PIN de ${row && !(row instanceof Error) ? row.displayName : "una persona"}`,
+          entityType: "PosStaff",
+          entityId: staffId,
+        }),
+      );
     return { success: true, message: "PIN guardado." };
   },
 };

@@ -196,9 +196,14 @@ export const POS_LOYALTY_SERIAL_PREFIX = "KL";
 export const POS_LOYALTY_JOIN_PER_IP = { limit: 5, windowMs: 10 * 60 * 1000 };
 export const POS_LOYALTY_JOIN_PER_COMPANY = { limit: 200, windowMs: 24 * 60 * 60 * 1000 };
 
+/* ---------- The business's look: logo, color and ticket ---------- */
+
+/** Largest logo the back accepts (the panel shrinks it to 512 px first). */
+export const POS_BUSINESS_LOGO_MAX_BYTES = 1024 * 1024;
+
 /* ---------- Kadesh AI in the POS: credits and photo scans ---------- */
 
-/** AI credits Kadesh POS includes every month (trial or paid); they expire with the month. */
+/** AI credits Kadesh POS includes every month with the Pro plan; each tier has its own (below). */
 export const POS_AI_MONTHLY_CREDITS = 50;
 /** Flat price of reading one photo. Not charged when the AI fails or reads nothing. */
 export const POS_AI_SCAN_CREDITS = 5;
@@ -234,3 +239,93 @@ export const POS_AI_SCAN_STATUS_OPTIONS = [
   { label: "Aplicado", value: POS_AI_SCAN_STATUS.APPLIED },
   { label: "Descartado", value: POS_AI_SCAN_STATUS.DISCARDED },
 ];
+
+/* ---------- Plans: one system, three sizes ---------- */
+
+/**
+ * Every plan has every feature; they differ in size. `null` = no limit. A trial without a chosen
+ * plan gets `business` (the owner tries everything); a plan row without a tier counts as `pro`
+ * (the only plan before tiers existed). Limits count active rows of the whole business.
+ */
+export const POS_TIER = { BASIC: "basic", PRO: "pro", BUSINESS: "business" } as const;
+export type PosTier = (typeof POS_TIER)[keyof typeof POS_TIER];
+
+export const POS_TIER_OPTIONS = [
+  { label: "Básico", value: POS_TIER.BASIC },
+  { label: "Pro", value: POS_TIER.PRO },
+  { label: "Negocio", value: POS_TIER.BUSINESS },
+];
+
+export const POS_TIER_LIMITS: Record<PosTier, { label: string; branches: number | null; registers: number | null; staff: number | null; aiCredits: number }> = {
+  basic: { label: "Básico", branches: 1, registers: 1, staff: 3, aiCredits: 20 },
+  pro: { label: "Pro", branches: 1, registers: null, staff: null, aiCredits: POS_AI_MONTHLY_CREDITS },
+  business: { label: "Negocio", branches: null, registers: null, staff: null, aiCredits: 150 },
+};
+
+/** Register quick keys: products pinned per branch, and how many tiles the register shows in all. */
+export const POS_QUICK_KEYS_MAX = 24;
+/** Best sellers that fill the quick keys: sales of the last N days, kept this long in memory. */
+export const POS_QUICK_KEYS_TOP_DAYS = 30;
+export const POS_QUICK_KEYS_TOP_TTL_MS = 10 * 60 * 1000;
+
+/** Header with the random id each browser makes up for itself (PosDevice.key). */
+export const POS_DEVICE_HEADER = "x-pos-device";
+/** A device's "last seen" moves at most this often when the app opens. */
+export const POS_DEVICE_TOUCH_MS = 10 * 60 * 1000;
+/** Signed-out device keys are kept in memory this long per company (one query per minute at most). */
+export const POS_DEVICE_REVOKED_TTL_MS = 60 * 1000;
+/** Activity the owner sees, kept this many days (`pnpm pos:prune-activity`). */
+export const POS_ACTIVITY_RETENTION_DAYS = 180;
+export const POS_ACTIVITY_MAX_TAKE = 50;
+
+/** Filters of "Actividad" in the panel. */
+export const POS_ACTIVITY_CATEGORY = {
+  ACCESS: "access",
+  CASH: "cash",
+  SALES: "sales",
+  CATALOG: "catalog",
+  CUSTOMERS: "customers",
+  SETTINGS: "settings",
+} as const;
+export type PosActivityCategory = (typeof POS_ACTIVITY_CATEGORY)[keyof typeof POS_ACTIVITY_CATEGORY];
+
+/** Every action the activity log records, with its category. New ones need no migration. */
+export const POS_ACTIVITY = {
+  // Access
+  LOGIN: { key: "auth.login", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  LOGIN_FAILED: { key: "auth.login_failed", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  PIN_UNLOCK: { key: "auth.pin_unlock", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  PIN_FAILED: { key: "auth.pin_failed", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  DEVICE_RENAMED: { key: "device.renamed", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  DEVICE_SIGNED_OUT: { key: "device.signed_out", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  // Shifts and cash
+  SHIFT_OPENED: { key: "shift.opened", category: POS_ACTIVITY_CATEGORY.CASH },
+  SHIFT_CLOSED: { key: "shift.closed", category: POS_ACTIVITY_CATEGORY.CASH },
+  CASH_MOVED: { key: "cash.moved", category: POS_ACTIVITY_CATEGORY.CASH },
+  // Sales
+  SALE_CANCELLED: { key: "sale.cancelled", category: POS_ACTIVITY_CATEGORY.SALES },
+  DISCOUNT_AUTHORIZED: { key: "sale.discount_authorized", category: POS_ACTIVITY_CATEGORY.SALES },
+  CREDIT_AUTHORIZED: { key: "sale.credit_authorized", category: POS_ACTIVITY_CATEGORY.SALES },
+  // Catalog and stock
+  PRODUCT_CREATED: { key: "product.created", category: POS_ACTIVITY_CATEGORY.CATALOG },
+  PRODUCT_UPDATED: { key: "product.updated", category: POS_ACTIVITY_CATEGORY.CATALOG },
+  PRICE_CHANGED: { key: "product.price_changed", category: POS_ACTIVITY_CATEGORY.CATALOG },
+  PRODUCTS_IMPORTED: { key: "product.imported", category: POS_ACTIVITY_CATEGORY.CATALOG },
+  STOCK_ADJUSTED: { key: "stock.adjusted", category: POS_ACTIVITY_CATEGORY.CATALOG },
+  AI_SCAN_APPLIED: { key: "stock.ai_scan_applied", category: POS_ACTIVITY_CATEGORY.CATALOG },
+  // Customers
+  CUSTOMER_SAVED: { key: "customer.saved", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
+  CUSTOMER_PAYMENT: { key: "customer.payment", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
+  CUSTOMER_BALANCE_ADJUSTED: { key: "customer.balance_adjusted", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
+  LOYALTY_ADJUSTED: { key: "loyalty.adjusted", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
+  // Staff and settings
+  STAFF_CHANGED: { key: "staff.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  PIN_SET: { key: "staff.pin_set", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  ROLE_CHANGED: { key: "role.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  BRANCH_CHANGED: { key: "branch.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  REGISTER_CHANGED: { key: "register.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  BUSINESS_CHANGED: { key: "business.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  LOYALTY_PROGRAM_CHANGED: { key: "loyalty.program_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  PLAN_CHANGED: { key: "billing.plan_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+} as const;
+export type PosActivityAction = (typeof POS_ACTIVITY)[keyof typeof POS_ACTIVITY];

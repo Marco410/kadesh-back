@@ -1,4 +1,6 @@
 import { list } from "@keystone-6/core";
+import { posChangeLogHook } from "../../../utils/pos/activityHooks";
+import { planLimitHook } from "../../../utils/pos/plan";
 import { checkbox, relationship, text } from "@keystone-6/core/fields";
 import { forcePosCompany, posSettingsAccess } from "../../../utils/pos/access";
 import { POS_MAX_TAKE } from "../constants";
@@ -9,7 +11,7 @@ export default list({
   access: posSettingsAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS · Cajas", listView: { initialColumns: ["company", "branch", "name", "isActive"] } },
-  hooks: { resolveInput: forcePosCompany },
+  hooks: { resolveInput: forcePosCompany, validateInput: planLimitHook("registers"), afterOperation: posChangeLogHook("register") },
   fields: {
     company: posCompanyField(),
     branch: relationship({ ref: "PosBranch.registers", many: false }),

@@ -1,4 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { POS_CASH_MOVEMENT_TYPE, POS_SHIFT_STATUS } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
@@ -103,6 +105,15 @@ const resolver = {
       }
       return { shiftId: open.id, openedAt: open.openedAt.toISOString(), alreadyOpen: true };
     }
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SHIFT_OPENED,
+      summary: `Abrió turno con ${mxn(openingCashCents)} de fondo`,
+      branchId: register.branchId,
+      registerId: register.id,
+      entityType: "PosShift",
+      entityId: created.id,
+      amountCents: openingCashCents,
+    });
     return { shiftId: created.id, openedAt: created.openedAt.toISOString(), alreadyOpen: false };
   },
 
@@ -160,6 +171,16 @@ const resolver = {
       entityId: row.id,
       metadata: { shiftId: shift.id, staffId, authorizedById },
     });
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.CASH_MOVED,
+      summary: `${args.type === POS_CASH_MOVEMENT_TYPE.IN ? "Metió" : "Sacó"} ${mxn(args.amountCents)} de la caja: ${args.reason.trim().slice(0, 120)}`,
+      branchId: shift.branchId,
+      registerId: shift.registerId,
+      entityType: "PosCashMovement",
+      entityId: row.id,
+      amountCents: args.type === POS_CASH_MOVEMENT_TYPE.IN ? args.amountCents : -args.amountCents,
+      authorizedById,
+    });
     return row;
   },
 
@@ -209,6 +230,19 @@ const resolver = {
       entityType: "PosShift",
       entityId: shift.id,
       metadata: { staffId, salesCount: numbers.salesCount, differenceCents },
+    });
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SHIFT_CLOSED,
+      summary:
+        differenceCents === 0
+          ? `Cerró turno: el efectivo cuadró (${mxn(countedCashCents)})`
+          : `Cerró turno con ${differenceCents < 0 ? "faltante" : "sobrante"} de ${mxn(Math.abs(differenceCents))} (contó ${mxn(countedCashCents)}, esperado ${mxn(numbers.expectedCashCents)})`,
+      branchId: shift.branchId,
+      registerId: shift.registerId,
+      entityType: "PosShift",
+      entityId: shift.id,
+      amountCents: differenceCents,
+      metadata: { salesCount: numbers.salesCount, expectedCashCents: numbers.expectedCashCents, countedCashCents },
     });
 
     return buildShiftSummary(

@@ -1,6 +1,7 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { ACTIVITY_EVENT, ACTIVITY_SOURCE, type ActivitySource } from "../../models/ActivityEvent/constants";
-import { POS_AI_MONTHLY_CREDITS } from "../../models/Pos/constants";
+import { POS_TIER_LIMITS } from "../../models/Pos/constants";
+import { getPosAppState } from "./app";
 import { PLAN_APP } from "../../models/Saas/SaasPlan/constants";
 import { logActivity } from "../activity/logActivity";
 import { getRemainingCredits } from "../helpers/tech/remaining_credits";
@@ -83,14 +84,15 @@ export async function listPosCreditPacks(context: KeystoneContext): Promise<PosC
  * POS credits when the period was created before (businesses that already had the POS).
  */
 export async function posCreditBalance(context: KeystoneContext, companyId: string) {
-  const period = await ensureSaasCompanyCreditPeriod(context, companyId);
-  if ((period.posAllowance ?? 0) < POS_AI_MONTHLY_CREDITS) await grantPosAiAllowance(context, companyId);
+  const [period, app] = await Promise.all([ensureSaasCompanyCreditPeriod(context, companyId), getPosAppState(context, companyId)]);
+  const monthly = POS_TIER_LIMITS[app.tier].aiCredits;
+  if ((period.posAllowance ?? 0) < monthly) await grantPosAiAllowance(context, companyId);
   const credits = await getRemainingCredits(context, companyId);
   return {
     remaining: credits.blockingReason ? 0 : credits.remainingQuota,
     purchased: credits.extraCredits ?? 0,
     used: credits.syncedCount ?? 0,
-    monthlyIncluded: POS_AI_MONTHLY_CREDITS,
+    monthlyIncluded: Math.max(monthly, period.posAllowance ?? 0),
   };
 }
 

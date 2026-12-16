@@ -21,7 +21,7 @@ import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
  * - posFindByBarcode: exact code from the scanner (unique index per company).
  * - posCatalogVariant: one variant by id, for the register to add a loyalty reward product.
  *
- * Queries: catalog 3 (variants, count, stock); barcode 2 (code + variant, stock); variant 2.
+ * Queries: catalog 3 (variants, count, stock), plus 1 exact SKU/barcode lookup on page one; barcode 2 (code + variant, stock); variant 2.
  */
 
 const typeDefs = `
@@ -56,7 +56,18 @@ const resolver = {
     if (args.categoryId) where.product = { ...(where.product ?? {}), categoryId: args.categoryId };
 
     const prisma = posPrisma(context);
-    const [variants, total] = await Promise.all([
+    // An exact SKU or barcode goes first on the first page (the list is in name order, so
+    // "QA-M-17" would come after "QA-M-171"). One extra indexed lookup, only on page one.
+    const raw = (args.q ?? "").trim();
+    const exactWhere =
+      raw && !skip && raw.length <= 64 && !/\s/.test(raw)
+        ? {
+            ...where,
+            OR: undefined,
+            AND: [where.OR ? { OR: where.OR } : {}, { OR: [{ sku: raw }, { sku: raw.toUpperCase() }, { barcodes: { some: { code: raw } } }] }],
+          }
+        : null;
+    const [variants, total, exact] = await Promise.all([
       prisma.posVariant.findMany({
         where,
         select: VARIANT_CATALOG_SELECT,
@@ -65,8 +76,11 @@ const resolver = {
         skip,
       }),
       prisma.posVariant.count({ where }),
+      exactWhere ? prisma.posVariant.findFirst({ where: exactWhere, select: VARIANT_CATALOG_SELECT }) : null,
     ]);
-    const rows = unwrap(variants) as any[];
+    let rows = unwrap(variants) as any[];
+    const exactRow = exact ? (unwrap(exact) as any) : null;
+    if (exactRow) rows = [exactRow, ...rows.filter((v) => v.id !== exactRow.id)].slice(0, take);
     const stock = await stockForVariants(prisma, actor.companyId, args.branchId, rows.map((v) => v.id));
     const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
     const images = await productImageUrls(context, rows);

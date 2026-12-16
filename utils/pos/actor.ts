@@ -17,6 +17,7 @@ import { getSessionCompanyId, getSessionUserId } from "../access/tenant";
 import { createRateLimiter } from "../security/rateLimit";
 import { posPrisma, posRuleError, unwrap } from "./errors";
 import { isValidPin, pinLookupFor, verifyPosStaffToken } from "./pin";
+import { isRequestDeviceRevoked } from "./device";
 
 /**
  * Who is acting in the POS. A device is always signed in as a person of the company (Bearer
@@ -46,7 +47,7 @@ export type PosActor = {
   viaToken: boolean;
 };
 
-export type PosActorResult = { actor: PosActor | null; reason: "no_session" | "no_company" | "token_invalid" | "no_staff" | null };
+export type PosActorResult = { actor: PosActor | null; reason: "no_session" | "no_company" | "token_invalid" | "no_staff" | "device_revoked" | null };
 
 const perRequest = new WeakMap<object, Promise<PosActorResult>>();
 
@@ -123,6 +124,8 @@ async function resolveActor(context: KeystoneContext): Promise<PosActorResult> {
   if (!userId) return { actor: null, reason: "no_session" };
   const companyId = getSessionCompanyId(session);
   if (!companyId) return { actor: null, reason: "no_company" };
+  // The owner signed this device out (Actividad → Dispositivos).
+  if (await isRequestDeviceRevoked(context, companyId)) return { actor: null, reason: "device_revoked" };
   const prisma = posPrisma(context);
 
   const token = headerToken(context);
@@ -162,6 +165,7 @@ export async function requirePosActor(context: KeystoneContext): Promise<PosActo
   if (reason === "no_session") throw posRuleError("Inicia sesión para usar la caja.", reason);
   if (reason === "no_company") throw posRuleError("Tu cuenta no pertenece a ningún negocio.", reason);
   if (reason === "token_invalid") throw posRuleError("Tu turno de cajero venció. Vuelve a escribir tu PIN.", reason);
+  if (reason === "device_revoked") throw posRuleError("Cerraron la sesión de este dispositivo. Vuelve a iniciar sesión.", reason);
   throw posRuleError("No tienes acceso a Kadesh POS en este negocio.", reason ?? "no_staff");
 }
 

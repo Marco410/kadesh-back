@@ -53,10 +53,44 @@ const typeDefs = `
     openShifts: [PosDashboardShift!]!
     lowStockCount: Int!
   }
+
+  type PosInsightHeatCell {
+    "1 = lunes … 7 = domingo"
+    weekday: Int!
+    hour: Int!
+    totalCents: Int!
+    salesCount: Int!
+  }
+
+  type PosInsightCategory {
+    name: String!
+    totalCents: Int!
+  }
+
+  type PosInsightDay {
+    day: String!
+    totalCents: Int!
+    salesCount: Int!
+    withCustomerCount: Int!
+    "Only with cost.view: sales of lines that have a cost, and that cost."
+    costedSalesCents: Int
+    costCents: Int
+  }
+
+  type PosDashboardInsights {
+    days: [PosInsightDay!]!
+    heat: [PosInsightHeatCell!]!
+    categories: [PosInsightCategory!]!
+    canSeeCost: Boolean!
+    "Whole business, not only this branch."
+    receivableCents: Int!
+    customersOwing: Int!
+  }
 `;
 
 const definition = `
   posDashboard(branchId: ID!, days: Int): PosDashboard!
+  posDashboardInsights(branchId: ID!, days: Int): PosDashboardInsights!
 `;
 
 const ALLOWED_DAYS = new Set([7, 30]);
@@ -64,7 +98,7 @@ const ALLOWED_DAYS = new Set([7, 30]);
 // "createdAt" is stored as UTC without a zone: read it as UTC, then move it to the branch's zone.
 const LOCAL = `(s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE $3::text)`;
 
-const resolver = {
+const resolver: Record<string, unknown> = {
   posDashboard: async (_root: unknown, args: { branchId: string; days?: number | null }, context: KeystoneContext) => {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.REPORTS_VIEW, "Tu rol no puede ver reportes.");
@@ -184,5 +218,99 @@ const resolver = {
     };
   },
 };
+
+/**
+ * posDashboardInsights: the panel's deeper charts for the same period (7 or 30 days), sent in the
+ * same document as posDashboard. 4 queries in parallel, all on the (branch, createdAt) index:
+ * - per day: sales, how many had a customer, and (cost.view only) sales and cost of costed lines;
+ * - weekday × hour: when the shop sells (at most 7 × 24 rows);
+ * - by category (rows = categories of the business; the front keeps the top ones);
+ * - receivables of the whole business (one aggregate over its customers).
+ */
+async function insights(_root: unknown, args: { branchId: string; days?: number | null }, context: KeystoneContext) {
+  const actor = await requirePosActor(context);
+  requirePosPermission(actor, POS_PERMISSION.REPORTS_VIEW, "Tu rol no puede ver reportes.");
+  await assertPosReadable(context, actor.companyId);
+  if (!canUseBranch(actor, args.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+  const prisma = posPrisma(context);
+  const branch = unwrap(
+    await prisma.posBranch.findFirst({ where: { id: args.branchId, companyId: actor.companyId }, select: { id: true, timeZone: true } }),
+  ) as { id: string; timeZone: string } | null;
+  if (!branch) throw posRuleError("No encontramos esa sucursal.", "no_branch");
+
+  const days = ALLOWED_DAYS.has(args.days ?? 0) ? (args.days as number) : 7;
+  const tz = branch.timeZone;
+  const today = localToday(tz, new Date());
+  const periodStart = shiftDayString(today, -(days - 1));
+  const from = localDayStart(periodStart, tz);
+  const to = localDayStart(shiftDayString(today, 1), tz);
+  const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+  const base = [actor.companyId, branch.id, tz, POS_SALE_STATUS.PAID, from, to] as const;
+  const WHERE = `s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text AND s."createdAt" >= $5 AND s."createdAt" < $6`;
+
+  const [dayRows, costRows, heatRows, categoryRows, owed] = await Promise.all([
+    prisma.$queryRawUnsafe(
+      `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents",
+         COUNT(*)::int AS "salesCount", (COUNT(*) FILTER (WHERE s."customer" IS NOT NULL))::int AS "withCustomerCount"
+       FROM "PosSale" s WHERE ${WHERE} GROUP BY 1`,
+      ...base,
+    ),
+    canSeeCost
+      ? prisma.$queryRawUnsafe(
+          `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "salesCents",
+             COALESCE(ROUND(SUM(i."unitCostCents"::numeric * i."quantityMilli" / 1000)), 0)::int AS "costCents"
+           FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
+           WHERE ${WHERE} AND i."unitCostCents" > 0 GROUP BY 1`,
+          ...base,
+        )
+      : Promise.resolve([]),
+    prisma.$queryRawUnsafe(
+      `SELECT EXTRACT(ISODOW FROM ${LOCAL})::int AS "weekday", EXTRACT(HOUR FROM ${LOCAL})::int AS "hour",
+         COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents", COUNT(*)::int AS "salesCount"
+       FROM "PosSale" s WHERE ${WHERE} GROUP BY 1, 2`,
+      ...base,
+    ),
+    prisma.$queryRawUnsafe(
+      `SELECT COALESCE(NULLIF(c."name", ''), 'Sin categoría') AS "name", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "totalCents"
+       FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
+       LEFT JOIN "PosVariant" v ON v."id" = i."variant"
+       LEFT JOIN "PosProduct" p ON p."id" = v."product"
+       LEFT JOIN "PosCategory" c ON c."id" = p."category"
+       WHERE ${WHERE} GROUP BY 1 ORDER BY 2 DESC LIMIT 50`,
+      ...base,
+    ),
+    prisma.posCustomer.aggregate({
+      where: { companyId: actor.companyId, isActive: true, balanceCents: { gt: 0 } },
+      _sum: { balanceCents: true },
+      _count: { _all: true },
+    }),
+  ]);
+
+  const byDay = new Map((unwrap(dayRows) as any[]).map((r) => [r.day, r]));
+  const costByDay = new Map((unwrap(costRows) as any[]).map((r) => [r.day, r]));
+  const owedRow = unwrap(owed) as { _sum: { balanceCents: number | null }; _count: { _all: number } };
+  return {
+    days: Array.from({ length: days }, (_, i) => {
+      const day = shiftDayString(periodStart, i);
+      const row = byDay.get(day);
+      const cost = costByDay.get(day);
+      return {
+        day,
+        totalCents: row?.totalCents ?? 0,
+        salesCount: row?.salesCount ?? 0,
+        withCustomerCount: row?.withCustomerCount ?? 0,
+        costedSalesCents: canSeeCost ? cost?.salesCents ?? 0 : null,
+        costCents: canSeeCost ? cost?.costCents ?? 0 : null,
+      };
+    }),
+    heat: unwrap(heatRows) as any[],
+    categories: unwrap(categoryRows) as any[],
+    canSeeCost,
+    receivableCents: owedRow._sum.balanceCents ?? 0,
+    customersOwing: owedRow._count._all,
+  };
+}
+
+resolver.posDashboardInsights = insights as any;
 
 export default { typeDefs, definition, resolver };

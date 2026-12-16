@@ -1,4 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { grantPosAiAllowance } from "../saas/companyCredits";
 import Stripe from "../intregrations/stripe";
 import { POS_GRACE_DAYS } from "../../models/Pos/constants";
 import { COMPANY_APP, COMPANY_APP_STATUS, type CompanyAppStatus } from "../../models/Saas/SaasCompanyApp/constants";
@@ -78,6 +79,7 @@ export type PosPlanRow = {
   planFeatures: unknown;
   bestSeller: boolean | null;
   stripePriceId: string | null;
+  posTier: string | null;
 };
 
 export const POS_PLAN_SELECT = {
@@ -90,6 +92,7 @@ export const POS_PLAN_SELECT = {
   planFeatures: true,
   bestSeller: true,
   stripePriceId: true,
+  posTier: true,
 } as const;
 
 export { str } from "../saas/stripeBilling";
@@ -210,6 +213,13 @@ export async function applyPosSubscription(
 
   unwrap(await posPrisma(context).saasCompanyApp.update({ where: { id: row.id }, data, select: { id: true } }));
   clearPosAppStateCache(row.companyId);
+
+  // A bigger plan (or the plan turning on) gives this month's extra AI credits right away.
+  if ((data.plan || data.status) && row.companyId) {
+    await grantPosAiAllowance(context, row.companyId).catch((error: unknown) =>
+      console.error("[pos] could not grant the plan's AI credits:", row.companyId, error),
+    );
+  }
 
   if (data.status) {
     const cancelled = status === COMPANY_APP_STATUS.READ_ONLY && stripeStatus === "canceled";

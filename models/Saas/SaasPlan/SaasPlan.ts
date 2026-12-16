@@ -11,6 +11,7 @@ import {
 } from "@keystone-6/core/fields";
 import { saasPlanAccess } from "./SaasPlan.access";
 import { PLAN_APP, PLAN_APP_OPTIONS, PLAN_FREQUENCY_OPTIONS } from "./constants";
+import { POS_TIER_OPTIONS } from "../../Pos/constants";
 
 export default list({
   access: saasPlanAccess,
@@ -47,6 +48,16 @@ export default list({
       validation: { isRequired: true },
       isIndexed: true,
       ui: { description: "Product: Kadesh Negocios or Kadesh POS" },
+    }),
+    /**
+     * Kadesh POS only: the size this plan sells (Básico, Pro, Negocio). Limits per tier live in
+     * `POS_TIER_LIMITS` (models/Pos/constants.ts). Empty on a POS plan counts as Pro.
+     */
+    posTier: select({
+      type: "string",
+      options: POS_TIER_OPTIONS,
+      db: { isNullable: true },
+      ui: { description: "Kadesh POS: Básico, Pro o Negocio" },
     }),
     /** Price amount (in plan currency) */
     cost: float({
