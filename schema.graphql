@@ -16617,6 +16617,7 @@ type Mutation {
   runStoreSubscriptions(secret: String!): RunStoreSubscriptionsResult!
   posActivate(branchName: String, timeZone: String): PosActivateResult!
   posStaffUnlock(registerId: ID!, pin: String!): PosStaffSession!
+  posStaffUnlockWithPassword(registerId: ID!, password: String!): PosStaffSession!
   posSetStaffPin(staffId: ID!, pin: String!): PosSetStaffPinResult!
   posOpenShift(registerId: ID!, openingCashCents: Int!): PosOpenShiftResult!
   posCashMovement(shiftId: ID!, type: String!, amountCents: Int!, reason: String!, supervisorPin: String): PosCashMovementResult!

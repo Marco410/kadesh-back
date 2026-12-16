@@ -44189,6 +44189,7 @@ var resolver42 = {
 var activate_default = { typeDefs: typeDefs46, definition: definition42, resolver: resolver42 };
 
 // graphql/customs/mutations/pos/staff.ts
+var import_bcryptjs2 = __toESM(require("bcryptjs"));
 var typeDefs47 = `
   type PosStaffSession {
     token: String!
@@ -44209,9 +44210,38 @@ var typeDefs47 = `
 `;
 var definition43 = `
   posStaffUnlock(registerId: ID!, pin: String!): PosStaffSession!
+  posStaffUnlockWithPassword(registerId: ID!, password: String!): PosStaffSession!
   posSetStaffPin(staffId: ID!, pin: String!): PosSetStaffPinResult!
 `;
 var TOKEN_SECONDS = 12 * 3600;
+var wrongPasswords = createRateLimiter({ limit: 5, windowMs: 5 * 6e4 });
+var STAFF_SESSION_SELECT = {
+  id: true,
+  displayName: true,
+  maxDiscountPercent: true,
+  role: { select: { key: true, permissions: true } },
+  branches: { select: { id: true } }
+};
+function openStaffSession(context, args) {
+  const { companyId, userId, register, staff } = args;
+  const who = { companyId, userId, staffId: staff.id, staffName: staff.displayName };
+  void touchPosDevice(context, { companyId, userId, staffId: staff.id, staffName: staff.displayName, branchId: register.branchId, force: true }).then(
+    (deviceId) => logPosActivity(context, who, { action: POS_ACTIVITY.PIN_UNLOCK, summary: args.summary, branchId: register.branchId, registerId: register.id, deviceId })
+  );
+  const isOwner = staff.role?.key === POS_SYSTEM_ROLE.OWNER;
+  return {
+    token: signPosStaffToken({ sid: staff.id, cid: companyId, rid: register.id }),
+    expiresInSeconds: TOKEN_SECONDS,
+    staffId: staff.id,
+    displayName: staff.displayName,
+    roleKey: staff.role?.key ?? null,
+    // The owner always has every key (the server does the same in actor.ts).
+    permissions: isOwner ? ALL_POS_PERMISSIONS : sanitizePermissions(staff.role?.permissions),
+    maxDiscountPercent: staff.maxDiscountPercent ?? 0,
+    registerId: register.id,
+    branchId: register.branchId
+  };
+}
 var resolver43 = {
   posStaffUnlock: async (_root, { registerId, pin }, context) => {
     const userId = getSessionUserId(context.session);
@@ -44239,13 +44269,7 @@ var resolver43 = {
     const staff = unwrap2(
       await prisma.posStaff.findFirst({
         where: { companyId, pinLookup: pinLookupFor(companyId, pin), isActive: true },
-        select: {
-          id: true,
-          displayName: true,
-          maxDiscountPercent: true,
-          role: { select: { key: true, permissions: true } },
-          branches: { select: { id: true } }
-        }
+        select: STAFF_SESSION_SELECT
       })
     );
     if (!staff) {
@@ -44264,27 +44288,46 @@ var resolver43 = {
       throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
     }
     pinAttemptsPerRegister.reset(registerKey);
-    const who = { companyId, userId, staffId: staff.id, staffName: staff.displayName };
-    void touchPosDevice(context, { companyId, userId, staffId: staff.id, staffName: staff.displayName, branchId: register.branchId, force: true }).then(
-      (deviceId) => logPosActivity(context, who, {
-        action: POS_ACTIVITY.PIN_UNLOCK,
-        summary: `Entr\xF3 con su PIN a ${register.name}`,
-        branchId: register.branchId,
-        registerId: register.id,
-        deviceId
-      })
-    );
-    return {
-      token: signPosStaffToken({ sid: staff.id, cid: companyId, rid: register.id }),
-      expiresInSeconds: TOKEN_SECONDS,
-      staffId: staff.id,
-      displayName: staff.displayName,
-      roleKey: staff.role?.key ?? null,
-      permissions: sanitizePermissions(staff.role?.permissions),
-      maxDiscountPercent: staff.maxDiscountPercent ?? 0,
-      registerId: register.id,
-      branchId: register.branchId
-    };
+    return openStaffSession(context, { companyId, userId, register, staff, summary: `Entr\xF3 con su PIN a ${register.name}` });
+  },
+  posStaffUnlockWithPassword: async (_root, { registerId, password: password2 }, context) => {
+    const userId = getSessionUserId(context.session);
+    const companyId = getSessionCompanyId(context.session);
+    if (!userId || !companyId) throw posRuleError("Inicia sesi\xF3n en este dispositivo con la cuenta del negocio.", "no_session");
+    await assertPosReadable(context, companyId);
+    if (await isRequestDeviceRevoked(context, companyId)) {
+      throw posRuleError("Cerraron la sesi\xF3n de este dispositivo. Vuelve a iniciar sesi\xF3n.", "device_revoked");
+    }
+    const key = `user:${userId}`;
+    const state = wrongPasswords.peek(key);
+    if (!state.ok) throw posRuleError(`Demasiados intentos. Espera ${state.retryAfterSec} s.`, "rate_limited");
+    const prisma = posPrisma(context);
+    const [registerRow, userRow, staffRow] = await Promise.all([
+      prisma.posRegister.findFirst({ where: { id: registerId, companyId, isActive: true }, select: { id: true, branchId: true, name: true } }),
+      context.sudo().prisma.user.findUnique({ where: { id: userId }, select: { password: true } }),
+      prisma.posStaff.findFirst({ where: { companyId, userId, isActive: true }, select: STAFF_SESSION_SELECT })
+    ]);
+    const register = unwrap2(registerRow);
+    if (!register?.branchId) throw posRuleError("Esta caja no existe o est\xE1 desactivada.", "no_register");
+    const hash = userRow?.password ?? "";
+    const ok = !!password2 && !!hash && await import_bcryptjs2.default.compare(String(password2), hash);
+    if (!ok) {
+      wrongPasswords.hit(key);
+      logPosActivity(
+        context,
+        { companyId, userId, staffId: null, staffName: "Alguien" },
+        { action: POS_ACTIVITY.PIN_FAILED, summary: `Escribi\xF3 mal la contrase\xF1a de la cuenta en ${register.name}`, branchId: register.branchId, registerId: register.id }
+      );
+      throw posRuleError("La contrase\xF1a no es correcta.", "bad_password");
+    }
+    wrongPasswords.reset(key);
+    const staff = unwrap2(staffRow);
+    if (!staff) throw posRuleError("Tu cuenta no tiene perfil en la caja. Agr\xE9gate en Panel \u2192 Personal o entra con un PIN.", "no_staff");
+    const branchIds = staff.branches.map((b) => b.id);
+    if (branchIds.length && !branchIds.includes(register.branchId)) {
+      throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
+    }
+    return openStaffSession(context, { companyId, userId, register, staff, summary: `Entr\xF3 con su contrase\xF1a a ${register.name}` });
   },
   posSetStaffPin: async (_root, { staffId, pin }, context) => {
     const actor = await requirePosActor(context);
