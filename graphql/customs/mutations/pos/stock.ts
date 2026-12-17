@@ -1,5 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { counted, logPosActivity, mxn } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
@@ -115,7 +115,7 @@ const resolver = {
     if (changed.length) {
       void logActivity(context, {
         type: ACTIVITY_EVENT.POS_STOCK_ADJUSTED,
-        summary: `Ajuste de inventario (${reasonLabel}): ${changed.length} productos`,
+        summary: `Ajuste de inventario (${reasonLabel}): ${counted(changed.length, "producto", "productos")}`,
         entityType: "PosBranch",
         entityId: args.branchId,
         metadata: { mode: args.mode, reason: args.reason, lines: changed.length, staffId: actor.staffId },

@@ -34,6 +34,10 @@ export type ActivityWho = Pick<PosActor, "companyId" | "userId" | "staffId" | "s
 const MAX_SUMMARY = 300;
 
 const money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+/** "1 producto", "3 productos" for the summaries. */
+export function counted(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
 /** "$1,234.50" for the summaries. */
 export function mxn(cents: number): string {
   return money.format((cents ?? 0) / 100);

@@ -32,7 +32,7 @@ PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, compa
 **Equipo de caja** (`utils/pos/registerDevice.ts`): al elegir su caja, el equipo cambia la sesión completa de la cuenta por una de caja (`posBindRegisterDevice`), que lleva `posRegister: { cid, rid }`. Esa sesión:
 - solo corre operaciones del POS (`posRegisterDevicePlugin`): nada de la cuenta, la empresa ni la tienda; `posActivate` y `posBindRegisterDevice` tampoco;
 - no tiene actor propio: sin `x-pos-staff` el actor sale `locked`, y el token debe ser de esa misma caja. `posContext` solo da esa caja, para la pantalla del PIN;
-- el dueño entra con la contraseña de la cuenta (`posStaffUnlockWithPassword`) y la recupera completa con la contraseña (`posLeaveRegisterMode`), para cambiar de caja.
+- el dueño entra con la contraseña de la cuenta (`posStaffUnlockWithPassword`) y la recupera completa con la contraseña (`posLeaveRegisterMode`), para cambiar de caja o abrir Plan y pago (en una caja, el pago se rechaza aunque el dueño haya puesto su PIN).
 
 Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 

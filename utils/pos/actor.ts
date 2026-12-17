@@ -244,7 +244,7 @@ export async function authorizeAction(
     // Bounded by the limiters above, like the wrong PINs of the lock screen.
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.SUPERVISOR_DENIED,
-      summary: `${supervisor ? `El PIN de ${supervisor.displayName} no alcanzó` : "Escribió un PIN incorrecto"} para autorizar: ${POS_PERMISSION_LABELS[permission]}`,
+      summary: `${supervisor ? `Probó el PIN de ${supervisor.displayName}, que no alcanza` : "Escribió un PIN incorrecto"} para autorizar: ${POS_PERMISSION_LABELS[permission]}`,
       metadata: { permission, supervisorId: supervisor?.id ?? null, minDiscountPercent: options.minDiscountPercent ?? null },
     });
     throw posRuleError(

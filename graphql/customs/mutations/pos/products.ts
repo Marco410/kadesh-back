@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { logPosActivity, mxn } from "../../../../utils/pos/activity";
+import { counted, logPosActivity, mxn } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import {
   POS_DEFAULT_TAX_BPS,
@@ -596,7 +596,7 @@ const resolver = {
     if (created || updates.length) {
       logPosActivity(context, actor, {
         action: POS_ACTIVITY.PRODUCTS_IMPORTED,
-        summary: `Importó productos: ${created} nuevos, ${updates.length} con precio actualizado`,
+        summary: `Importó productos: ${counted(created, "nuevo", "nuevos")}, ${updates.length} con precio actualizado`,
         branchId,
         metadata: { created, updated: updates.length, skipped: errors.length },
       });

@@ -22932,7 +22932,7 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
   if (!supervisor || !hasKey || overCap) {
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.SUPERVISOR_DENIED,
-      summary: `${supervisor ? `El PIN de ${supervisor.displayName} no alcanz\xF3` : "Escribi\xF3 un PIN incorrecto"} para autorizar: ${POS_PERMISSION_LABELS[permission]}`,
+      summary: `${supervisor ? `Prob\xF3 el PIN de ${supervisor.displayName}, que no alcanza` : "Escribi\xF3 un PIN incorrecto"} para autorizar: ${POS_PERMISSION_LABELS[permission]}`,
       metadata: { permission, supervisorId: supervisor?.id ?? null, minDiscountPercent: options.minDiscountPercent ?? null }
     });
     throw posRuleError(
@@ -22947,6 +22947,9 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
 // utils/pos/activity.ts
 var MAX_SUMMARY2 = 300;
 var money = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
+function counted(n, one, many) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 function mxn(cents) {
   return money.format((cents ?? 0) / 100);
 }
@@ -46028,7 +46031,7 @@ var resolver47 = {
     if (changed.length) {
       void logActivity(context, {
         type: ACTIVITY_EVENT.POS_STOCK_ADJUSTED,
-        summary: `Ajuste de inventario (${reasonLabel}): ${changed.length} productos`,
+        summary: `Ajuste de inventario (${reasonLabel}): ${counted(changed.length, "producto", "productos")}`,
         entityType: "PosBranch",
         entityId: args.branchId,
         metadata: { mode: args.mode, reason: args.reason, lines: changed.length, staffId: actor.staffId }
@@ -46514,7 +46517,7 @@ var resolver48 = {
     if (created || updates.length) {
       logPosActivity(context, actor, {
         action: POS_ACTIVITY.PRODUCTS_IMPORTED,
-        summary: `Import\xF3 productos: ${created} nuevos, ${updates.length} con precio actualizado`,
+        summary: `Import\xF3 productos: ${counted(created, "nuevo", "nuevos")}, ${updates.length} con precio actualizado`,
         branchId,
         metadata: { created, updated: updates.length, skipped: errors.length }
       });
@@ -46957,6 +46960,9 @@ async function requireBillingAdmin(context) {
   const companyId = getSessionCompanyId(context.session);
   if (!userId || !companyId) throw posRuleError("Inicia sesi\xF3n con la cuenta de tu negocio.", "no_session");
   const forbidden = () => posRuleError("Solo el due\xF1o de la cuenta puede ver y cambiar el plan.", "forbidden");
+  if (registerDeviceClaim(context.session)) {
+    throw posRuleError("Este equipo es una caja. Para ver el plan escribe la contrase\xF1a de la cuenta en Plan y pago.", "register_device");
+  }
   if (!hasRole(context.session, ["admin_company" /* ADMIN_COMPANY */])) throw forbidden();
   const { actor } = await getPosActor(context);
   if (actor?.roleKey !== POS_SYSTEM_ROLE.OWNER) throw forbidden();
@@ -48155,7 +48161,7 @@ SELECT c."id" FROM c`,
     const card = unwrap2(await prisma.posLoyaltyCard.findFirst({ where: { id: args.cardId }, select: LOYALTY_CARD_SELECT }));
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.LOYALTY_ADJUSTED,
-      summary: `Ajust\xF3 una tarjeta de lealtad a ${args.stamps} sellos y ${args.rewardsAvailable} premios: ${note}`,
+      summary: `Ajust\xF3 una tarjeta de lealtad a ${counted(args.stamps, "sello", "sellos")} y ${counted(args.rewardsAvailable, "premio", "premios")}: ${note}`,
       entityType: "PosLoyaltyCard",
       entityId: args.cardId
     });
@@ -48661,7 +48667,7 @@ async function scanPhoto(context, actor, args, kind) {
     companyId,
     entityType: "PosAiScan",
     entityId: scan.id,
-    summary: kind === POS_AI_SCAN_KIND.RECEIPT ? `Ley\xF3 un ticket de compra con IA (${lines.length} partidas)` : `Ley\xF3 un estante con IA (${lines.length} productos)`,
+    summary: kind === POS_AI_SCAN_KIND.RECEIPT ? `Ley\xF3 un ticket de compra con IA (${counted(lines.length, "partida", "partidas")})` : `Ley\xF3 un estante con IA (${counted(lines.length, "producto", "productos")})`,
     metadata: { kind, lines: lines.length, credits }
   });
   return toAiScan(scan, actor.permissions.has(POS_PERMISSION.COST_VIEW));
@@ -48777,12 +48783,12 @@ async function applyScan(context, scanId, lines) {
       companyId,
       entityType: "PosAiScan",
       entityId: scan.id,
-      summary: receipt ? `Aplic\xF3 una compra le\xEDda con IA (${moved.length} productos)` : `Aplic\xF3 un conteo le\xEDdo con IA (${moved.length} productos)`,
+      summary: receipt ? `Aplic\xF3 una compra le\xEDda con IA (${counted(moved.length, "producto", "productos")})` : `Aplic\xF3 un conteo le\xEDdo con IA (${counted(moved.length, "producto", "productos")})`,
       metadata: { kind: scan.kind, created: newProducts.length, stocked: moved.length, costsUpdated: costs.length }
     });
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.AI_SCAN_APPLIED,
-      summary: `${receipt ? "Carg\xF3 una compra" : "Aplic\xF3 un conteo"} le\xEDdo con IA: ${moved.length} productos al inventario${newProducts.length ? `, ${newProducts.length} nuevos` : ""}`,
+      summary: `${receipt ? "Carg\xF3 una compra le\xEDda" : "Aplic\xF3 un conteo le\xEDdo"} con IA: ${counted(moved.length, "producto", "productos")} al inventario${newProducts.length ? `, ${counted(newProducts.length, "nuevo", "nuevos")}` : ""}`,
       branchId: scan.branchId,
       entityType: "PosAiScan",
       entityId: scan.id

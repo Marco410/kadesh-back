@@ -9,6 +9,7 @@ import { getSessionCompanyId, getSessionUserId } from "../../../../utils/access/
 import { POS_PLAN_SELECT, findPosAppRow, toCents, type PosPlanRow } from "../../../../utils/pos/billing";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { getPosActor } from "../../../../utils/pos/actor";
+import { registerDeviceClaim } from "../../../../utils/pos/registerDevice";
 import { POS_SYSTEM_ROLE } from "../../../../models/Pos/permissions";
 
 /**
@@ -78,15 +79,18 @@ const definition = `
 `;
 
 /**
- * Billing is for the account administrator, acting as the POS owner. On a register device the
- * browser session is the owner's while a cashier works unlocked with a PIN: then the actor is the
- * cashier, and billing is refused.
+ * Billing is for the account administrator, acting as the POS owner. A register device never
+ * manages it, not even after the owner's PIN: a short PIN on a shared device does not prove who
+ * owns the account. With the account password it gets a full session (`posLeaveRegisterMode`).
  */
 export async function requireBillingAdmin(context: KeystoneContext): Promise<{ userId: string; companyId: string }> {
   const userId = getSessionUserId(context.session);
   const companyId = getSessionCompanyId(context.session);
   if (!userId || !companyId) throw posRuleError("Inicia sesión con la cuenta de tu negocio.", "no_session");
   const forbidden = () => posRuleError("Solo el dueño de la cuenta puede ver y cambiar el plan.", "forbidden");
+  if (registerDeviceClaim(context.session)) {
+    throw posRuleError("Este equipo es una caja. Para ver el plan escribe la contraseña de la cuenta en Plan y pago.", "register_device");
+  }
   if (!hasRole(context.session, [Role.ADMIN_COMPANY])) throw forbidden();
   const { actor } = await getPosActor(context);
   if (actor?.roleKey !== POS_SYSTEM_ROLE.OWNER) throw forbidden();

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { logPosActivity } from "../../../../utils/pos/activity";
+import { counted, logPosActivity } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import {
   POS_LOYALTY_EVENT_TYPE,
@@ -351,7 +351,7 @@ SELECT c."id" FROM c`,
     const card = unwrap(await prisma.posLoyaltyCard.findFirst({ where: { id: args.cardId }, select: LOYALTY_CARD_SELECT }));
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.LOYALTY_ADJUSTED,
-      summary: `Ajustó una tarjeta de lealtad a ${args.stamps} sellos y ${args.rewardsAvailable} premios: ${note}`,
+      summary: `Ajustó una tarjeta de lealtad a ${counted(args.stamps, "sello", "sellos")} y ${counted(args.rewardsAvailable, "premio", "premios")}: ${note}`,
       entityType: "PosLoyaltyCard",
       entityId: args.cardId,
     });

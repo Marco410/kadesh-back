@@ -1,5 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { logPosActivity } from "../../../../utils/pos/activity";
+import { counted, logPosActivity } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
@@ -282,7 +282,7 @@ async function scanPhoto(
     companyId,
     entityType: "PosAiScan",
     entityId: (scan as any).id,
-    summary: kind === POS_AI_SCAN_KIND.RECEIPT ? `Leyó un ticket de compra con IA (${lines.length} partidas)` : `Leyó un estante con IA (${lines.length} productos)`,
+    summary: kind === POS_AI_SCAN_KIND.RECEIPT ? `Leyó un ticket de compra con IA (${counted(lines.length, "partida", "partidas")})` : `Leyó un estante con IA (${counted(lines.length, "producto", "productos")})`,
     metadata: { kind, lines: lines.length, credits },
   });
   return toAiScan(scan, actor.permissions.has(POS_PERMISSION.COST_VIEW));
@@ -422,12 +422,12 @@ async function applyScan(context: KeystoneContext, scanId: string, lines: ApplyL
     companyId,
     entityType: "PosAiScan",
     entityId: scan.id,
-    summary: receipt ? `Aplicó una compra leída con IA (${moved.length} productos)` : `Aplicó un conteo leído con IA (${moved.length} productos)`,
+    summary: receipt ? `Aplicó una compra leída con IA (${counted(moved.length, "producto", "productos")})` : `Aplicó un conteo leído con IA (${counted(moved.length, "producto", "productos")})`,
     metadata: { kind: scan.kind, created: newProducts.length, stocked: moved.length, costsUpdated: costs.length },
   });
   logPosActivity(context, actor, {
     action: POS_ACTIVITY.AI_SCAN_APPLIED,
-    summary: `${receipt ? "Cargó una compra" : "Aplicó un conteo"} leído con IA: ${moved.length} productos al inventario${newProducts.length ? `, ${newProducts.length} nuevos` : ""}`,
+    summary: `${receipt ? "Cargó una compra leída" : "Aplicó un conteo leído"} con IA: ${counted(moved.length, "producto", "productos")} al inventario${newProducts.length ? `, ${counted(newProducts.length, "nuevo", "nuevos")}` : ""}`,
     branchId: scan.branchId,
     entityType: "PosAiScan",
     entityId: scan.id,
