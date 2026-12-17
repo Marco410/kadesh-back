@@ -44,7 +44,23 @@ export const POS_STOCK_MOVEMENT_TYPE_OPTIONS = [
 ];
 
 /** Why stock was adjusted by hand. */
-export const POS_ADJUSTMENT_REASONS = ["count", "waste", "theft", "damage", "found", "other"] as const;
+export const POS_ADJUSTMENT_REASONS = ["count", "waste", "theft", "damage", "found", "purchase", "initial", "other"] as const;
+export type PosAdjustmentReason = (typeof POS_ADJUSTMENT_REASONS)[number];
+
+/** As the owner reads them in Actividad. The front has the same words in `ADJUST_REASONS`. */
+export const POS_ADJUSTMENT_REASON_LABELS: Record<PosAdjustmentReason, string> = {
+  count: "conteo",
+  waste: "merma",
+  theft: "robo",
+  damage: "daño",
+  found: "encontrado",
+  purchase: "compra",
+  initial: "inventario inicial",
+  other: "otro motivo",
+};
+
+/** These only put stock in. */
+export const POS_INCOMING_REASONS: readonly string[] = ["found", "purchase", "initial"];
 
 export const POS_SHIFT_STATUS = { OPEN: "open", CLOSED: "closed" } as const;
 
@@ -308,6 +324,7 @@ export const POS_ACTIVITY = {
   LOGIN_FAILED: { key: "auth.login_failed", category: POS_ACTIVITY_CATEGORY.ACCESS },
   PIN_UNLOCK: { key: "auth.pin_unlock", category: POS_ACTIVITY_CATEGORY.ACCESS },
   PIN_FAILED: { key: "auth.pin_failed", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  SUPERVISOR_DENIED: { key: "auth.supervisor_denied", category: POS_ACTIVITY_CATEGORY.ACCESS },
   DEVICE_RENAMED: { key: "device.renamed", category: POS_ACTIVITY_CATEGORY.ACCESS },
   DEVICE_SIGNED_OUT: { key: "device.signed_out", category: POS_ACTIVITY_CATEGORY.ACCESS },
   // Shifts and cash

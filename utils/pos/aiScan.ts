@@ -95,7 +95,8 @@ Recibes UNA foto de un ticket, nota o factura de un proveedor (lo que la tienda 
 Haz la lista de los productos comprados.
 Reglas:
 - Un renglón por partida del ticket. "quantity" es lo que se compró, en piezas (si dice "caja de 12", pon 12 piezas y el costo por pieza).
-- "unitCost": precio pagado por pieza (o por kg/l), en pesos, con decimales. "lineTotal": importe de la partida en pesos.
+- "unitCost": precio pagado por pieza (o por kg/l), en pesos, con decimales y CON IVA incluido. "lineTotal": importe de la partida en pesos, también con IVA.
+- Si el documento trae los precios sin IVA y lo suma al final (subtotal, IVA, total), agrega a cada partida el IVA que le toca según el documento; las partidas con tasa 0 o exentas quedan igual. Si no queda claro qué partidas llevan IVA, deja su precio como viene y márcalas con "uncertain": true.
 - "name": producto y presentación como vienen; expande abreviaturas obvias (p. ej. "COCA 600" → "Coca-Cola 600 ml") solo si es claro.
 - "supplier": nombre del proveedor; "folio": número del ticket o factura; "date": fecha en formato AAAA-MM-DD; "total": total del ticket en pesos.
 - Si algo no se lee bien, pon tu mejor lectura con "uncertain": true. No inventes partidas.

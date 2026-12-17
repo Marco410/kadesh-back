@@ -1,5 +1,6 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import {
+  POS_ACTIVITY,
   POS_PIN_ATTEMPTS_PER_COMPANY,
   POS_PIN_ATTEMPTS_PER_COMPANY_DAY,
   POS_PIN_ATTEMPTS_PER_REGISTER,
@@ -7,6 +8,7 @@ import {
 } from "../../models/Pos/constants";
 import {
   ALL_POS_PERMISSIONS,
+  POS_PERMISSION_LABELS,
   POS_SYSTEM_ROLE,
   POS_SYSTEM_ROLES,
   sanitizePermissions,
@@ -16,6 +18,7 @@ import { Role } from "../../models/Role/constants";
 import { hasRole } from "../../auth/permissions";
 import { getSessionCompanyId, getSessionUserId } from "../access/tenant";
 import { createRateLimiter, reserveAttempts } from "../security/rateLimit";
+import { logPosActivity } from "./activity";
 import { posPrisma, posRuleError, unwrap } from "./errors";
 import { isValidPin, pinLookupFor, verifyPosStaffToken } from "./pin";
 import { isRequestDeviceRevoked } from "./device";
@@ -231,14 +234,26 @@ export async function authorizeAction(
   const supervisor = unwrap(
     await posPrisma(context).posStaff.findFirst({
       where: { companyId: actor.companyId, pinLookup: pinLookupFor(actor.companyId, supervisorPin), isActive: true },
-      select: { id: true, maxDiscountPercent: true, role: { select: { permissions: true } } },
+      select: { id: true, displayName: true, maxDiscountPercent: true, role: { select: { permissions: true } } },
     }),
-  ) as { id: string; maxDiscountPercent: number | null; role: { permissions: unknown } | null } | null;
-  const allowed =
-    !!supervisor &&
-    sanitizePermissions(supervisor.role?.permissions).includes(permission) &&
-    (options.minDiscountPercent === undefined || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
-  if (!supervisor || !allowed) throw posRuleError("Ese PIN no puede autorizar esta acción.", "bad_supervisor_pin");
+  ) as { id: string; displayName: string; maxDiscountPercent: number | null; role: { permissions: unknown } | null } | null;
+  const hasKey = !!supervisor && sanitizePermissions(supervisor.role?.permissions).includes(permission);
+  const cap = supervisor?.maxDiscountPercent ?? 0;
+  const overCap = options.minDiscountPercent !== undefined && cap < options.minDiscountPercent;
+  if (!supervisor || !hasKey || overCap) {
+    // Bounded by the limiters above, like the wrong PINs of the lock screen.
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SUPERVISOR_DENIED,
+      summary: `${supervisor ? `El PIN de ${supervisor.displayName} no alcanzó` : "Escribió un PIN incorrecto"} para autorizar: ${POS_PERMISSION_LABELS[permission]}`,
+      metadata: { permission, supervisorId: supervisor?.id ?? null, minDiscountPercent: options.minDiscountPercent ?? null },
+    });
+    throw posRuleError(
+      hasKey && overCap
+        ? `Ese PIN autoriza descuentos de hasta ${cap} %. El tope se cambia en Panel → Personal.`
+        : "Ese PIN no puede autorizar esta acción.",
+      "bad_supervisor_pin",
+    );
+  }
   slot.release();
   return supervisor.id;
 }

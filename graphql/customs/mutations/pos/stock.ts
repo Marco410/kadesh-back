@@ -4,10 +4,13 @@ import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import {
   POS_ADJUST_MAX_LINES,
+  POS_ADJUSTMENT_REASON_LABELS,
   POS_ADJUSTMENT_REASONS,
+  POS_INCOMING_REASONS,
   POS_PRODUCT_TYPE,
   POS_QTY_SCALE,
   POS_STOCK_MOVEMENT_TYPE,
+  type PosAdjustmentReason,
 } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
 import { logActivity } from "../../../../utils/activity/logActivity";
@@ -59,6 +62,7 @@ const resolver = {
     requireBranch(actor, args.branchId);
     if (args.mode !== "set" && args.mode !== "add") throw posRuleError("Modo de ajuste no válido.", "bad_mode");
     if (!(POS_ADJUSTMENT_REASONS as readonly string[]).includes(args.reason)) throw posRuleError("Motivo no válido.", "bad_reason");
+    const reasonLabel = POS_ADJUSTMENT_REASON_LABELS[args.reason as PosAdjustmentReason];
     if (!args.lines.length) throw posRuleError("Agrega al menos un producto.", "empty");
     if (args.lines.length > POS_ADJUST_MAX_LINES) {
       throw posRuleError(`Hasta ${POS_ADJUST_MAX_LINES} productos por ajuste.`, "too_many_lines");
@@ -68,6 +72,9 @@ const resolver = {
         throw posRuleError("Hay una cantidad no válida.", "bad_quantity");
       }
       if (args.mode === "set" && line.valueMilli < 0) throw posRuleError("Un conteo no puede ser negativo.", "bad_quantity");
+      if (line.valueMilli < 0 && POS_INCOMING_REASONS.includes(args.reason)) {
+        throw posRuleError(`El motivo «${reasonLabel}» solo suma existencia.`, "bad_quantity");
+      }
     }
 
     const prisma = posPrisma(context);
@@ -100,15 +107,15 @@ const resolver = {
       reason: args.reason,
       note: (args.note ?? "").trim().slice(0, 300),
       staffId: actor.staffId,
-      // A count ("set") turns "sin contar" into a real stock.
-      markCounted: args.mode === "set",
+      // A count ("set") or the initial stock turns "sin contar" into a real stock.
+      markCounted: args.mode === "set" || args.reason === "initial",
       lines: args.lines.map((l) => ({ variantId: l.variantId, valueMilli: l.valueMilli, unitCostCents: byId.get(l.variantId)?.costCents ?? 0 })),
     });
 
     if (changed.length) {
       void logActivity(context, {
         type: ACTIVITY_EVENT.POS_STOCK_ADJUSTED,
-        summary: `Ajuste de inventario (${args.reason}): ${changed.length} productos`,
+        summary: `Ajuste de inventario (${reasonLabel}): ${changed.length} productos`,
         entityType: "PosBranch",
         entityId: args.branchId,
         metadata: { mode: args.mode, reason: args.reason, lines: changed.length, staffId: actor.staffId },
@@ -116,7 +123,7 @@ const resolver = {
       const first = byId.get(changed[0].variant)?.product?.name ?? "";
       logPosActivity(context, actor, {
         action: POS_ACTIVITY.STOCK_ADJUSTED,
-        summary: `${args.mode === "set" ? "Contó" : "Ajustó"} inventario (${args.reason}): ${changed.length === 1 ? `«${first}»` : `${changed.length} productos`}`,
+        summary: `${args.mode === "set" ? "Contó" : "Ajustó"} inventario (${reasonLabel}): ${changed.length === 1 ? `«${first}»` : `${changed.length} productos`}`,
         branchId: args.branchId,
         entityType: "PosBranch",
         entityId: args.branchId,

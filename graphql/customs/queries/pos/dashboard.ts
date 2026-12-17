@@ -72,9 +72,12 @@ const typeDefs = `
     totalCents: Int!
     salesCount: Int!
     withCustomerCount: Int!
-    "Only with cost.view: sales of lines that have a cost, and that cost."
+    "Only with cost.view: sales of lines that have a cost, VAT included (to tell how much of the sales is covered)."
     costedSalesCents: Int
-    costCents: Int
+    "Only with cost.view: those same sales without VAT."
+    costedNetSalesCents: Int
+    "Only with cost.view: costedNetSalesCents minus their cost, also without VAT."
+    profitCents: Int
   }
 
   "This period against the one before (same length): sales, distinct customers, units sold."
@@ -294,10 +297,13 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
        FROM "PosSale" s WHERE ${WHERE} GROUP BY 1`,
       ...base,
     ),
+    // Prices and costs are both typed with VAT, so profit takes it out of both. IEPS stays in: a
+    // shop that resells to the public does not get it back.
     canSeeCost
       ? prisma.$queryRawUnsafe(
           `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "salesCents",
-             COALESCE(ROUND(SUM(i."unitCostCents"::numeric * i."quantityMilli" / 1000)), 0)::int AS "costCents"
+             COALESCE(ROUND(SUM(i."lineTotalCents"::numeric * 10000 / (10000 + i."taxBps"))), 0)::int AS "netSalesCents",
+             COALESCE(ROUND(SUM((i."lineTotalCents" - i."unitCostCents"::numeric * i."quantityMilli" / 1000) * 10000 / (10000 + i."taxBps"))), 0)::int AS "profitCents"
            FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
            WHERE ${WHERE} AND i."unitCostCents" > 0 GROUP BY 1`,
           ...base,
@@ -384,7 +390,8 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
         salesCount: row?.salesCount ?? 0,
         withCustomerCount: row?.withCustomerCount ?? 0,
         costedSalesCents: canSeeCost ? cost?.salesCents ?? 0 : null,
-        costCents: canSeeCost ? cost?.costCents ?? 0 : null,
+        costedNetSalesCents: canSeeCost ? cost?.netSalesCents ?? 0 : null,
+        profitCents: canSeeCost ? cost?.profitCents ?? 0 : null,
       };
     }),
     heat: unwrap(heatRows) as any[],

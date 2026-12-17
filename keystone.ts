@@ -242,6 +242,8 @@ export default withSessionGuards(withAuth(
       // mandado como variable de la mutación importWhatsAppChatExport.
       bodyParser: { limit: "15mb" },
       apolloConfig: {
+        // Never send the server's stack to the browser, whatever NODE_ENV says.
+        includeStacktraceInErrorResponses: false,
         plugins: [
           // Con un token de "entrar como" no pasa ninguna mutación (solo lectura).
           impersonationReadOnlyPlugin,

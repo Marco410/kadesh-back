@@ -22362,9 +22362,18 @@ type PosInsightDay {
   salesCount: Int!
   withCustomerCount: Int!
 
-  """Only with cost.view: sales of lines that have a cost, and that cost."""
+  """
+  Only with cost.view: sales of lines that have a cost, VAT included (to tell how much of the sales is covered).
+  """
   costedSalesCents: Int
-  costCents: Int
+
+  """Only with cost.view: those same sales without VAT."""
+  costedNetSalesCents: Int
+
+  """
+  Only with cost.view: costedNetSalesCents minus their cost, also without VAT.
+  """
+  profitCents: Int
 }
 
 """

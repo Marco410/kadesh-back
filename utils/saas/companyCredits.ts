@@ -348,14 +348,16 @@ export async function ensureSaasCompanyCreditPeriod(
     throw error;
   }
 
-  const remaining = getPeriodRemaining(period);
+  // Each movement carries the balance right after it, not the final one.
+  let balance = 0;
   if (planAllowance > 0) {
+    balance += planAllowance;
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
       amount: planAllowance,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.SUBSCRIPTION,
       referenceId: subscription?.id ?? null,
       notes: "Monthly plan allowance",
@@ -363,12 +365,13 @@ export async function ensureSaasCompanyCreditPeriod(
   }
 
   if (posAllowance > 0) {
+    balance += posAllowance;
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
       amount: posAllowance,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
       referenceId: companyId,
       notes: "Monthly Kadesh POS AI credits",
@@ -376,12 +379,13 @@ export async function ensureSaasCompanyCreditPeriod(
   }
 
   if (purchasedBonus > 0) {
+    balance += purchasedBonus;
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PURCHASE,
       amount: purchasedBonus,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.COMPANY,
       referenceId: companyId,
       notes: "Purchased bonus credits (period init)",
@@ -389,12 +393,13 @@ export async function ensureSaasCompanyCreditPeriod(
   }
 
   if (legacyUsed > 0) {
+    balance = Math.max(0, balance - legacyUsed);
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.CONSUME_SYNC,
       amount: -legacyUsed,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       notes: "Migrated usage from SaasCompanyMonthlyLeadSync",
       metadata: { migrated: true },
     });

@@ -21181,7 +21181,18 @@ var POS_STOCK_MOVEMENT_TYPE_OPTIONS = [
   { label: "Existencia inicial", value: POS_STOCK_MOVEMENT_TYPE.INITIAL },
   { label: "Compra", value: POS_STOCK_MOVEMENT_TYPE.PURCHASE }
 ];
-var POS_ADJUSTMENT_REASONS = ["count", "waste", "theft", "damage", "found", "other"];
+var POS_ADJUSTMENT_REASONS = ["count", "waste", "theft", "damage", "found", "purchase", "initial", "other"];
+var POS_ADJUSTMENT_REASON_LABELS = {
+  count: "conteo",
+  waste: "merma",
+  theft: "robo",
+  damage: "da\xF1o",
+  found: "encontrado",
+  purchase: "compra",
+  initial: "inventario inicial",
+  other: "otro motivo"
+};
+var POS_INCOMING_REASONS = ["found", "purchase", "initial"];
 var POS_SHIFT_STATUS = { OPEN: "open", CLOSED: "closed" };
 var POS_SHIFT_STATUS_OPTIONS = [
   { label: "Abierto", value: POS_SHIFT_STATUS.OPEN },
@@ -21347,6 +21358,7 @@ var POS_ACTIVITY = {
   LOGIN_FAILED: { key: "auth.login_failed", category: POS_ACTIVITY_CATEGORY.ACCESS },
   PIN_UNLOCK: { key: "auth.pin_unlock", category: POS_ACTIVITY_CATEGORY.ACCESS },
   PIN_FAILED: { key: "auth.pin_failed", category: POS_ACTIVITY_CATEGORY.ACCESS },
+  SUPERVISOR_DENIED: { key: "auth.supervisor_denied", category: POS_ACTIVITY_CATEGORY.ACCESS },
   DEVICE_RENAMED: { key: "device.renamed", category: POS_ACTIVITY_CATEGORY.ACCESS },
   DEVICE_SIGNED_OUT: { key: "device.signed_out", category: POS_ACTIVITY_CATEGORY.ACCESS },
   // Shifts and cash
@@ -22451,6 +22463,23 @@ var POS_PERMISSION = {
   SETTINGS_MANAGE: "settings.manage"
 };
 var ALL_POS_PERMISSIONS = Object.values(POS_PERMISSION);
+var POS_PERMISSION_LABELS = {
+  "sale.create": "Vender y cobrar",
+  "sale.discount": "Aplicar descuento (hasta su tope)",
+  "sale.credit": "Vender fiado (dentro del l\xEDmite del cliente)",
+  "sale.cancel": "Cancelar ventas sin autorizaci\xF3n",
+  "shift.manage": "Abrir y cerrar turno de su caja",
+  "shift.manageAny": "Cerrar turnos de otros",
+  "cash.viewExpected": "Ver el efectivo esperado (sin corte a ciegas)",
+  "cash.move": "Entradas y salidas de efectivo sin autorizaci\xF3n",
+  "cost.view": "Ver costos y utilidad",
+  "catalog.edit": "Editar productos y precios",
+  "catalog.quickAdd": "Dar de alta productos desde la caja sin autorizaci\xF3n",
+  "stock.edit": "Ajustes de inventario y conteos",
+  "customers.edit": "Dar de alta clientes, l\xEDmites de cr\xE9dito y ajustes de saldo",
+  "reports.view": "Ver reportes",
+  "settings.manage": "Usuarios, roles y configuraci\xF3n"
+};
 var POS_SYSTEM_ROLE = {
   OWNER: "owner",
   MANAGER: "manager",
@@ -22894,11 +22923,23 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
   const supervisor = unwrap2(
     await posPrisma(context).posStaff.findFirst({
       where: { companyId: actor.companyId, pinLookup: pinLookupFor(actor.companyId, supervisorPin), isActive: true },
-      select: { id: true, maxDiscountPercent: true, role: { select: { permissions: true } } }
+      select: { id: true, displayName: true, maxDiscountPercent: true, role: { select: { permissions: true } } }
     })
   );
-  const allowed = !!supervisor && sanitizePermissions(supervisor.role?.permissions).includes(permission) && (options.minDiscountPercent === void 0 || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
-  if (!supervisor || !allowed) throw posRuleError("Ese PIN no puede autorizar esta acci\xF3n.", "bad_supervisor_pin");
+  const hasKey = !!supervisor && sanitizePermissions(supervisor.role?.permissions).includes(permission);
+  const cap = supervisor?.maxDiscountPercent ?? 0;
+  const overCap = options.minDiscountPercent !== void 0 && cap < options.minDiscountPercent;
+  if (!supervisor || !hasKey || overCap) {
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SUPERVISOR_DENIED,
+      summary: `${supervisor ? `El PIN de ${supervisor.displayName} no alcanz\xF3` : "Escribi\xF3 un PIN incorrecto"} para autorizar: ${POS_PERMISSION_LABELS[permission]}`,
+      metadata: { permission, supervisorId: supervisor?.id ?? null, minDiscountPercent: options.minDiscountPercent ?? null }
+    });
+    throw posRuleError(
+      hasKey && overCap ? `Ese PIN autoriza descuentos de hasta ${cap} %. El tope se cambia en Panel \u2192 Personal.` : "Ese PIN no puede autorizar esta acci\xF3n.",
+      "bad_supervisor_pin"
+    );
+  }
   slot.release();
   return supervisor.id;
 }
@@ -30347,50 +30388,54 @@ async function ensureSaasCompanyCreditPeriod(context, companyId) {
     if (created) return created;
     throw error;
   }
-  const remaining = getPeriodRemaining(period);
+  let balance = 0;
   if (planAllowance > 0) {
+    balance += planAllowance;
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
       amount: planAllowance,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.SUBSCRIPTION,
       referenceId: subscription?.id ?? null,
       notes: "Monthly plan allowance"
     });
   }
   if (posAllowance > 0) {
+    balance += posAllowance;
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
       amount: posAllowance,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
       referenceId: companyId,
       notes: "Monthly Kadesh POS AI credits"
     });
   }
   if (purchasedBonus > 0) {
+    balance += purchasedBonus;
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PURCHASE,
       amount: purchasedBonus,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.COMPANY,
       referenceId: companyId,
       notes: "Purchased bonus credits (period init)"
     });
   }
   if (legacyUsed > 0) {
+    balance = Math.max(0, balance - legacyUsed);
     await writeLedgerEntry(context, {
       companyId,
       periodId: period.id,
       type: COMPANY_CREDIT_LEDGER_TYPE.CONSUME_SYNC,
       amount: -legacyUsed,
-      balanceAfter: remaining,
+      balanceAfter: balance,
       notes: "Migrated usage from SaasCompanyMonthlyLeadSync",
       metadata: { migrated: true }
     });
@@ -45933,6 +45978,7 @@ var resolver47 = {
     requireBranch(actor, args.branchId);
     if (args.mode !== "set" && args.mode !== "add") throw posRuleError("Modo de ajuste no v\xE1lido.", "bad_mode");
     if (!POS_ADJUSTMENT_REASONS.includes(args.reason)) throw posRuleError("Motivo no v\xE1lido.", "bad_reason");
+    const reasonLabel = POS_ADJUSTMENT_REASON_LABELS[args.reason];
     if (!args.lines.length) throw posRuleError("Agrega al menos un producto.", "empty");
     if (args.lines.length > POS_ADJUST_MAX_LINES) {
       throw posRuleError(`Hasta ${POS_ADJUST_MAX_LINES} productos por ajuste.`, "too_many_lines");
@@ -45942,6 +45988,9 @@ var resolver47 = {
         throw posRuleError("Hay una cantidad no v\xE1lida.", "bad_quantity");
       }
       if (args.mode === "set" && line.valueMilli < 0) throw posRuleError("Un conteo no puede ser negativo.", "bad_quantity");
+      if (line.valueMilli < 0 && POS_INCOMING_REASONS.includes(args.reason)) {
+        throw posRuleError(`El motivo \xAB${reasonLabel}\xBB solo suma existencia.`, "bad_quantity");
+      }
     }
     const prisma = posPrisma(context);
     const variantIds = [...new Set(args.lines.map((l) => l.variantId))];
@@ -45972,14 +46021,14 @@ var resolver47 = {
       reason: args.reason,
       note: (args.note ?? "").trim().slice(0, 300),
       staffId: actor.staffId,
-      // A count ("set") turns "sin contar" into a real stock.
-      markCounted: args.mode === "set",
+      // A count ("set") or the initial stock turns "sin contar" into a real stock.
+      markCounted: args.mode === "set" || args.reason === "initial",
       lines: args.lines.map((l) => ({ variantId: l.variantId, valueMilli: l.valueMilli, unitCostCents: byId.get(l.variantId)?.costCents ?? 0 }))
     });
     if (changed.length) {
       void logActivity(context, {
         type: ACTIVITY_EVENT.POS_STOCK_ADJUSTED,
-        summary: `Ajuste de inventario (${args.reason}): ${changed.length} productos`,
+        summary: `Ajuste de inventario (${reasonLabel}): ${changed.length} productos`,
         entityType: "PosBranch",
         entityId: args.branchId,
         metadata: { mode: args.mode, reason: args.reason, lines: changed.length, staffId: actor.staffId }
@@ -45987,7 +46036,7 @@ var resolver47 = {
       const first = byId.get(changed[0].variant)?.product?.name ?? "";
       logPosActivity(context, actor, {
         action: POS_ACTIVITY.STOCK_ADJUSTED,
-        summary: `${args.mode === "set" ? "Cont\xF3" : "Ajust\xF3"} inventario (${args.reason}): ${changed.length === 1 ? `\xAB${first}\xBB` : `${changed.length} productos`}`,
+        summary: `${args.mode === "set" ? "Cont\xF3" : "Ajust\xF3"} inventario (${reasonLabel}): ${changed.length === 1 ? `\xAB${first}\xBB` : `${changed.length} productos`}`,
         branchId: args.branchId,
         entityType: "PosBranch",
         entityId: args.branchId,
@@ -48172,7 +48221,8 @@ Recibes UNA foto de un ticket, nota o factura de un proveedor (lo que la tienda 
 Haz la lista de los productos comprados.
 Reglas:
 - Un rengl\xF3n por partida del ticket. "quantity" es lo que se compr\xF3, en piezas (si dice "caja de 12", pon 12 piezas y el costo por pieza).
-- "unitCost": precio pagado por pieza (o por kg/l), en pesos, con decimales. "lineTotal": importe de la partida en pesos.
+- "unitCost": precio pagado por pieza (o por kg/l), en pesos, con decimales y CON IVA incluido. "lineTotal": importe de la partida en pesos, tambi\xE9n con IVA.
+- Si el documento trae los precios sin IVA y lo suma al final (subtotal, IVA, total), agrega a cada partida el IVA que le toca seg\xFAn el documento; las partidas con tasa 0 o exentas quedan igual. Si no queda claro qu\xE9 partidas llevan IVA, deja su precio como viene y m\xE1rcalas con "uncertain": true.
 - "name": producto y presentaci\xF3n como vienen; expande abreviaturas obvias (p. ej. "COCA 600" \u2192 "Coca-Cola 600 ml") solo si es claro.
 - "supplier": nombre del proveedor; "folio": n\xFAmero del ticket o factura; "date": fecha en formato AAAA-MM-DD; "total": total del ticket en pesos.
 - Si algo no se lee bien, pon tu mejor lectura con "uncertain": true. No inventes partidas.
@@ -68288,7 +68338,7 @@ var resolver163 = {
     const userId = getSessionUserId(context.session);
     const companyId = getSessionCompanyId(context.session);
     if (!userId || !companyId) {
-      return { companyId: null, canActivate: false, app: null, actor: null, actorError: "no_session", branches: [] };
+      return { companyId: null, canActivate: false, app: null, actor: null, actorError: userId ? "no_company" : "no_session", branches: [] };
     }
     const device = registerDeviceClaim(context.session);
     const registerDeviceId = device?.rid ?? null;
@@ -68766,9 +68816,12 @@ var typeDefs167 = `
     totalCents: Int!
     salesCount: Int!
     withCustomerCount: Int!
-    "Only with cost.view: sales of lines that have a cost, and that cost."
+    "Only with cost.view: sales of lines that have a cost, VAT included (to tell how much of the sales is covered)."
     costedSalesCents: Int
-    costCents: Int
+    "Only with cost.view: those same sales without VAT."
+    costedNetSalesCents: Int
+    "Only with cost.view: costedNetSalesCents minus their cost, also without VAT."
+    profitCents: Int
   }
 
   "This period against the one before (same length): sales, distinct customers, units sold."
@@ -68963,9 +69016,12 @@ async function insights(_root, args, context) {
        FROM "PosSale" s WHERE ${WHERE} GROUP BY 1`,
       ...base
     ),
+    // Prices and costs are both typed with VAT, so profit takes it out of both. IEPS stays in: a
+    // shop that resells to the public does not get it back.
     canSeeCost2 ? prisma.$queryRawUnsafe(
       `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "salesCents",
-             COALESCE(ROUND(SUM(i."unitCostCents"::numeric * i."quantityMilli" / 1000)), 0)::int AS "costCents"
+             COALESCE(ROUND(SUM(i."lineTotalCents"::numeric * 10000 / (10000 + i."taxBps"))), 0)::int AS "netSalesCents",
+             COALESCE(ROUND(SUM((i."lineTotalCents" - i."unitCostCents"::numeric * i."quantityMilli" / 1000) * 10000 / (10000 + i."taxBps"))), 0)::int AS "profitCents"
            FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
            WHERE ${WHERE} AND i."unitCostCents" > 0 GROUP BY 1`,
       ...base
@@ -69050,7 +69106,8 @@ async function insights(_root, args, context) {
         salesCount: row?.salesCount ?? 0,
         withCustomerCount: row?.withCustomerCount ?? 0,
         costedSalesCents: canSeeCost2 ? cost?.salesCents ?? 0 : null,
-        costCents: canSeeCost2 ? cost?.costCents ?? 0 : null
+        costedNetSalesCents: canSeeCost2 ? cost?.netSalesCents ?? 0 : null,
+        profitCents: canSeeCost2 ? cost?.profitCents ?? 0 : null
       };
     }),
     heat: unwrap2(heatRows),
@@ -73960,6 +74017,8 @@ var keystone_default = withSessionGuards(withAuth(
       // mandado como variable de la mutación importWhatsAppChatExport.
       bodyParser: { limit: "15mb" },
       apolloConfig: {
+        // Never send the server's stack to the browser, whatever NODE_ENV says.
+        includeStacktraceInErrorResponses: false,
         plugins: [
           // Con un token de "entrar como" no pasa ninguna mutación (solo lectura).
           impersonationReadOnlyPlugin,

@@ -45,6 +45,7 @@ Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 - **Precio desactualizado**: la caja manda en cada partida el precio que mostró (`unitPriceCents`). Si ya cambió, la venta no se cobra: responde `price_changed` con los precios actuales en `extensions.prices` y la caja corrige el carrito. Un reintento de una venta ya guardada (`clientUuid`) se responde antes de esta revisión. Sin `unitPriceCents` (cajas con la versión anterior) se cobra el precio actual.
 - **Idempotencia**: `PosSale.clientUuid` es único y lo crea la caja una vez por venta. Un reintento regresa la misma venta.
 - **Folio** por sucursal: `folioSeries-000123`, de `PosBranch.nextFolio`, que solo mueve la sentencia de la venta. Los folios salen consecutivos y sin huecos, incluso con ventas simultáneas.
+- **Utilidad**: el costo se captura con IVA, como viene en el ticket del proveedor, y la utilidad bruta del Resumen quita el IVA de la venta y del costo con la tasa de cada partida. El IEPS no se quita. Solo cuenta lo vendido con costo capturado.
 - **Precios congelados**: la partida copia nombre, precio, costo e impuestos del momento.
 - **Nada se borra**: ninguna lista acepta `delete` por la API. Las ventas se cancelan (solo mientras su turno sigue abierto; después es devolución, que llega en fase 2) y los productos se desactivan.
 - **Días del negocio**: los reportes usan la zona horaria de la sucursal (`utils/pos/time.ts`).
@@ -96,6 +97,8 @@ Se leen con `posActivityLog` (50 por página, filtros por persona, tipo, disposi
 ## Inventario sin capturarlo
 
 - **«Sin contar»**: mientras `PosStock.countedAt` está vacío (o no existe la fila), la caja vende sin revisar existencia y la cantidad puede quedar negativa. Un conteo (`posAdjustStock` con `mode: "set"`) o una importación con existencia lo marca como contado. Desde ese momento, vender más de lo que hay se rechaza, salvo que el producto tenga `sellWithoutStock`.
+- **Ajustes** (`posAdjustStock`): los motivos `found`, `purchase` e `initial` solo suman. `initial` (inventario inicial) marca el producto como contado, igual que un conteo; con los demás motivos sigue «sin contar» y se puede vender aunque la existencia quede negativa, hasta que alguien lo cuente.
+- **PIN de autorización**: cada rechazo queda en Actividad (`auth.supervisor_denied`) con lo que se quería autorizar. Para un descuento, el tope de quien autoriza también cuenta.
 - **Alta rápida en la caja** (`posQuickAddProduct`): un código desconocido se da de alta con nombre y precio sin detener la venta. Sin `catalog.quickAdd` o `catalog.edit` pide el PIN de alguien con `catalog.edit` (si no, un producto de $1 se saltaría el tope de descuento); el gerente trae el permiso y el cajero no. Un código que ya existe se devuelve sin pedir PIN. El producto queda con `needsReview` hasta que el dueño lo guarde desde el panel.
 - **Conteo por estante**: el front suma los escaneos de un estante y los manda como conteo (`set`). El kárdex guarda la diferencia real.
 - Pendiente para fases siguientes: el catálogo compartido de Kadesh por código de barras, la precarga desde Open Food Facts y la lectura de notas de proveedor con Kadesh AI.
@@ -130,4 +133,4 @@ Las listas grandes no piden relaciones a-muchos por fila. El catálogo del panel
 
 ## Pruebas y demo
 
-`pnpm pos:seed-demo` crea en la base de dev una tienda con 201 productos y un usuario con PIN para cada rol. El script dice las credenciales y no corre con `KADESH_ENV=prod`.
+`pnpm db:seed` agrega los planes, los paquetes de créditos y la tienda demo (ver `utils/seed/README.md`). `pnpm pos:seed-demo` crea solo la tienda demo en la base de dev: 201 productos y un PIN por rol en la empresa de la cuenta admin del seed. El script dice los PIN y no corre con `KADESH_ENV=prod`.

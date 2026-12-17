@@ -6,8 +6,8 @@ import { costFieldAccess, createdAtField, posCompanyField, prismaBlock, updatedA
 
 /**
  * What is actually sold and counted: price, cost, SKU, barcodes and stock hang from here.
- * Money in MXN cents, taxes included. `costCents` is the moving average cost; only roles with
- * `cost.view` read it.
+ * Money in MXN cents, taxes included, also `costCents` (what the supplier charged, with VAT). Only
+ * roles with `cost.view` read the cost.
  */
 export default list({
   access: posCatalogAccess,

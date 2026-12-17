@@ -81,7 +81,8 @@ const resolver = {
     const userId = getSessionUserId(context.session);
     const companyId = getSessionCompanyId(context.session);
     if (!userId || !companyId) {
-      return { companyId: null, canActivate: false, app: null, actor: null, actorError: "no_session", branches: [] };
+      // An expired session is not an account without a business: the app signs in again.
+      return { companyId: null, canActivate: false, app: null, actor: null, actorError: userId ? "no_company" : "no_session", branches: [] };
     }
     // A register device is locked until a PIN or the account password: it still gets its own
     // register (name, branch, open shift) and the business look, for the lock screen.
