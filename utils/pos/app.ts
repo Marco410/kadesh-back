@@ -110,7 +110,10 @@ export async function assertPosWritable(context: KeystoneContext, companyId: str
   const { status } = await getPosAppState(context, companyId);
   if (!status) throw posRuleError("Este negocio aún no activa Kadesh POS.", "not_activated");
   if (!isCompanyAppWritable(status)) {
-    throw posRuleError("La caja está pausada. Avisa al dueño del negocio.", "paused");
+    throw posRuleError(
+      "Kadesh POS está en solo lectura: puedes consultar, pero no vender ni editar. Para reactivarlo, el dueño de la cuenta elige un plan en Plan y pago.",
+      "paused",
+    );
   }
 }
 

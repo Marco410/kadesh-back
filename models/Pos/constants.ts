@@ -356,5 +356,8 @@ export const POS_ACTIVITY = {
   BUSINESS_CHANGED: { key: "business.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   LOYALTY_PROGRAM_CHANGED: { key: "loyalty.program_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   PLAN_CHANGED: { key: "billing.plan_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  CREDITS_PURCHASED: { key: "billing.credits_purchased", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  /** Kadesh's team changed the access by hand in Operaciones (extend trial, pause, activate, cancel). */
+  ACCESS_CHANGED: { key: "billing.access_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
 } as const;
 export type PosActivityAction = (typeof POS_ACTIVITY)[keyof typeof POS_ACTIVITY];

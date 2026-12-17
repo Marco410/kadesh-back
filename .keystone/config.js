@@ -21389,7 +21389,10 @@ var POS_ACTIVITY = {
   REGISTER_CHANGED: { key: "register.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   BUSINESS_CHANGED: { key: "business.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   LOYALTY_PROGRAM_CHANGED: { key: "loyalty.program_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
-  PLAN_CHANGED: { key: "billing.plan_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS }
+  PLAN_CHANGED: { key: "billing.plan_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  CREDITS_PURCHASED: { key: "billing.credits_purchased", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  /** Kadesh's team changed the access by hand in Operaciones (extend trial, pause, activate, cancel). */
+  ACCESS_CHANGED: { key: "billing.access_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS }
 };
 
 // models/Saas/SaasPlan/SaasPlan.ts
@@ -22344,87 +22347,16 @@ async function assertPosWritable(context, companyId) {
   const { status } = await getPosAppState(context, companyId);
   if (!status) throw posRuleError("Este negocio a\xFAn no activa Kadesh POS.", "not_activated");
   if (!isCompanyAppWritable(status)) {
-    throw posRuleError("La caja est\xE1 pausada. Avisa al due\xF1o del negocio.", "paused");
+    throw posRuleError(
+      "Kadesh POS est\xE1 en solo lectura: puedes consultar, pero no vender ni editar. Para reactivarlo, el due\xF1o de la cuenta elige un plan en Plan y pago.",
+      "paused"
+    );
   }
 }
 async function assertPosReadable(context, companyId) {
   const { status } = await getPosAppState(context, companyId);
   if (!isCompanyAppReadable(status)) throw posRuleError("Este negocio no tiene Kadesh POS activo.", "not_activated");
 }
-
-// models/Saas/SaasCompanyApp/SaasCompanyApp.ts
-var SaasCompanyApp_default = (0, import_core112.list)({
-  access: {
-    operation: {
-      query: ({ session: session2 }) => isPlatformAdmin(session2) || !!getSessionCompanyId(session2),
-      create: adminOnly,
-      update: adminOnly,
-      delete: nobody
-    },
-    filter: {
-      query: ({ session: session2 }) => {
-        if (isPlatformAdmin(session2)) return true;
-        const companyId = getSessionCompanyId(session2);
-        return companyId ? { company: { id: { equals: companyId } } } : false;
-      }
-    }
-  },
-  graphql: { maxTake: 100 },
-  ui: {
-    label: "Apps de la empresa",
-    listView: {
-      initialColumns: ["company", "app", "status", "trialEndsAt", "graceEndsAt", "planName", "currentPeriodEnd"]
-    }
-  },
-  db: {
-    extendPrismaSchema: (schema) => schema.replace(/\n\}\s*$/, "\n  @@unique([companyId, app])\n}")
-  },
-  hooks: {
-    afterOperation: ({ item, originalItem }) => {
-      clearPosAppStateCache(item?.companyId ?? originalItem?.companyId ?? null);
-    }
-  },
-  fields: {
-    company: (0, import_fields112.relationship)({ ref: "SaasCompany", many: false }),
-    app: (0, import_fields112.select)({ type: "string", options: COMPANY_APP_OPTIONS, validation: { isRequired: true } }),
-    status: (0, import_fields112.select)({
-      type: "string",
-      options: COMPANY_APP_STATUS_OPTIONS,
-      defaultValue: COMPANY_APP_STATUS.TRIAL,
-      validation: { isRequired: true }
-    }),
-    trialEndsAt: (0, import_fields112.timestamp)(),
-    graceEndsAt: (0, import_fields112.timestamp)(),
-    planName: (0, import_fields112.text)(),
-    /**
-     * Paid plan (Stripe subscription). Only the server writes these: `posSubscribe` and the Stripe
-     * webhook (utils/pos/billing.ts). `plan*` are a snapshot of what was contracted.
-     */
-    plan: (0, import_fields112.relationship)({ ref: "SaasPlan", many: false }),
-    planCost: (0, import_fields112.float)(),
-    planFrequency: (0, import_fields112.text)(),
-    planCurrency: (0, import_fields112.text)(),
-    planStripePriceId: (0, import_fields112.text)(),
-    /** Who pays: the account whose card and Stripe customer are used. */
-    billingUser: (0, import_fields112.relationship)({ ref: "User", many: false }),
-    paymentMethod: (0, import_fields112.relationship)({ ref: "SaasPaymentMethod", many: false }),
-    stripeCustomerId: (0, import_fields112.text)({ db: { isNullable: true } }),
-    stripeSubscriptionId: (0, import_fields112.text)({ isIndexed: "unique", db: { isNullable: true } }),
-    currentPeriodEnd: (0, import_fields112.timestamp)(),
-    /** The owner cancelled: it keeps working until `currentPeriodEnd`, then turns read-only. */
-    cancelAtPeriodEnd: (0, import_fields112.checkbox)({ defaultValue: false }),
-    activatedAt: (0, import_fields112.timestamp)({ defaultValue: { kind: "now" } }),
-    /**
-     * First day of the paid plan. Its monthly AI credits renew on this day, not on the 1st
-     * (utils/pos/creditCycle.ts). Empty during the trial. Written by `applyPosSubscription`.
-     */
-    creditsAnchorAt: (0, import_fields112.timestamp)({ db: { isNullable: true } }),
-    createdAt: (0, import_fields112.timestamp)({ defaultValue: { kind: "now" } })
-  }
-});
-
-// models/Pos/PosBranch/PosBranch.ts
-var import_core113 = require("@keystone-6/core");
 
 // models/Pos/permissions.ts
 var POS_PERMISSION = {
@@ -22999,6 +22931,114 @@ function logPosActivityForSession(context, companyId, input) {
     )
   ).catch((error) => console.error("[pos] could not write activity:", input.action.key, error));
 }
+
+// models/Saas/SaasCompanyApp/SaasCompanyApp.ts
+var dayMx = new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", year: "numeric", timeZone: "America/Mexico_City" });
+function accessChangeSummary(status, trialEndsAt) {
+  switch (status) {
+    case COMPANY_APP_STATUS.TRIAL:
+      return trialEndsAt ? `Dio prueba hasta el ${dayMx.format(new Date(trialEndsAt))}` : "Dio prueba sin fecha de fin";
+    case COMPANY_APP_STATUS.ACTIVE:
+      return "Activ\xF3 la caja sin cobro";
+    case COMPANY_APP_STATUS.READ_ONLY:
+      return "Paus\xF3 las ventas";
+    case COMPANY_APP_STATUS.CANCELLED:
+      return "Cancel\xF3 el acceso";
+    case COMPANY_APP_STATUS.GRACE:
+      return "Dio un periodo de gracia";
+    default:
+      return "Cambi\xF3 el acceso";
+  }
+}
+var SaasCompanyApp_default = (0, import_core112.list)({
+  access: {
+    operation: {
+      query: ({ session: session2 }) => isPlatformAdmin(session2) || !!getSessionCompanyId(session2),
+      create: adminOnly,
+      update: adminOnly,
+      delete: nobody
+    },
+    filter: {
+      query: ({ session: session2 }) => {
+        if (isPlatformAdmin(session2)) return true;
+        const companyId = getSessionCompanyId(session2);
+        return companyId ? { company: { id: { equals: companyId } } } : false;
+      }
+    }
+  },
+  graphql: { maxTake: 100 },
+  ui: {
+    label: "Apps de la empresa",
+    listView: {
+      initialColumns: ["company", "app", "status", "trialEndsAt", "graceEndsAt", "planName", "currentPeriodEnd"]
+    }
+  },
+  db: {
+    extendPrismaSchema: (schema) => schema.replace(/\n\}\s*$/, "\n  @@unique([companyId, app])\n}")
+  },
+  hooks: {
+    afterOperation: ({ operation, item, originalItem, context }) => {
+      clearPosAppStateCache(item?.companyId ?? originalItem?.companyId ?? null);
+      if (operation === "update" && item?.app === COMPANY_APP.POS && item.companyId) {
+        const changed = item.status !== originalItem?.status || String(item.trialEndsAt ?? "") !== String(originalItem?.trialEndsAt ?? "");
+        if (changed) {
+          logPosActivity(
+            context,
+            { companyId: item.companyId, userId: getSessionUserId(context.session), staffId: null, staffName: "Equipo Kadesh" },
+            {
+              action: POS_ACTIVITY.ACCESS_CHANGED,
+              summary: accessChangeSummary(item.status, item.trialEndsAt),
+              entityType: "SaasCompanyApp",
+              entityId: item.id,
+              registerId: null,
+              metadata: { from: originalItem?.status ?? null, to: item.status ?? null }
+            }
+          );
+        }
+      }
+    }
+  },
+  fields: {
+    company: (0, import_fields112.relationship)({ ref: "SaasCompany", many: false }),
+    app: (0, import_fields112.select)({ type: "string", options: COMPANY_APP_OPTIONS, validation: { isRequired: true } }),
+    status: (0, import_fields112.select)({
+      type: "string",
+      options: COMPANY_APP_STATUS_OPTIONS,
+      defaultValue: COMPANY_APP_STATUS.TRIAL,
+      validation: { isRequired: true }
+    }),
+    trialEndsAt: (0, import_fields112.timestamp)(),
+    graceEndsAt: (0, import_fields112.timestamp)(),
+    planName: (0, import_fields112.text)(),
+    /**
+     * Paid plan (Stripe subscription). Only the server writes these: `posSubscribe` and the Stripe
+     * webhook (utils/pos/billing.ts). `plan*` are a snapshot of what was contracted.
+     */
+    plan: (0, import_fields112.relationship)({ ref: "SaasPlan", many: false }),
+    planCost: (0, import_fields112.float)(),
+    planFrequency: (0, import_fields112.text)(),
+    planCurrency: (0, import_fields112.text)(),
+    planStripePriceId: (0, import_fields112.text)(),
+    /** Who pays: the account whose card and Stripe customer are used. */
+    billingUser: (0, import_fields112.relationship)({ ref: "User", many: false }),
+    paymentMethod: (0, import_fields112.relationship)({ ref: "SaasPaymentMethod", many: false }),
+    stripeCustomerId: (0, import_fields112.text)({ db: { isNullable: true } }),
+    stripeSubscriptionId: (0, import_fields112.text)({ isIndexed: "unique", db: { isNullable: true } }),
+    currentPeriodEnd: (0, import_fields112.timestamp)(),
+    /** The owner cancelled: it keeps working until `currentPeriodEnd`, then turns read-only. */
+    cancelAtPeriodEnd: (0, import_fields112.checkbox)({ defaultValue: false }),
+    activatedAt: (0, import_fields112.timestamp)({ defaultValue: { kind: "now" } }),
+    /**
+     * First day of the paid plan. Its monthly AI credits renew on this day, not on the 1st
+     * (utils/pos/creditCycle.ts). Empty during the trial. Written by `applyPosSubscription`.
+     */
+    creditsAnchorAt: (0, import_fields112.timestamp)({ db: { isNullable: true } }),
+    createdAt: (0, import_fields112.timestamp)({ defaultValue: { kind: "now" } })
+  }
+});
+
+// models/Pos/PosBranch/PosBranch.ts
+var import_core113 = require("@keystone-6/core");
 
 // utils/pos/activityHooks.ts
 var ACTION = {
@@ -31820,6 +31860,27 @@ var BillingError = class extends Error {
     this.name = "BillingError";
   }
 };
+var STRIPE_INTERVAL = { monthly: "month", annual: "year", weekly: "week" };
+async function assertStripePriceMatchesPlan(plan) {
+  if (!plan.stripePriceId) throw new BillingError("Ese plan a\xFAn no se puede contratar. Escr\xEDbenos a soporte.", "plan_no_price");
+  const price = await stripe_default.prices.retrieve(plan.stripePriceId);
+  const interval = STRIPE_INTERVAL[(plan.frequency ?? "").toLowerCase()];
+  const matches = price.active !== false && price.unit_amount === Math.round((plan.cost ?? 0) * 100) && String(price.currency ?? "").toLowerCase() === String(plan.currency || "mxn").toLowerCase() && (!interval || price.recurring?.interval === interval && (price.recurring?.interval_count ?? 1) === 1);
+  if (!matches) {
+    console.error("[billing] plan price differs from Stripe:", {
+      plan: plan.name,
+      priceId: plan.stripePriceId,
+      planCents: Math.round((plan.cost ?? 0) * 100),
+      stripeCents: price.unit_amount,
+      stripeInterval: price.recurring?.interval ?? null,
+      active: price.active
+    });
+    throw new BillingError(
+      "Este plan tiene un precio distinto en el sistema de cobro, as\xED que no se cobr\xF3 nada. Escr\xEDbenos a soporte y lo corregimos.",
+      "price_mismatch"
+    );
+  }
+}
 async function retrieveSubscription(stripeSubscriptionId) {
   return stripe_default.subscriptions.retrieve(stripeSubscriptionId, {
     expand: ["latest_invoice.confirmation_secret", "pending_setup_intent"]
@@ -32386,6 +32447,7 @@ var resolver8 = {
           }
         );
       }
+      await assertStripePriceMatchesPlan(plan);
       const paymentMethod = await context.sudo().query.SaasPaymentMethod.findOne({
         where: { id: input.paymentMethodId },
         query: "id stripePaymentMethodId"
@@ -46673,7 +46735,9 @@ async function applyPosSubscription(context, row, subscription, meta) {
   if (!sameTime(graceEndsAt, row.graceEndsAt)) data.graceEndsAt = graceEndsAt;
   if (!sameTime(currentPeriodEnd, row.currentPeriodEnd)) data.currentPeriodEnd = currentPeriodEnd;
   if (cancelAtPeriodEnd !== Boolean(row.cancelAtPeriodEnd)) data.cancelAtPeriodEnd = cancelAtPeriodEnd;
-  if (status === COMPANY_APP_STATUS.ACTIVE && row.trialEndsAt) data.trialEndsAt = null;
+  const trialEndUnix = stripeStatus === "trialing" ? subscription.trial_end : null;
+  const trialEndsAt = typeof trialEndUnix === "number" ? new Date(trialEndUnix * 1e3) : status === COMPANY_APP_STATUS.ACTIVE ? null : row.trialEndsAt;
+  if (!sameTime(trialEndsAt, row.trialEndsAt)) data.trialEndsAt = trialEndsAt;
   const wasRunning = row.status === COMPANY_APP_STATUS.ACTIVE || row.status === COMPANY_APP_STATUS.GRACE;
   if (stripeStatus === "active" && (!row.creditsAnchorAt || !wasRunning)) {
     const anchorUnix = subscription.billing_cycle_anchor;
@@ -46780,6 +46844,7 @@ function invoiceKind(invoice, failed) {
 
 // utils/pos/aiCredits.ts
 var POS_AI_CREDITS_KIND = "pos_ai_credits";
+var POS_CREDITS_PAYMENT_NOTE = "Kadesh POS \xB7 ";
 var POS_AI_CREDITS_TYPEDEFS = `
   type PosAiCreditPack {
     id: ID!
@@ -46894,6 +46959,15 @@ async function settlePosCreditPurchase(context, paymentIntent, source = ACTIVITY
     metadata: { credits, paymentIntentId: paymentIntent.id, amount: paymentIntent.amount, app: PLAN_APP.POS },
     source
   });
+  const activity = {
+    action: POS_ACTIVITY.CREDITS_PURCHASED,
+    summary: `Compr\xF3 ${credits} cr\xE9ditos de Kadesh IA`,
+    entityType: "SaasPayment",
+    entityId: payment?.id ?? null,
+    amountCents: typeof paymentIntent.amount === "number" ? paymentIntent.amount : null
+  };
+  if (context.session) logPosActivityForSession(context, companyId, activity);
+  else logPosActivity(context, { companyId, userId: payment?.userId ?? null, staffId: null, staffName: "" }, activity);
   return true;
 }
 
@@ -46935,6 +47009,17 @@ var typeDefs53 = `
     staff: Int!
   }
 
+  type PosPlanChangePreview {
+    "What is charged today: the prorated difference (0 during the trial or when the new plan costs less)."
+    chargeTodayCents: Int!
+    "What stays in favor of the business when the new plan costs less (Stripe discounts it from the next charges)."
+    creditCents: Int!
+    "Still in the trial: nothing is charged until nextChargeAt."
+    trialing: Boolean!
+    nextChargeAt: String
+    nextChargeCents: Int!
+  }
+
   type PosBilling {
     status: String
     trialEndsAt: String
@@ -46954,7 +47039,12 @@ var typeDefs53 = `
 `;
 var definition49 = `
   posBilling: PosBilling!
+  posPlanChangePreview(planId: ID!): PosPlanChangePreview!
 `;
+var previewAttempts = createRateLimiter({ limit: 30, windowMs: 60 * 60 * 1e3 });
+function isProration(line) {
+  return Boolean(line?.proration ?? line?.parent?.subscription_item_details?.proration);
+}
 async function requireBillingAdmin(context) {
   const userId = getSessionUserId(context.session);
   const companyId = getSessionCompanyId(context.session);
@@ -46995,7 +47085,10 @@ var resolver49 = {
         select: POS_PLAN_SELECT
       }),
       prisma.saasPayment.findMany({
-        where: { plan: { app: PLAN_APP.POS }, user: { companyId } },
+        where: {
+          user: { companyId },
+          OR: [{ plan: { app: PLAN_APP.POS } }, { planId: null, notes: { startsWith: POS_CREDITS_PAYMENT_NOTE } }]
+        },
         orderBy: { createdAt: "desc" },
         take: 12,
         select: { id: true, amount: true, status: true, createdAt: true, notes: true }
@@ -47029,6 +47122,53 @@ var resolver49 = {
         note: p.notes ?? null
       }))
     };
+  },
+  posPlanChangePreview: async (_root, { planId }, context) => {
+    const { companyId } = await requireBillingAdmin(context);
+    if (!previewAttempts.hit(companyId).ok) throw posRuleError("Demasiados intentos. Espera unos minutos.", "rate_limited");
+    const row = await findPosAppRow(context, companyId);
+    if (!row?.stripeSubscriptionId) throw posRuleError("A\xFAn no tienes un plan contratado.", "not_subscribed");
+    const plan = await findSellablePosPlan(context, planId);
+    const nextChargeCents = toCents(plan.cost);
+    try {
+      const subscription = await stripe_default.subscriptions.retrieve(row.stripeSubscriptionId);
+      const periodEnd = stripePeriodEnd(subscription);
+      if (subscription.status === "trialing") {
+        const trialEnd = typeof subscription.trial_end === "number" ? subscription.trial_end : periodEnd;
+        return {
+          chargeTodayCents: 0,
+          creditCents: 0,
+          trialing: true,
+          nextChargeAt: typeof trialEnd === "number" ? new Date(trialEnd * 1e3).toISOString() : null,
+          nextChargeCents
+        };
+      }
+      const itemId = subscription.items?.data?.[0]?.id;
+      if (!itemId) throw posRuleError("No encontramos tu plan en Stripe. Escr\xEDbenos a soporte.", "no_item");
+      const preview = await stripe_default.invoices.createPreview({
+        customer: subscription.customer,
+        subscription: subscription.id,
+        subscription_details: {
+          items: [{ id: itemId, price: plan.stripePriceId }],
+          proration_behavior: "always_invoice",
+          proration_date: Math.floor(Date.now() / 1e3)
+        }
+      });
+      const prorations = (preview.lines?.data ?? []).filter(isProration);
+      const prorated = prorations.reduce((sum, line) => sum + (typeof line.amount === "number" ? line.amount : 0), 0);
+      const newPeriodEnd = prorations.filter((line) => typeof line.amount === "number" && line.amount > 0 && typeof line.period?.end === "number").reduce((latest, line) => Math.max(latest ?? 0, line.period.end), null);
+      const nextCharge = newPeriodEnd ?? (typeof periodEnd === "number" ? periodEnd : null);
+      return {
+        chargeTodayCents: Math.max(0, prorated),
+        creditCents: Math.max(0, -prorated),
+        trialing: false,
+        nextChargeAt: nextCharge ? new Date(nextCharge * 1e3).toISOString() : null,
+        nextChargeCents
+      };
+    } catch (error) {
+      if (error?.extensions) throw error;
+      throw posRuleError(stripeErrorMessage(error), "stripe_error");
+    }
   }
 };
 var billing_default = { typeDefs: typeDefs53, definition: definition49, resolver: resolver49 };
@@ -47098,12 +47238,21 @@ async function saveCard(context, userId, customerId, stripePaymentMethodId) {
     throw error;
   }
 }
+async function checkPlanPrice(plan) {
+  try {
+    await assertStripePriceMatchesPlan(plan);
+  } catch (error) {
+    if (error instanceof BillingError) throw posRuleError(error.message, error.reason);
+    throw error;
+  }
+}
 async function syncFromStripe(context, row, reason) {
   const subscription = await retrieveSubscription(requireSubscription(row));
   const status = await applyPosSubscription(context, row, subscription, { source: ACTIVITY_SOURCE.SYSTEM, reason });
   const invoice = subscription.latest_invoice;
   if (invoice && typeof invoice === "object" && invoice.status === "paid") {
-    await recordPosInvoice(context, row, invoice, { failed: false, source: ACTIVITY_SOURCE.SYSTEM });
+    const fresh2 = (row.companyId ? await findPosAppRow(context, row.companyId) : null) ?? row;
+    await recordPosInvoice(context, fresh2, invoice, { failed: false, source: ACTIVITY_SOURCE.SYSTEM });
   }
   const pending2 = pendingConfirmation(subscription);
   return { status, clientSecret: pending2?.clientSecret ?? null, intent: pending2?.intent ?? null, message: null };
@@ -47138,6 +47287,7 @@ var resolver50 = {
     const plan = await findSellablePosPlan(context, planId);
     await assertFitsTier(context, companyId, tierOfPlan(plan));
     return withStripe2(async () => {
+      await checkPlanPrice(plan);
       if (row.stripeSubscriptionId) {
         const existing = await stripe_default.subscriptions.retrieve(row.stripeSubscriptionId);
         if (["active", "trialing", "past_due"].includes(existing.status)) {
@@ -47249,6 +47399,7 @@ var resolver50 = {
     if (plan.id === row.planId) throw posRuleError("Ya est\xE1s en ese plan.", "same_plan");
     await assertFitsTier(context, companyId, tierOfPlan(plan));
     return withStripe2(async () => {
+      await checkPlanPrice(plan);
       const current = await stripe_default.subscriptions.retrieve(subscriptionId);
       const itemId = current.items?.data?.[0]?.id;
       if (!itemId) throw posRuleError("No encontramos tu plan en Stripe. Escr\xEDbenos a soporte.", "no_item");
@@ -47307,7 +47458,7 @@ var resolver50 = {
         customer: customerId,
         payment_method: card.stripeId,
         payment_method_types: ["card"],
-        description: `Kadesh POS \xB7 ${pack.name}`,
+        description: `${POS_CREDITS_PAYMENT_NOTE}${pack.name}`,
         metadata: { kind: POS_AI_CREDITS_KIND, app: PLAN_APP.POS, companyId, userId, packId: pack.id, packName: pack.name, credits: String(pack.creditsToAdd) }
       });
       await context.sudo().query.SaasPayment.createOne({
@@ -47318,7 +47469,7 @@ var resolver50 = {
           amount: String(amount2 / 100),
           status: "pending",
           processorStripeChargeId: intent.id,
-          notes: `Kadesh POS \xB7 ${pack.name} (+${pack.creditsToAdd} cr\xE9ditos de IA)`
+          notes: `${POS_CREDITS_PAYMENT_NOTE}${pack.name}`
         },
         query: "id"
       });
@@ -73023,9 +73174,10 @@ async function handlePosInvoice(context, event, stripeSubscriptionId) {
   const invoice = event.data?.object;
   const failed = event.type === "invoice.payment_failed";
   const occurredAt = eventDate(event);
-  await recordPosInvoice(context, row, invoice, { failed, source: ACTIVITY_SOURCE.WEBHOOK, occurredAt });
   const subscription = await retrieveSubscription(stripeSubscriptionId);
   await applyPosSubscription(context, row, subscription, { source: ACTIVITY_SOURCE.WEBHOOK, occurredAt, reason: event.type });
+  const fresh2 = (row.companyId ? await findPosAppRow(context, row.companyId) : null) ?? row;
+  await recordPosInvoice(context, fresh2, invoice, { failed, source: ACTIVITY_SOURCE.WEBHOOK, occurredAt });
   return true;
 }
 async function handlePosSubscriptionChange(context, event) {

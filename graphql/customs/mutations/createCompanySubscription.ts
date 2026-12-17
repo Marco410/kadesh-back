@@ -14,6 +14,7 @@ import {
   subscriptionPriceId,
 } from "../../../utils/saas/negociosBilling";
 import {
+  assertStripePriceMatchesPlan,
   chargeFirstInvoice,
   pendingConfirmation,
   retrieveSubscription,
@@ -326,6 +327,9 @@ const resolver = {
           },
         );
       }
+
+      // Stripe must charge what the plan shows; a mismatched price stops here, before any charge.
+      await assertStripePriceMatchesPlan(plan);
 
       // 4. Get SaasPaymentMethod
       const paymentMethod = (await context.sudo().query.SaasPaymentMethod.findOne({

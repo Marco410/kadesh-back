@@ -2,6 +2,7 @@ import type { KeystoneContext } from "@keystone-6/core/types";
 import { ACTIVITY_SOURCE } from "../models/ActivityEvent/constants";
 import {
   applyPosSubscription,
+  findPosAppRow,
   findPosAppRowBySubscription,
   recordPosInvoice,
   retrieveSubscription,
@@ -33,9 +34,11 @@ export async function handlePosInvoice(
   const invoice = event.data?.object as AnyObject;
   const failed = event.type === "invoice.payment_failed";
   const occurredAt = eventDate(event);
-  await recordPosInvoice(context, row, invoice, { failed, source: ACTIVITY_SOURCE.WEBHOOK, occurredAt });
   const subscription = await retrieveSubscription(stripeSubscriptionId);
   await applyPosSubscription(context, row, subscription, { source: ACTIVITY_SOURCE.WEBHOOK, occurredAt, reason: event.type });
+  // Recorded with the row as it is now: a plan change's charge belongs to the new plan.
+  const fresh = (row.companyId ? await findPosAppRow(context, row.companyId) : null) ?? row;
+  await recordPosInvoice(context, fresh, invoice, { failed, source: ACTIVITY_SOURCE.WEBHOOK, occurredAt });
   return true;
 }
 

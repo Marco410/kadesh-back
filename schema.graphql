@@ -17306,6 +17306,7 @@ type Query {
   posDashboard(branchId: ID!, days: Int): PosDashboard!
   posDashboardInsights(branchId: ID!, days: Int): PosDashboardInsights!
   posBilling: PosBilling!
+  posPlanChangePreview(planId: ID!): PosPlanChangePreview!
   posSearchCustomers(q: String, withBalance: Boolean, includeInactive: Boolean, inactiveOnly: Boolean, take: Int, skip: Int): PosCustomerPage!
   posCustomerSummary: PosCustomerSummary!
   posCustomerProfile(id: ID!): PosCustomerDetail!
@@ -22464,6 +22465,23 @@ type PosBillingUsage {
   branches: Int!
   registers: Int!
   staff: Int!
+}
+
+type PosPlanChangePreview {
+  """
+  What is charged today: the prorated difference (0 during the trial or when the new plan costs less).
+  """
+  chargeTodayCents: Int!
+
+  """
+  What stays in favor of the business when the new plan costs less (Stripe discounts it from the next charges).
+  """
+  creditCents: Int!
+
+  """Still in the trial: nothing is charged until nextChargeAt."""
+  trialing: Boolean!
+  nextChargeAt: String
+  nextChargeCents: Int!
 }
 
 type PosBilling {

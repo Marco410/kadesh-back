@@ -7,7 +7,7 @@ import Stripe from "../../../../utils/intregrations/stripe";
 import { ACTIVITY_EVENT, ACTIVITY_SOURCE } from "../../../../models/ActivityEvent/constants";
 import { COMPANY_APP_STATUS, effectiveCompanyAppStatus } from "../../../../models/Saas/SaasCompanyApp/constants";
 import { logActivity } from "../../../../utils/activity/logActivity";
-import { BillingError, saveStripeCard } from "../../../../utils/saas/stripeBilling";
+import { BillingError, assertStripePriceMatchesPlan, saveStripeCard } from "../../../../utils/saas/stripeBilling";
 import { createRateLimiter } from "../../../../utils/security/rateLimit";
 import { clearPosAppStateCache } from "../../../../utils/pos/app";
 import {
@@ -23,7 +23,7 @@ import {
   type PosAppRow,
 } from "../../../../utils/pos/billing";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
-import { POS_AI_CREDITS_KIND, settlePosCreditPurchase } from "../../../../utils/pos/aiCredits";
+import { POS_AI_CREDITS_KIND, POS_CREDITS_PAYMENT_NOTE, settlePosCreditPurchase } from "../../../../utils/pos/aiCredits";
 import { PLAN_APP } from "../../../../models/Saas/SaasPlan/constants";
 import { requireBillingAdmin } from "../../queries/pos/billing";
 
@@ -116,13 +116,25 @@ async function saveCard(context: KeystoneContext, userId: string, customerId: st
   }
 }
 
+/** Stripe must charge what the plan shows: a mismatched price stops before any charge. */
+async function checkPlanPrice(plan: Parameters<typeof assertStripePriceMatchesPlan>[0]) {
+  try {
+    await assertStripePriceMatchesPlan(plan);
+  } catch (error) {
+    if (error instanceof BillingError) throw posRuleError(error.message, error.reason);
+    throw error;
+  }
+}
+
 /** Re-reads the subscription from Stripe and writes what it says (state, first charge). */
 async function syncFromStripe(context: KeystoneContext, row: PosAppRow, reason: string) {
   const subscription = await retrieveSubscription(requireSubscription(row));
   const status = await applyPosSubscription(context, row, subscription, { source: ACTIVITY_SOURCE.SYSTEM, reason });
   const invoice = subscription.latest_invoice;
   if (invoice && typeof invoice === "object" && invoice.status === "paid") {
-    await recordPosInvoice(context, row, invoice, { failed: false, source: ACTIVITY_SOURCE.SYSTEM });
+    // After a plan change the charge belongs to the new plan, which `applyPosSubscription` just wrote.
+    const fresh = (row.companyId ? await findPosAppRow(context, row.companyId) : null) ?? row;
+    await recordPosInvoice(context, fresh, invoice, { failed: false, source: ACTIVITY_SOURCE.SYSTEM });
   }
   const pending = pendingConfirmation(subscription);
   return { status, clientSecret: pending?.clientSecret ?? null, intent: pending?.intent ?? null, message: null };
@@ -174,6 +186,7 @@ const resolver = {
     await assertFitsTier(context, companyId, tierOfPlan(plan));
 
     return withStripe(async () => {
+      await checkPlanPrice(plan);
       if (row.stripeSubscriptionId) {
         const existing = (await Stripe.subscriptions.retrieve(row.stripeSubscriptionId)) as AnyObject;
         if (["active", "trialing", "past_due"].includes(existing.status)) {
@@ -296,6 +309,7 @@ const resolver = {
     if (plan.id === row.planId) throw posRuleError("Ya estás en ese plan.", "same_plan");
     await assertFitsTier(context, companyId, tierOfPlan(plan));
     return withStripe(async () => {
+      await checkPlanPrice(plan);
       const current = (await Stripe.subscriptions.retrieve(subscriptionId)) as AnyObject;
       const itemId = current.items?.data?.[0]?.id;
       if (!itemId) throw posRuleError("No encontramos tu plan en Stripe. Escríbenos a soporte.", "no_item");
@@ -366,7 +380,7 @@ const resolver = {
         customer: customerId,
         payment_method: card.stripeId,
         payment_method_types: ["card"],
-        description: `Kadesh POS · ${pack.name}`,
+        description: `${POS_CREDITS_PAYMENT_NOTE}${pack.name}`,
         metadata: { kind: POS_AI_CREDITS_KIND, app: PLAN_APP.POS, companyId, userId, packId: pack.id, packName: pack.name, credits: String(pack.creditsToAdd) },
       })) as AnyObject;
       await context.sudo().query.SaasPayment.createOne({
@@ -377,7 +391,7 @@ const resolver = {
           amount: String(amount / 100),
           status: "pending",
           processorStripeChargeId: intent.id,
-          notes: `Kadesh POS · ${pack.name} (+${pack.creditsToAdd} créditos de IA)`,
+          notes: `${POS_CREDITS_PAYMENT_NOTE}${pack.name}`,
         },
         query: "id",
       });

@@ -23,6 +23,45 @@ export class BillingError extends Error {
   }
 }
 
+const STRIPE_INTERVAL: Record<string, string> = { monthly: "month", annual: "year", weekly: "week" };
+
+/**
+ * Refuses to sell a plan whose Stripe price charges something else than the plan says (amount,
+ * currency or period): a price id copied from another plan would charge the wrong amount, and
+ * the person sees one price and pays another. One Stripe call, only when someone contracts or
+ * changes plan.
+ */
+export async function assertStripePriceMatchesPlan(plan: {
+  name?: string | null;
+  cost?: number | null;
+  currency?: string | null;
+  frequency?: string | null;
+  stripePriceId?: string | null;
+}): Promise<void> {
+  if (!plan.stripePriceId) throw new BillingError("Ese plan aún no se puede contratar. Escríbenos a soporte.", "plan_no_price");
+  const price = (await Stripe.prices.retrieve(plan.stripePriceId)) as AnyObject;
+  const interval = STRIPE_INTERVAL[(plan.frequency ?? "").toLowerCase()];
+  const matches =
+    price.active !== false &&
+    price.unit_amount === Math.round((plan.cost ?? 0) * 100) &&
+    String(price.currency ?? "").toLowerCase() === String(plan.currency || "mxn").toLowerCase() &&
+    (!interval || (price.recurring?.interval === interval && (price.recurring?.interval_count ?? 1) === 1));
+  if (!matches) {
+    console.error("[billing] plan price differs from Stripe:", {
+      plan: plan.name,
+      priceId: plan.stripePriceId,
+      planCents: Math.round((plan.cost ?? 0) * 100),
+      stripeCents: price.unit_amount,
+      stripeInterval: price.recurring?.interval ?? null,
+      active: price.active,
+    });
+    throw new BillingError(
+      "Este plan tiene un precio distinto en el sistema de cobro, así que no se cobró nada. Escríbenos a soporte y lo corregimos.",
+      "price_mismatch",
+    );
+  }
+}
+
 /** Asks Stripe for the subscription and its last invoice (used after the browser confirms a card). */
 export async function retrieveSubscription(stripeSubscriptionId: string): Promise<AnyObject> {
   return Stripe.subscriptions.retrieve(stripeSubscriptionId, {

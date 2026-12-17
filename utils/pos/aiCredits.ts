@@ -7,6 +7,8 @@ import { logActivity } from "../activity/logActivity";
 import { getRemainingCredits } from "../helpers/tech/remaining_credits";
 import { grantPosAiAllowance, grantPurchaseCredits } from "../saas/companyCredits";
 import { posPrisma, unwrap } from "./errors";
+import { logPosActivity, logPosActivityForSession } from "./activity";
+import { POS_ACTIVITY } from "../../models/Pos/constants";
 
 /**
  * Kadesh AI credits seen from the POS. The pool is the company's (shared with Negocios); the POS
@@ -20,6 +22,9 @@ import { posPrisma, unwrap } from "./errors";
  */
 
 export const POS_AI_CREDITS_KIND = "pos_ai_credits";
+
+/** Start of the note of a package bought from the POS: "Plan y pago" lists those charges by it. */
+export const POS_CREDITS_PAYMENT_NOTE = "Kadesh POS · ";
 
 export type PosCreditPack = {
   id: string;
@@ -169,5 +174,15 @@ export async function settlePosCreditPurchase(
     metadata: { credits, paymentIntentId: paymentIntent.id, amount: paymentIntent.amount, app: PLAN_APP.POS },
     source,
   });
+  // The owner's log and Operaciones read PosActivity. From the webhook there is no session: the payer.
+  const activity = {
+    action: POS_ACTIVITY.CREDITS_PURCHASED,
+    summary: `Compró ${credits} créditos de Kadesh IA`,
+    entityType: "SaasPayment",
+    entityId: payment?.id ?? null,
+    amountCents: typeof paymentIntent.amount === "number" ? paymentIntent.amount : null,
+  };
+  if (context.session) logPosActivityForSession(context, companyId, activity);
+  else logPosActivity(context, { companyId, userId: payment?.userId ?? null, staffId: null, staffName: "" }, activity);
   return true;
 }

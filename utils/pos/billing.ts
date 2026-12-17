@@ -201,7 +201,13 @@ export async function applyPosSubscription(
   if (!sameTime(graceEndsAt, row.graceEndsAt)) data.graceEndsAt = graceEndsAt;
   if (!sameTime(currentPeriodEnd, row.currentPeriodEnd)) data.currentPeriodEnd = currentPeriodEnd;
   if (cancelAtPeriodEnd !== Boolean(row.cancelAtPeriodEnd)) data.cancelAtPeriodEnd = cancelAtPeriodEnd;
-  if (status === COMPANY_APP_STATUS.ACTIVE && row.trialEndsAt) data.trialEndsAt = null;
+  // A plan taken during the trial is "active" but Stripe has not charged yet: `trialEndsAt` keeps
+  // the day of the first charge, so the owner and Operaciones can tell it from a paying business.
+  // Once Stripe charges ("active") it is cleared.
+  const trialEndUnix = stripeStatus === "trialing" ? subscription.trial_end : null;
+  const trialEndsAt =
+    typeof trialEndUnix === "number" ? new Date(trialEndUnix * 1000) : status === COMPANY_APP_STATUS.ACTIVE ? null : row.trialEndsAt;
+  if (!sameTime(trialEndsAt, row.trialEndsAt)) data.trialEndsAt = trialEndsAt;
 
   // The plan starts being paid: its month of AI credits counts from here. Not while Stripe still
   // says "trialing" (plan taken during the trial), nor on renewals, plan changes or a late payment.
