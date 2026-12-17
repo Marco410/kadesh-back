@@ -30,7 +30,8 @@ import { localToday } from "../../../../utils/pos/time";
  *
  * 1. Same `clientUuid` already saved → return that sale (the register retried).
  * 2. Read the shift, the variants and their stock; price everything here (never trust the
- *    front's totals), check discounts and payments.
+ *    front's totals), check discounts and payments. If the register showed another price, nothing
+ *    is charged and it gets the current ones (`price_changed`): the customer was told another total.
  * 3. ONE SQL statement with data-modifying CTEs: take the folio, insert sale, lines, payments,
  *    move stock and write the kárdex. Postgres runs a statement atomically, so a failure undoes
  *    all of it, folio included. No interactive transaction (see utils/store/orders.ts): one
@@ -64,6 +65,8 @@ const typeDefs = `
     "Thousandths: 1 piece = 1000, 0.250 kg = 250."
     quantityMilli: Int!
     discountCents: Int
+    "The price the register showed. If it is not the current one, nothing is charged (price_changed)."
+    unitPriceCents: Int
   }
 
   input PosCheckoutPaymentInput {
@@ -91,7 +94,7 @@ const definition = `
   posCheckout(input: PosCheckoutInput!): PosTicket!
 `;
 
-type LineInput = { variantId: string; quantityMilli: number; discountCents?: number | null };
+type LineInput = { variantId: string; quantityMilli: number; discountCents?: number | null; unitPriceCents?: number | null };
 type CheckoutInput = {
   clientUuid: string;
   shiftId: string;
@@ -365,6 +368,24 @@ const resolver = {
     const stockByVariant = new Map<string, { id: string; quantityMilli: number; counted: boolean }>(
       (unwrap(stockRows) as any[]).map((s) => [s.variantId, { id: s.id, quantityMilli: s.quantityMilli, counted: !!s.countedAt }]),
     );
+
+    const changedPrices = new Map<string, { variantId: string; priceCents: number; from: number; name: string }>();
+    for (const line of input.lines) {
+      const variant = variantById.get(line.variantId);
+      if (!variant || line.unitPriceCents == null || line.unitPriceCents === variant.priceCents) continue;
+      const name = variant.title ? `${variant.product?.name ?? ""} ${variant.title}` : variant.product?.name ?? "";
+      changedPrices.set(variant.id, { variantId: variant.id, priceCents: variant.priceCents, from: line.unitPriceCents, name });
+    }
+    if (changedPrices.size) {
+      const changed = [...changedPrices.values()];
+      throw posRuleError(
+        changed.length === 1
+          ? `«${changed[0].name}» cambió de ${formatPosMoney(changed[0].from)} a ${formatPosMoney(changed[0].priceCents)}. Aún no se cobró: revisa el nuevo total.`
+          : `Cambió el precio de ${changed.length} productos del carrito. Aún no se cobró: revisa el nuevo total.`,
+        "price_changed",
+        { prices: changed.map(({ variantId, priceCents }) => ({ variantId, priceCents })) },
+      );
+    }
 
     const saleId = randomUUID();
     let pricedLines = input.lines.map((line, index) => {

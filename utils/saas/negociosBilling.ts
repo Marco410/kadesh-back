@@ -183,6 +183,18 @@ async function activate(
   ) as { id: string } | null;
   if (existing) return { subscriptionId: existing.id, paymentId: null, created: false, planName: plan.name ?? "" };
 
+  // The same subscription with another plan, now paid: whoever changes plan is staying, so a
+  // cancellation scheduled before no longer applies. Not for a plan already written (above): there
+  // a scheduled cancellation is the person's latest decision. Also covers 3D Secure and the webhook.
+  if (subscription.cancel_at_period_end) {
+    try {
+      await Stripe.subscriptions.update(stripeSubscriptionId, { cancel_at_period_end: false });
+    } catch (error) {
+      // The plan is paid: it is written anyway, and the person can still use "Reanudar".
+      console.error("[negocios] could not clear the scheduled cancellation:", stripeSubscriptionId, error);
+    }
+  }
+
   // What the company had: replaced now that the new plan is paid.
   const previous = value(
     await prisma.saasCompanySubscription.findMany({

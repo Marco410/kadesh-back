@@ -1,4 +1,4 @@
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { logPosActivity, mxn } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
@@ -13,7 +13,7 @@ import {
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
 import { normalizeSearchText } from "../../../../utils/helpers/normalizeSearchText";
 import { isUniqueViolation } from "../../../../utils/store/orders";
-import { requireBranch, requirePosActor, requirePosPermission } from "../../../../utils/pos/actor";
+import { authorizeAction, requireBranch, requirePosActor, requirePosPermission } from "../../../../utils/pos/actor";
 import { assertPosWritable } from "../../../../utils/pos/app";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { applyStockChange } from "../../../../utils/pos/stock";
@@ -27,13 +27,18 @@ import { stockForVariants, toCatalogItem, VARIANT_CATALOG_SELECT } from "../../.
  * - posImportProducts: up to `POS_IMPORT_MAX_ROWS` rows from a CSV/Excel (the front splits the
  *   file). A row matches an existing variant by SKU or barcode and updates its price and cost;
  *   otherwise it creates the product. Initial stock goes through the kárdex (`initial`).
+ *   A batch is one transaction: all of it is saved or none. With `importKey` (same file, same
+ *   batch → same key) the new rows get ids derived from it, so sending a batch again after a lost
+ *   answer updates those products instead of creating them twice, even without SKU or barcode.
  *
  * - posQuickAddProduct: at the counter, a code that is not in the catalog is added with just a
- *   name and a price, without stopping the sale. Anyone who can sell can do it; the product is
+ *   name and a price, without stopping the sale. It needs `catalog.quickAdd` (or `catalog.edit`);
+ *   without it, the PIN of someone with `catalog.edit`: typing the price is setting it, so on its
+ *   own it would be a way around the discount cap. The product is
  *   marked `needsReview` so the owner completes category, cost and stock later. Its stock starts
  *   "sin contar", so it sells right away.
  *
- * Queries: save ~4–8 (one per variant written); import ~8 per batch, whatever its size;
+ * Queries: save ~4–8 (one per variant written); import ~9 per batch, whatever its size;
  * quick add 3–4.
  */
 
@@ -100,14 +105,22 @@ const typeDefs = `
 `;
 
 const definition = `
-  posQuickAddProduct(branchId: ID!, name: String!, priceCents: Int!, barcode: String, type: String, unit: String): PosCatalogItem!
+  posQuickAddProduct(branchId: ID!, name: String!, priceCents: Int!, barcode: String, type: String, unit: String, supervisorPin: String): PosCatalogItem!
   posSaveProduct(input: PosProductInput!): PosSaveProductResult!
-  posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!): PosImportResult!
+  posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!, importKey: String): PosImportResult!
 `;
 
 const TYPES = new Set<string>(POS_PRODUCT_TYPE_OPTIONS.map((o) => o.value));
 const UNITS = new Set<string>(POS_UNIT_OPTIONS.map((o) => o.value));
 const MAX_PRICE = 100_000_000;
+
+const IMPORT_KEY_RE = /^[0-9a-zA-Z:-]{8,100}$/;
+
+/** A UUID-shaped id that is always the same for the same text. */
+function derivedId(text: string): string {
+  const h = createHash("sha256").update(text).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
 
 type VariantInput = {
   id?: string | null;
@@ -159,7 +172,7 @@ function connectOrNull(id: string | null | undefined, isUpdate: boolean) {
 const resolver = {
   posQuickAddProduct: async (
     _root: unknown,
-    args: { branchId: string; name: string; priceCents: number; barcode?: string | null; type?: string | null; unit?: string | null },
+    args: { branchId: string; name: string; priceCents: number; barcode?: string | null; type?: string | null; unit?: string | null; supervisorPin?: string | null },
     context: KeystoneContext,
   ) => {
     const actor = await requirePosActor(context);
@@ -193,6 +206,15 @@ const resolver = {
     // Someone else added it a moment ago (two registers, same new product).
     const already = await existingByCode();
     if (already) return already;
+
+    const authorizedById = await authorizeAction(
+      context,
+      actor,
+      POS_PERMISSION.CATALOG_EDIT,
+      args.supervisorPin,
+      "Para dar de alta un producto con su precio hace falta el PIN de un gerente o del dueño.",
+      { actorAllowed: actor.permissions.has(POS_PERMISSION.CATALOG_QUICK_ADD) || actor.permissions.has(POS_PERMISSION.CATALOG_EDIT) },
+    );
 
     const type = args.type || POS_PRODUCT_TYPE.PIECE;
     const variantId = randomUUID();
@@ -233,6 +255,7 @@ const resolver = {
       entityType: "PosProduct",
       entityId: (created as { id: string }).id,
       amountCents: args.priceCents,
+      authorizedById,
     });
     return toCatalogItem(variant, undefined, canSeeCost);
   },
@@ -371,7 +394,7 @@ const resolver = {
 
   posImportProducts: async (
     _root: unknown,
-    { branchId, rows }: { branchId: string; rows: any[] },
+    { branchId, rows, importKey }: { branchId: string; rows: any[]; importKey?: string | null },
     context: KeystoneContext,
   ) => {
     const actor = await requirePosActor(context);
@@ -380,6 +403,7 @@ const resolver = {
     requireBranch(actor, branchId);
     if (!rows.length) return { created: 0, updated: 0, skipped: 0, errors: [] };
     if (rows.length > POS_IMPORT_MAX_ROWS) throw posRuleError(`Hasta ${POS_IMPORT_MAX_ROWS} filas por lote.`, "too_many_rows");
+    if (importKey && !IMPORT_KEY_RE.test(importKey)) throw posRuleError("Importación no válida. Vuelve a elegir el archivo.", "bad_import_key");
 
     const prisma = posPrisma(context);
     const companyId = actor.companyId;
@@ -436,114 +460,137 @@ const resolver = {
       });
     });
 
-    // Existing variants by SKU or barcode (two queries for the whole batch).
+    // Ids of the rows that will be created: always the same for the same batch of the same file.
+    const idFor = (kind: "product" | "variant", row: number) =>
+      importKey ? derivedId(`${companyId}:${branchId}:${importKey}:${row}:${kind}`) : randomUUID();
+    const variantIdByRow = new Map(clean.map((c) => [c.row, idFor("variant", c.row)]));
+
+    // Existing variants by SKU or barcode, or saved by this same batch before (three queries).
     const skus = clean.map((c) => c.sku).filter((s): s is string => !!s);
     const codes = clean.map((c) => c.barcode).filter((s): s is string => !!s);
-    const [bySku, byCode] = await Promise.all([
+    const [bySku, byCode, byBatch] = await Promise.all([
       skus.length ? prisma.posVariant.findMany({ where: { companyId, sku: { in: skus } }, select: { id: true, sku: true } }) : [],
       codes.length ? prisma.posBarcode.findMany({ where: { companyId, code: { in: codes } }, select: { code: true, variantId: true } }) : [],
+      importKey && clean.length ? prisma.posVariant.findMany({ where: { companyId, id: { in: [...variantIdByRow.values()] } }, select: { id: true } }) : [],
     ]);
+    const savedBefore = new Set<string>((unwrap(byBatch) as any[]).map((v) => v.id));
     const skuToVariant = new Map<string, string>((unwrap(bySku) as any[]).map((v) => [v.sku, v.id]));
     const codeToVariant = new Map<string, string>((unwrap(byCode) as any[]).map((b) => [b.code, b.variantId]));
 
     const updates: Array<{ id: string; priceCents: number; costCents: number }> = [];
     const toCreate: Clean[] = [];
     for (const c of clean) {
-      const existingId = (c.sku && skuToVariant.get(c.sku)) || (c.barcode && codeToVariant.get(c.barcode)) || null;
+      const rowId = variantIdByRow.get(c.row)!;
+      const existingId = (savedBefore.has(rowId) && rowId) || (c.sku && skuToVariant.get(c.sku)) || (c.barcode && codeToVariant.get(c.barcode)) || null;
       if (existingId) updates.push({ id: existingId, priceCents: c.priceCents, costCents: c.costCents });
       else toCreate.push(c);
     }
 
     // Categories and brands by name: create the missing ones, then read all (4 queries).
-    async function namesToIds(model: "posCategory" | "posBrand", names: string[]): Promise<Map<string, string>> {
+    const namesToIds = async (tx: any, model: "posCategory" | "posBrand", names: string[]): Promise<Map<string, string>> => {
       const unique = [...new Set(names)];
       if (!unique.length) return new Map();
-      const found = unwrap(await prisma[model].findMany({ where: { companyId, name: { in: unique } }, select: { id: true, name: true } })) as any[];
+      const found = unwrap(await tx[model].findMany({ where: { companyId, name: { in: unique } }, select: { id: true, name: true } })) as any[];
       const have = new Set(found.map((f) => f.name));
       const missing = unique.filter((n) => !have.has(n));
       if (missing.length) {
         const created = missing.map((name) => ({ id: randomUUID(), companyId, name }));
-        unwrap(await prisma[model].createMany({ data: created }));
+        unwrap(await tx[model].createMany({ data: created }));
         found.push(...created);
       }
       return new Map(found.map((f) => [f.name, f.id]));
-    }
-    const [categoryIds, brandIds] = await Promise.all([
-      namesToIds("posCategory", toCreate.map((c) => c.category).filter((n): n is string => !!n)),
-      namesToIds("posBrand", toCreate.map((c) => c.brand).filter((n): n is string => !!n)),
-    ]);
+    };
 
-    let created = 0;
-    if (toCreate.length) {
-      const products: any[] = [];
-      const variants: any[] = [];
-      const barcodes: any[] = [];
-      const stockLines: Array<{ variantId: string; valueMilli: number; unitCostCents: number }> = [];
-      // Rows without a kárdex movement: a minimum, or a stock of exactly 0 (counted, nothing to move).
-      const minLines: Array<{ variantId: string; minMilli: number; counted: boolean }> = [];
-      for (const c of toCreate) {
-        const productId = randomUUID();
-        const variantId = randomUUID();
-        products.push({
-          id: productId,
-          companyId,
-          name: c.name,
-          nameSearch: normalizeSearchText(c.name),
-          type: c.type,
-          unit: c.unit,
-          taxBps: c.taxBps,
-          categoryId: c.category ? categoryIds.get(c.category) ?? null : null,
-          brandId: c.brand ? brandIds.get(c.brand) ?? null : null,
-        });
-        variants.push({ id: variantId, companyId, productId, sku: c.sku, priceCents: c.priceCents, costCents: c.costCents });
-        if (c.barcode) barcodes.push({ id: randomUUID(), companyId, variantId, code: c.barcode });
-        if (c.stockMilli > 0) stockLines.push({ variantId, valueMilli: c.stockMilli, unitCostCents: c.costCents });
-        const countedZero = c.stockGiven && c.stockMilli === 0;
-        if (c.minMilli > 0 || countedZero) minLines.push({ variantId, minMilli: c.minMilli, counted: countedZero });
-      }
-      unwrap(await prisma.posProduct.createMany({ data: products }));
-      unwrap(await prisma.posVariant.createMany({ data: variants }));
-      if (barcodes.length) unwrap(await prisma.posBarcode.createMany({ data: barcodes }));
-      if (stockLines.length) {
-        await applyStockChange(prisma, {
-          companyId,
-          branchId,
-          mode: "add",
-          type: POS_STOCK_MOVEMENT_TYPE.INITIAL,
-          reason: "import",
-          note: "Importación",
-          staffId: actor.staffId,
-          markCounted: true,
-          lines: stockLines,
-        });
-      }
-      if (minLines.length) {
-        unwrap(
-          await prisma.$executeRawUnsafe(
-            `INSERT INTO "PosStock" ("id", "company", "variant", "branch", "quantityMilli", "minMilli", "updatedAt", "countedAt")
-             SELECT gen_random_uuid()::text, $1::text, m."variant", $2::text, 0, m."min", now(), CASE WHEN m."counted" THEN now() ELSE NULL END
-             FROM jsonb_to_recordset($3::jsonb) AS m("variant" text, "min" int, "counted" boolean)
-             ON CONFLICT ("variant", "branch") DO UPDATE SET "minMilli" = EXCLUDED."minMilli"`,
+    const save = async (tx: any): Promise<number> => {
+      const [categoryIds, brandIds] = await Promise.all([
+        namesToIds(tx, "posCategory", toCreate.map((c) => c.category).filter((n): n is string => !!n)),
+        namesToIds(tx, "posBrand", toCreate.map((c) => c.brand).filter((n): n is string => !!n)),
+      ]);
+
+      let created = 0;
+      if (toCreate.length) {
+        const products: any[] = [];
+        const variants: any[] = [];
+        const barcodes: any[] = [];
+        const stockLines: Array<{ variantId: string; valueMilli: number; unitCostCents: number }> = [];
+        // Rows without a kárdex movement: a minimum, or a stock of exactly 0 (counted, nothing to move).
+        const minLines: Array<{ variantId: string; minMilli: number; counted: boolean }> = [];
+        for (const c of toCreate) {
+          const productId = idFor("product", c.row);
+          const variantId = variantIdByRow.get(c.row)!;
+          products.push({
+            id: productId,
+            companyId,
+            name: c.name,
+            nameSearch: normalizeSearchText(c.name),
+            type: c.type,
+            unit: c.unit,
+            taxBps: c.taxBps,
+            categoryId: c.category ? categoryIds.get(c.category) ?? null : null,
+            brandId: c.brand ? brandIds.get(c.brand) ?? null : null,
+          });
+          variants.push({ id: variantId, companyId, productId, sku: c.sku, priceCents: c.priceCents, costCents: c.costCents });
+          if (c.barcode) barcodes.push({ id: randomUUID(), companyId, variantId, code: c.barcode });
+          if (c.stockMilli > 0) stockLines.push({ variantId, valueMilli: c.stockMilli, unitCostCents: c.costCents });
+          const countedZero = c.stockGiven && c.stockMilli === 0;
+          if (c.minMilli > 0 || countedZero) minLines.push({ variantId, minMilli: c.minMilli, counted: countedZero });
+        }
+        unwrap(await tx.posProduct.createMany({ data: products }));
+        unwrap(await tx.posVariant.createMany({ data: variants }));
+        if (barcodes.length) unwrap(await tx.posBarcode.createMany({ data: barcodes }));
+        if (stockLines.length) {
+          await applyStockChange(tx, {
             companyId,
             branchId,
-            JSON.stringify(minLines.map((m) => ({ variant: m.variantId, min: m.minMilli, counted: m.counted }))),
+            mode: "add",
+            type: POS_STOCK_MOVEMENT_TYPE.INITIAL,
+            reason: "import",
+            note: "Importación",
+            staffId: actor.staffId,
+            markCounted: true,
+            lines: stockLines,
+          });
+        }
+        if (minLines.length) {
+          unwrap(
+            await tx.$executeRawUnsafe(
+              `INSERT INTO "PosStock" ("id", "company", "variant", "branch", "quantityMilli", "minMilli", "updatedAt", "countedAt")
+               SELECT gen_random_uuid()::text, $1::text, m."variant", $2::text, 0, m."min", now(), CASE WHEN m."counted" THEN now() ELSE NULL END
+               FROM jsonb_to_recordset($3::jsonb) AS m("variant" text, "min" int, "counted" boolean)
+               ON CONFLICT ("variant", "branch") DO UPDATE SET "minMilli" = EXCLUDED."minMilli"`,
+              companyId,
+              branchId,
+              JSON.stringify(minLines.map((m) => ({ variant: m.variantId, min: m.minMilli, counted: m.counted }))),
+            ),
+          );
+        }
+        created = toCreate.length;
+      }
+
+      // Price and cost of the matched variants: one statement.
+      if (updates.length) {
+        unwrap(
+          await tx.$executeRawUnsafe(
+            `UPDATE "PosVariant" v SET "priceCents" = u."price", "costCents" = CASE WHEN u."cost" > 0 THEN u."cost" ELSE v."costCents" END, "updatedAt" = now()
+             FROM jsonb_to_recordset($1::jsonb) AS u("id" text, "price" int, "cost" int)
+             WHERE v."id" = u."id" AND v."company" = $2::text`,
+            JSON.stringify(updates.map((u) => ({ id: u.id, price: u.priceCents, cost: u.costCents }))),
+            companyId,
           ),
         );
       }
-      created = toCreate.length;
-    }
+      return created;
+    };
 
-    // Price and cost of the matched variants: one statement.
-    if (updates.length) {
-      unwrap(
-        await prisma.$executeRawUnsafe(
-          `UPDATE "PosVariant" v SET "priceCents" = u."price", "costCents" = CASE WHEN u."cost" > 0 THEN u."cost" ELSE v."costCents" END, "updatedAt" = now()
-           FROM jsonb_to_recordset($1::jsonb) AS u("id" text, "price" int, "cost" int)
-           WHERE v."id" = u."id" AND v."company" = $2::text`,
-          JSON.stringify(updates.map((u) => ({ id: u.id, price: u.priceCents, cost: u.costCents }))),
-          companyId,
-        ),
-      );
+    let created = 0;
+    try {
+      // One connection for at most a few statements: a failure anywhere leaves nothing of the batch.
+      created = await prisma.$transaction(save, { timeout: 30_000, maxWait: 20_000 });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw posRuleError("Un SKU o código de barras se registró mientras importabas. No se guardó nada de este lote; vuelve a intentarlo.", "duplicate");
+      }
+      throw error;
     }
 
     if (created || updates.length) {

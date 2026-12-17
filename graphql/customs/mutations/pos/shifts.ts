@@ -225,7 +225,8 @@ const resolver = {
     const closedAt = new Date();
     const closed = (await prisma.$transaction(
       async (tx: any) => {
-        const locked = (await tx.$queryRawUnsafe(
+        // unwrap: errors come back as values, and one unnoticed here would report a cut never saved.
+        const locked = unwrap(await tx.$queryRawUnsafe(
           `SELECT "id" FROM "PosShift" WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'open' FOR UPDATE`,
           shift.id,
           actor.companyId,
@@ -233,7 +234,7 @@ const resolver = {
         if (!locked.length) return null;
         const numbers = await computeShiftNumbers(tx, shift.id, shift.openingCashCents);
         const differenceCents = countedCashCents - numbers.expectedCashCents;
-        await tx.posShift.update({
+        unwrap(await tx.posShift.update({
           where: { id: shift.id },
           data: {
             status: POS_SHIFT_STATUS.CLOSED,
@@ -245,7 +246,7 @@ const resolver = {
             differenceCents,
             closingNote: (note ?? "").trim().slice(0, 500),
           },
-        });
+        }));
         return { numbers, differenceCents };
       },
       { timeout: 20_000, maxWait: 20_000 },

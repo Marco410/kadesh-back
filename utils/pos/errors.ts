@@ -5,9 +5,10 @@ import { POS_RULE_ERROR_CODE } from "../../models/Pos/constants";
 /**
  * A rule said no (no stock, wrong PIN, paused register…). The message is shown as-is in the
  * register, so it is written for the cashier, in Spanish. `appErrorsPlugin` does not log it.
+ * `details` go in `extensions` for the register to act on (e.g. the current prices).
  */
-export function posRuleError(message: string, reason?: string): GraphQLError {
-  return new GraphQLError(message, { extensions: { code: POS_RULE_ERROR_CODE, reason: reason ?? null } });
+export function posRuleError(message: string, reason?: string, details?: Record<string, unknown>): GraphQLError {
+  return new GraphQLError(message, { extensions: { ...details, code: POS_RULE_ERROR_CODE, reason: reason ?? null } });
 }
 
 /** Prisma without access control. Every POS resolver scopes its own `where` by company. */

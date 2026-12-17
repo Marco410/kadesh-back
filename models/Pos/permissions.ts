@@ -25,6 +25,11 @@ export const POS_PERMISSION = {
   COST_VIEW: "cost.view",
   /** Create and edit products, prices, categories and brands. */
   CATALOG_EDIT: "catalog.edit",
+  /**
+   * Add an unknown product at the register with a name and a price. Without it (or catalog.edit), a
+   * supervisor PIN is needed: whoever types the price could otherwise sell anything for $1.
+   */
+  CATALOG_QUICK_ADD: "catalog.quickAdd",
   /** Stock adjustments, counts and the initial stock of an import. */
   STOCK_EDIT: "stock.edit",
   /** Create and edit customers, their credit limit and balance adjustments; authorize going over a limit. */
@@ -50,6 +55,7 @@ export const POS_PERMISSION_LABELS: Record<PosPermission, string> = {
   "cash.move": "Entradas y salidas de efectivo sin autorización",
   "cost.view": "Ver costos y utilidad",
   "catalog.edit": "Editar productos y precios",
+  "catalog.quickAdd": "Dar de alta productos desde la caja sin autorización",
   "stock.edit": "Ajustes de inventario y conteos",
   "customers.edit": "Dar de alta clientes, límites de crédito y ajustes de saldo",
   "reports.view": "Ver reportes",
@@ -88,6 +94,7 @@ export const POS_SYSTEM_ROLES: Array<{
       P.CASH_VIEW_EXPECTED,
       P.CASH_MOVE,
       P.CATALOG_EDIT,
+      P.CATALOG_QUICK_ADD,
       P.STOCK_EDIT,
       P.CUSTOMERS_EDIT,
       P.REPORTS_VIEW,

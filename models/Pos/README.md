@@ -42,6 +42,7 @@ Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 - **Todo se vende por variante.** Un producto sin opciones tiene una variante con título vacío. Precio, costo, SKU, códigos y existencia cuelgan de la variante.
 - **La existencia solo cambia por movimientos.** `PosStock.quantityMilli` no se escribe por la API. Ventas, cancelaciones, ajustes e importaciones escriben el movimiento (`PosStockMovement`, el kárdex) y la cantidad en la misma sentencia SQL.
 - **Una venta es una sentencia** (`posCheckout`): con CTEs de escritura, toma el folio, inserta venta, partidas y pagos, mueve la existencia y escribe el kárdex. Postgres la aplica completa o no aplica nada, folio incluido. Por qué no se usa `$transaction`: ver `utils/store/orders.ts`.
+- **Precio desactualizado**: la caja manda en cada partida el precio que mostró (`unitPriceCents`). Si ya cambió, la venta no se cobra: responde `price_changed` con los precios actuales en `extensions.prices` y la caja corrige el carrito. Un reintento de una venta ya guardada (`clientUuid`) se responde antes de esta revisión. Sin `unitPriceCents` (cajas con la versión anterior) se cobra el precio actual.
 - **Idempotencia**: `PosSale.clientUuid` es único y lo crea la caja una vez por venta. Un reintento regresa la misma venta.
 - **Folio** por sucursal: `folioSeries-000123`, de `PosBranch.nextFolio`, que solo mueve la sentencia de la venta. Los folios salen consecutivos y sin huecos, incluso con ventas simultáneas.
 - **Precios congelados**: la partida copia nombre, precio, costo e impuestos del momento.
@@ -95,7 +96,7 @@ Se leen con `posActivityLog` (50 por página, filtros por persona, tipo, disposi
 ## Inventario sin capturarlo
 
 - **«Sin contar»**: mientras `PosStock.countedAt` está vacío (o no existe la fila), la caja vende sin revisar existencia y la cantidad puede quedar negativa. Un conteo (`posAdjustStock` con `mode: "set"`) o una importación con existencia lo marca como contado. Desde ese momento, vender más de lo que hay se rechaza, salvo que el producto tenga `sellWithoutStock`.
-- **Alta rápida en la caja** (`posQuickAddProduct`): un código desconocido se da de alta con nombre y precio sin detener la venta. Puede hacerlo cualquiera que venda. El producto queda con `needsReview` hasta que el dueño lo guarde desde el panel.
+- **Alta rápida en la caja** (`posQuickAddProduct`): un código desconocido se da de alta con nombre y precio sin detener la venta. Sin `catalog.quickAdd` o `catalog.edit` pide el PIN de alguien con `catalog.edit` (si no, un producto de $1 se saltaría el tope de descuento); el gerente trae el permiso y el cajero no. Un código que ya existe se devuelve sin pedir PIN. El producto queda con `needsReview` hasta que el dueño lo guarde desde el panel.
 - **Conteo por estante**: el front suma los escaneos de un estante y los manda como conteo (`set`). El kárdex guarda la diferencia real.
 - Pendiente para fases siguientes: el catálogo compartido de Kadesh por código de barras, la precarga desde Open Food Facts y la lectura de notas de proveedor con Kadesh AI.
 
@@ -121,7 +122,7 @@ Se leen con `posActivityLog` (50 por página, filtros por persona, tipo, disposi
 | `posAdjustStock` | 4 (hasta 100 líneas) |
 | `posCatalog` / `posFindByBarcode` / `posQuickAddProduct` | 3 / 2 / 3–4 |
 | `posSaveProduct` | 4 + 1 por variante |
-| `posImportProducts` | ~8 por lote de hasta 500 filas |
+| `posImportProducts` | ~8 por lote de hasta 500 filas, en una transacción (30 s máximo): el lote entra completo o no entra. Con `importKey`, los ids salen de empresa, sucursal, clave y fila, así que reenviar un lote actualiza en vez de duplicar |
 | `posSalesReport` (hasta 92 días) | 7 |
 | `posLowStock` | 2 |
 

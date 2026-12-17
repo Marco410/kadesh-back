@@ -16642,9 +16642,9 @@ type Mutation {
   posCheckout(input: PosCheckoutInput!): PosTicket!
   posCancelSale(saleId: ID!, reason: String!, supervisorPin: String): PosTicket!
   posAdjustStock(branchId: ID!, mode: String!, reason: String!, note: String, lines: [PosStockAdjustLineInput!]!): PosStockAdjustResult!
-  posQuickAddProduct(branchId: ID!, name: String!, priceCents: Int!, barcode: String, type: String, unit: String): PosCatalogItem!
+  posQuickAddProduct(branchId: ID!, name: String!, priceCents: Int!, barcode: String, type: String, unit: String, supervisorPin: String): PosCatalogItem!
   posSaveProduct(input: PosProductInput!): PosSaveProductResult!
-  posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!): PosImportResult!
+  posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!, importKey: String): PosImportResult!
   posSetProductImage(productId: ID!, image: Upload): PosProductImageResult!
   posSaveCustomer(input: PosCustomerInput!): PosCustomerDetail!
   posQuickCreateCustomer(name: String!, phone: String): PosCustomerDetail!
@@ -18829,6 +18829,11 @@ input PosCheckoutLineInput {
   """Thousandths: 1 piece = 1000, 0.250 kg = 250."""
   quantityMilli: Int!
   discountCents: Int
+
+  """
+  The price the register showed. If it is not the current one, nothing is charged (price_changed).
+  """
+  unitPriceCents: Int
 }
 
 input PosCheckoutPaymentInput {
