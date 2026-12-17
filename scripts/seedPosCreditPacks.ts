@@ -2,6 +2,7 @@
  * Creates or updates the Kadesh AI credit packages sold in Kadesh POS (`SaasCredit.app = pos`).
  * The charge is a PaymentIntent for the package's `cost`, so no Stripe product or price is needed.
  * Safe to run again: packages are matched by slug.
+ * The packages live in `utils/seed/pos_plans.ts`; `pnpm db:seed` adds the missing ones, this overwrites.
  *
  *   pnpm pos:seed-credit-packs              # only reports what would change
  *   pnpm pos:seed-credit-packs --apply      # saves it
@@ -9,14 +10,9 @@
  */
 import "../env";
 import { PrismaClient } from "@prisma/client";
-import { PLAN_APP } from "../models/Saas/SaasPlan/constants";
+import { posCreditPackData, POS_CREDIT_PACKS } from "../utils/seed/pos_plans";
 
 const apply = process.argv.includes("--apply");
-
-const PACKS = [
-  { slug: "pos-ia-100", name: "100 créditos de Kadesh IA", creditsToAdd: 100, cost: 99, bestSeller: false },
-  { slug: "pos-ia-500", name: "500 créditos de Kadesh IA", creditsToAdd: 500, cost: 449, bestSeller: true },
-];
 
 const prisma = new PrismaClient({
   datasources: {
@@ -27,8 +23,8 @@ const prisma = new PrismaClient({
 });
 
 async function main() {
-  for (const pack of PACKS) {
-    const data = { ...pack, app: PLAN_APP.POS, currency: "mxn", frequency: "once", active: true };
+  for (const pack of POS_CREDIT_PACKS) {
+    const data = posCreditPackData(pack);
     const existing = await (prisma as any).saasCredit.findUnique({ where: { slug: pack.slug }, select: { id: true } });
     console.log(`${existing ? "update" : "create"} ${pack.slug}: ${pack.creditsToAdd} credits for ${pack.cost} MXN`);
     if (!apply) continue;

@@ -9,6 +9,8 @@ import { createSaasCompany } from "./saas_company";
 import { createSaasPlan } from "./saas_plan";
 import { createSaasCreditPackages } from "./saas_credits";
 import { createStoreSeed } from "./store";
+import { createPosCreditPacks, createPosPlans } from "./pos_plans";
+import { createPosDemoStore } from "./pos_demo";
 
 async function createRoles(context: KeystoneContext) {
   const sudo = context.sudo();
@@ -33,10 +35,13 @@ export default async function seed(context: KeystoneContext) {
   await createPetPlaceTypes(context);
   const planId = await createSaasPlan(context);
   await createSaasCreditPackages(context);
+  await createPosPlans(context);
+  await createPosCreditPacks(context);
   const userID = await createUserAdmin(context);
   const services = await createPetPlaceService(context);
 
   await createVeterinary(context, userID, services);
   await createSaasCompany(context, planId);
   await createStoreSeed(context);
+  await createPosDemoStore(context);
 }

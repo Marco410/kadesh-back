@@ -2,7 +2,8 @@ import { KeystoneContext } from "@keystone-6/core/types";
 import { Role } from "../../models/Role/constants";
 import { provisionSignupCompany } from "../access/provisionSignupCompany";
 
-const ADMIN_EMAIL = "marco_pascual410@hotmail.com";
+/** Account of the seed: platform admin, and owner of the Kadesh POS demo store. */
+export const ADMIN_EMAIL = "marco_pascual410@hotmail.com";
 const ADMIN_COMPANY_NAME = "Kadesh";
 
 /** Roles del user de seed: plataforma + empresa. */
