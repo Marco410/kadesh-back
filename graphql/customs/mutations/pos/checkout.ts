@@ -126,6 +126,13 @@ stockin AS (
     "stockId" text, "movementId" text, "variant" text, "q" int, "unitCostCents" int
   )
 ),
+-- The shift must still be open: FOR SHARE waits for a close in progress (it takes FOR UPDATE)
+-- and then sees it closed, so no sale lands in a shift whose cut is already counted.
+lockshift AS (
+  SELECT "id" FROM "PosShift"
+  WHERE "id" = $14::text AND "company" = $5::text AND "status" = 'open'
+  FOR SHARE
+),
 lockcust AS (
   SELECT "id", "balanceCents", "creditLimitCents", "isActive" FROM "PosCustomer"
   WHERE $18::int > 0 AND "id" = $17::text AND "company" = $5::text
@@ -141,6 +148,7 @@ lockcard AS (
 gate AS (
   SELECT 1 AS "ok"
   WHERE EXISTS (SELECT 1 FROM "PosBranch" b WHERE b."id" = $4::text AND b."company" = $5::text)
+    AND EXISTS (SELECT 1 FROM lockshift)
     AND ($18::int = 0 OR EXISTS (
       SELECT 1 FROM lockcust c WHERE c."isActive" AND ($19::boolean OR c."balanceCents" + $18::int <= c."creditLimitCents")
     ))
@@ -478,7 +486,8 @@ const resolver = {
     let allowOverLimit = false;
     if (creditCents > 0) {
       if (!customer) throw posRuleError("Elige al cliente para venderle fiado.", "credit_needs_customer");
-      await authorizeAction(
+      // Who let a cashier without `sale.credit` sell on credit is recorded in the movement.
+      creditAuthorizedById = await authorizeAction(
         context,
         actor,
         POS_PERMISSION.SALE_CREDIT,
@@ -487,15 +496,16 @@ const resolver = {
       );
       const available = customer.creditLimitCents - customer.balanceCents;
       if (creditCents > available) {
-        creditAuthorizedById = await authorizeAction(
-          context,
-          actor,
-          POS_PERMISSION.CUSTOMERS_EDIT,
-          input.supervisorPin,
-          customer.creditLimitCents > 0
-            ? `${customer.name} pasaría su límite de crédito (le quedan ${formatPosMoney(Math.max(0, available))}). Pide el PIN de un gerente.`
-            : `${customer.name} no tiene crédito autorizado. Pide el PIN de un gerente.`,
-        );
+        creditAuthorizedById =
+          (await authorizeAction(
+            context,
+            actor,
+            POS_PERMISSION.CUSTOMERS_EDIT,
+            input.supervisorPin,
+            customer.creditLimitCents > 0
+              ? `${customer.name} pasaría su límite de crédito (le quedan ${formatPosMoney(Math.max(0, available))}). Pide el PIN de un gerente.`
+              : `${customer.name} no tiene crédito autorizado. Pide el PIN de un gerente.`,
+          )) ?? creditAuthorizedById;
         allowOverLimit = true;
       }
     }
@@ -557,6 +567,12 @@ const resolver = {
     }
     const row = (result as any[])[0];
     if (!row) {
+      const shiftNow = unwrap(
+        await prisma.posShift.findFirst({ where: { id: shift.id, companyId: actor.companyId }, select: { status: true } }),
+      ) as { status: string } | null;
+      if (shiftNow?.status !== POS_SHIFT_STATUS.OPEN) {
+        throw posRuleError("El turno se cerró mientras cobrabas. No se cobró; abre un turno nuevo para vender.", "shift_closed");
+      }
       // The charge did not fit: another register used the customer's credit a moment ago.
       if (redeem) {
         throw posRuleError("Ese premio ya se canjeó en otra caja. Cobra sin el premio.", "reward_taken");

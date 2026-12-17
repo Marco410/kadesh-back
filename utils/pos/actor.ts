@@ -15,7 +15,7 @@ import {
 import { Role } from "../../models/Role/constants";
 import { hasRole } from "../../auth/permissions";
 import { getSessionCompanyId, getSessionUserId } from "../access/tenant";
-import { createRateLimiter } from "../security/rateLimit";
+import { createRateLimiter, reserveAttempts } from "../security/rateLimit";
 import { posPrisma, posRuleError, unwrap } from "./errors";
 import { isValidPin, pinLookupFor, verifyPosStaffToken } from "./pin";
 import { isRequestDeviceRevoked } from "./device";
@@ -221,10 +221,13 @@ export async function authorizeAction(
   if (!isValidPin(supervisorPin)) throw posRuleError("El PIN debe tener de 4 a 6 números.", "pin_format");
 
   const companyKey = `auth:${actor.companyId}`;
-  const limited = [pinAttemptsPerCompany.peek(companyKey), pinAttemptsPerCompanyDay.peek(companyKey)].find((s) => !s.ok);
-  if (limited && !limited.ok) {
-    throw posRuleError(`Demasiados PIN incorrectos. Espera ${limited.retryAfterSec} s.`, "rate_limited");
-  }
+  // Counted before looking the PIN up (PINs sent all at once cannot get past the limits); given
+  // back when it authorizes.
+  const slot = reserveAttempts([
+    [pinAttemptsPerCompany, companyKey],
+    [pinAttemptsPerCompanyDay, companyKey],
+  ]);
+  if (!slot.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${slot.retryAfterSec} s.`, "rate_limited");
   const supervisor = unwrap(
     await posPrisma(context).posStaff.findFirst({
       where: { companyId: actor.companyId, pinLookup: pinLookupFor(actor.companyId, supervisorPin), isActive: true },
@@ -235,10 +238,7 @@ export async function authorizeAction(
     !!supervisor &&
     sanitizePermissions(supervisor.role?.permissions).includes(permission) &&
     (options.minDiscountPercent === undefined || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
-  if (!supervisor || !allowed) {
-    pinAttemptsPerCompany.hit(companyKey);
-    pinAttemptsPerCompanyDay.hit(companyKey);
-    throw posRuleError("Ese PIN no puede autorizar esta acción.", "bad_supervisor_pin");
-  }
+  if (!supervisor || !allowed) throw posRuleError("Ese PIN no puede autorizar esta acción.", "bad_supervisor_pin");
+  slot.release();
   return supervisor.id;
 }

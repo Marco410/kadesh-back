@@ -6259,6 +6259,8 @@ type SaasCompanyCreditPeriod {
   month: Int
   planAllowance: Int
   posAllowance: Int
+  posCycleStart: DateTime
+  posCycleCredits: Int
   bonusAllowance: Int
   used: Int
   ledgerEntries(where: SaasCompanyCreditLedgerWhereInput! = {}, orderBy: [SaasCompanyCreditLedgerOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasCompanyCreditLedgerWhereUniqueInput): [SaasCompanyCreditLedger!]
@@ -6284,6 +6286,8 @@ input SaasCompanyCreditPeriodWhereInput {
   month: IntFilter
   planAllowance: IntNullableFilter
   posAllowance: IntNullableFilter
+  posCycleStart: DateTimeNullableFilter
+  posCycleCredits: IntNullableFilter
   bonusAllowance: IntNullableFilter
   used: IntNullableFilter
   ledgerEntries: SaasCompanyCreditLedgerManyRelationFilter
@@ -6298,6 +6302,8 @@ input SaasCompanyCreditPeriodOrderByInput {
   month: OrderDirection
   planAllowance: OrderDirection
   posAllowance: OrderDirection
+  posCycleStart: OrderDirection
+  posCycleCredits: OrderDirection
   bonusAllowance: OrderDirection
   used: OrderDirection
   createdAt: OrderDirection
@@ -6312,6 +6318,8 @@ input SaasCompanyCreditPeriodUpdateInput {
   month: Int
   planAllowance: Int
   posAllowance: Int
+  posCycleStart: DateTime
+  posCycleCredits: Int
   bonusAllowance: Int
   used: Int
   ledgerEntries: SaasCompanyCreditLedgerRelateToManyForUpdateInput
@@ -6338,6 +6346,8 @@ input SaasCompanyCreditPeriodCreateInput {
   month: Int
   planAllowance: Int
   posAllowance: Int
+  posCycleStart: DateTime
+  posCycleCredits: Int
   bonusAllowance: Int
   used: Int
   ledgerEntries: SaasCompanyCreditLedgerRelateToManyForCreateInput
@@ -6789,6 +6799,7 @@ type SaasCompanyApp {
   currentPeriodEnd: DateTime
   cancelAtPeriodEnd: Boolean
   activatedAt: DateTime
+  creditsAnchorAt: DateTime
   createdAt: DateTime
 }
 
@@ -6820,6 +6831,7 @@ input SaasCompanyAppWhereInput {
   currentPeriodEnd: DateTimeNullableFilter
   cancelAtPeriodEnd: BooleanFilter
   activatedAt: DateTimeNullableFilter
+  creditsAnchorAt: DateTimeNullableFilter
   createdAt: DateTimeNullableFilter
 }
 
@@ -6839,6 +6851,7 @@ input SaasCompanyAppOrderByInput {
   currentPeriodEnd: OrderDirection
   cancelAtPeriodEnd: OrderDirection
   activatedAt: OrderDirection
+  creditsAnchorAt: OrderDirection
   createdAt: OrderDirection
 }
 
@@ -6861,6 +6874,7 @@ input SaasCompanyAppUpdateInput {
   currentPeriodEnd: DateTime
   cancelAtPeriodEnd: Boolean
   activatedAt: DateTime
+  creditsAnchorAt: DateTime
   createdAt: DateTime
 }
 
@@ -6894,6 +6908,7 @@ input SaasCompanyAppCreateInput {
   currentPeriodEnd: DateTime
   cancelAtPeriodEnd: Boolean
   activatedAt: DateTime
+  creditsAnchorAt: DateTime
   createdAt: DateTime
 }
 
@@ -18741,6 +18756,11 @@ type PosAiCredits {
 
   """Credits the POS includes every month."""
   monthlyIncluded: Int!
+
+  """
+  When the next monthly credits arrive. Null during a trial or when the plan will not renew.
+  """
+  renewsAt: String
 
   """Price of reading one photo."""
   scanCredits: Int!

@@ -1,6 +1,7 @@
 import { list } from "@keystone-6/core";
 import { checkbox, integer, relationship, select, text } from "@keystone-6/core/fields";
-import { posLedgerAccess } from "../../../utils/pos/access";
+import { posPermissionLedgerAccess } from "../../../utils/pos/access";
+import { POS_PERMISSION } from "../permissions";
 import { POS_ITEMS_MAX_TAKE, POS_STOCK_MOVEMENT_TYPE_OPTIONS } from "../constants";
 import { costFieldAccess, createdAtField, posCompanyField, prismaBlock } from "../fields";
 
@@ -10,7 +11,11 @@ import { costFieldAccess, createdAtField, posCompanyField, prismaBlock } from ".
  * deleted: a mistake is fixed with another movement.
  */
 export default list({
-  access: posLedgerAccess,
+  // The kárdex in Inventario: whoever adjusts stock, edits the catalog or sees reports, in their branches.
+  access: posPermissionLedgerAccess(
+    [POS_PERMISSION.STOCK_EDIT, POS_PERMISSION.CATALOG_EDIT, POS_PERMISSION.REPORTS_VIEW],
+    (ids) => ({ branch: { id: { in: ids } } }),
+  ),
   graphql: { maxTake: POS_ITEMS_MAX_TAKE },
   ui: { label: "POS · Kárdex", listView: { initialColumns: ["createdAt", "type", "variant", "branch", "quantityMilli", "resultingMilli", "staff"] } },
   db: { extendPrismaSchema: prismaBlock("@@index([variantId, branchId, createdAt])", "@@index([companyId, createdAt])") },

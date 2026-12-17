@@ -75,6 +75,9 @@ export function settlePayments(
   totalCents: number,
   payments: PaymentInput[],
 ): { payments: SettledPayment[]; changeCents: number } | { error: string } {
+  // Nothing to pay (a free reward, a 100 % discount): no payment rows, whatever the front sent
+  // as long as it is zero.
+  if (totalCents === 0 && payments.every((p) => p.amountCents === 0)) return { payments: [], changeCents: 0 };
   if (!payments.length) return { error: "Agrega al menos una forma de pago." };
   let nonCash = 0;
   let cash = 0;

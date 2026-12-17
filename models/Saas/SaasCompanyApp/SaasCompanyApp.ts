@@ -73,6 +73,11 @@ export default list({
     /** The owner cancelled: it keeps working until `currentPeriodEnd`, then turns read-only. */
     cancelAtPeriodEnd: checkbox({ defaultValue: false }),
     activatedAt: timestamp({ defaultValue: { kind: "now" } }),
+    /**
+     * First day of the paid plan. Its monthly AI credits renew on this day, not on the 1st
+     * (utils/pos/creditCycle.ts). Empty during the trial. Written by `applyPosSubscription`.
+     */
+    creditsAnchorAt: timestamp({ db: { isNullable: true } }),
     createdAt: timestamp({ defaultValue: { kind: "now" } }),
   },
 });

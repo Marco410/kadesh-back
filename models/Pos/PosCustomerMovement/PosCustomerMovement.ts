@@ -1,6 +1,6 @@
 import { list } from "@keystone-6/core";
 import { integer, relationship, select, text } from "@keystone-6/core/fields";
-import { posLedgerAccess } from "../../../utils/pos/access";
+import { posPlatformOnlyAccess } from "../../../utils/pos/access";
 import { POS_CUSTOMER_MOVEMENT_TYPE_OPTIONS, POS_MAX_TAKE, POS_PAYMENT_METHOD_OPTIONS } from "../constants";
 import { createdAtField, posCompanyField, prismaBlock } from "../fields";
 
@@ -13,7 +13,8 @@ import { createdAtField, posCompanyField, prismaBlock } from "../fields";
  * `clientUuid` makes an abono sent twice count once.
  */
 export default list({
-  access: posLedgerAccess,
+  // The POS reads it through custom queries (role rules applied); the generated API is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS · Estado de cuenta", listView: { initialColumns: ["createdAt", "customer", "type", "amountCents", "resultingBalanceCents"] } },
   db: {

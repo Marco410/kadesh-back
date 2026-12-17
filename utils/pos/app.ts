@@ -22,6 +22,10 @@ export type PosAppState = {
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean;
   subscribed: boolean;
+  /** When the trial was activated. */
+  activatedAt: Date | null;
+  /** When the paid plan started: its AI credits renew monthly from here (utils/pos/creditCycle.ts). */
+  creditsAnchorAt: Date | null;
   /** The size whose limits apply now (see `POS_TIER_LIMITS`). */
   tier: PosTier;
 };
@@ -33,6 +37,8 @@ type Row = {
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean | null;
   stripeSubscriptionId: string | null;
+  activatedAt: Date | null;
+  creditsAnchorAt: Date | null;
   plan: { posTier: string | null } | null;
 };
 
@@ -66,6 +72,8 @@ async function loadRow(context: KeystoneContext, companyId: string): Promise<Row
         currentPeriodEnd: true,
         cancelAtPeriodEnd: true,
         stripeSubscriptionId: true,
+        activatedAt: true,
+        creditsAnchorAt: true,
         plan: { select: { posTier: true } },
       },
     }),
@@ -84,6 +92,8 @@ export async function getPosAppState(context: KeystoneContext, companyId: string
     currentPeriodEnd: row?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
     subscribed: Boolean(row?.stripeSubscriptionId),
+    activatedAt: row?.activatedAt ?? null,
+    creditsAnchorAt: row?.creditsAnchorAt ?? null,
     tier: tierOf(row),
   };
 }

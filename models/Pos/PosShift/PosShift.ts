@@ -1,8 +1,9 @@
 import { list } from "@keystone-6/core";
 import { integer, relationship, select, text, timestamp } from "@keystone-6/core/fields";
-import { posLedgerAccess } from "../../../utils/pos/access";
+import { posPermissionLedgerAccess } from "../../../utils/pos/access";
+import { POS_PERMISSION } from "../permissions";
 import { POS_MAX_TAKE, POS_SHIFT_STATUS, POS_SHIFT_STATUS_OPTIONS } from "../constants";
-import { posCompanyField, prismaBlock } from "../fields";
+import { cutCashFieldAccess, posCompanyField, prismaBlock } from "../fields";
 
 /**
  * A shift on a register: opening cash, cash in and out, sales, and the Z cut at the end.
@@ -10,7 +11,10 @@ import { posCompanyField, prismaBlock } from "../fields";
  * keeps a register from having two open shifts.
  */
 export default list({
-  access: posLedgerAccess,
+  // "Turnos y cortes" in the panel: reports or closing others' shifts, in the person's branches.
+  access: posPermissionLedgerAccess([POS_PERMISSION.REPORTS_VIEW, POS_PERMISSION.SHIFT_MANAGE_ANY], (ids) => ({
+    branch: { id: { in: ids } },
+  })),
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS · Turnos", listView: { initialColumns: ["openedAt", "register", "staff", "status", "differenceCents"] } },
   db: { extendPrismaSchema: prismaBlock("@@unique([openKey])", "@@index([registerId, status])", "@@index([companyId, openedAt])") },
@@ -25,9 +29,9 @@ export default list({
     openedAt: timestamp({ defaultValue: { kind: "now" } }),
     closedAt: timestamp(),
     openingCashCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
-    expectedCashCents: integer(),
-    countedCashCents: integer(),
-    differenceCents: integer(),
+    expectedCashCents: integer({ access: cutCashFieldAccess }),
+    countedCashCents: integer({ access: cutCashFieldAccess }),
+    differenceCents: integer({ access: cutCashFieldAccess }),
     closingNote: text(),
   },
 });

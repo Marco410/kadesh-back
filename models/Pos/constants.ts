@@ -206,11 +206,21 @@ export const POS_BUSINESS_LOGO_MAX_BYTES = 1024 * 1024;
 /* ---------- Kadesh AI in the POS: credits and photo scans ---------- */
 
 /** AI credits Kadesh POS includes every month with the Pro plan; each tier has its own (below). */
-export const POS_AI_MONTHLY_CREDITS = 50;
+export const POS_AI_MONTHLY_CREDITS = 100;
+/** AI credits of the whole free trial, whatever plan is chosen during it. */
+export const POS_AI_TRIAL_CREDITS = 100;
 /** Flat price of reading one photo. Not charged when the AI fails or reads nothing. */
-export const POS_AI_SCAN_CREDITS = 5;
+export const POS_AI_SCAN_CREDITS = 10;
 /** Photos a business can read per day, on top of the platform's AI limits. */
 export const POS_AI_SCANS_PER_DAY = 40;
+/** Photo reading runs on this model (Kadesh's key); every other AI feature keeps the platform default. */
+export const POS_AI_SCAN_MODEL = "claude-opus-5-5";
+/**
+ * Attempts, counted before calling the AI (failed and empty readings cost tokens too): one at a
+ * time per business, 5 a minute and 60 a day.
+ */
+export const POS_AI_SCAN_ATTEMPTS_PER_MINUTE = { limit: 5, windowMs: 60_000 };
+export const POS_AI_SCAN_ATTEMPTS_PER_DAY = { limit: 60, windowMs: 24 * 3600_000 };
 /** Largest photo the back accepts (the front shrinks it to 1600 px first). */
 export const POS_AI_SCAN_MAX_BYTES = 4 * 1024 * 1024;
 /** Most lines one photo can propose and one apply can write. */
@@ -259,9 +269,9 @@ export const POS_TIER_OPTIONS = [
 ];
 
 export const POS_TIER_LIMITS: Record<PosTier, { label: string; branches: number | null; registers: number | null; staff: number | null; aiCredits: number }> = {
-  basic: { label: "Básico", branches: 1, registers: 1, staff: 3, aiCredits: 20 },
+  basic: { label: "Básico", branches: 1, registers: 1, staff: 3, aiCredits: 40 },
   pro: { label: "Pro", branches: 1, registers: null, staff: null, aiCredits: POS_AI_MONTHLY_CREDITS },
-  business: { label: "Negocio", branches: null, registers: null, staff: null, aiCredits: 150 },
+  business: { label: "Negocio", branches: null, registers: null, staff: null, aiCredits: 300 },
 };
 
 /** Register quick keys: products pinned per branch, and how many tiles the register shows in all. */

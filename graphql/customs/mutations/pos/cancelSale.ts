@@ -31,10 +31,19 @@ const definition = `
 
 const CANCEL_SQL = `
 WITH
+-- The sale's shift must still be open (FOR SHARE waits for a close in progress and then sees it
+-- closed), so a cancellation never changes a cut that was already counted.
+lockshift AS (
+  SELECT sh."id" FROM "PosShift" sh
+  JOIN "PosSale" ps ON ps."shift" = sh."id"
+  WHERE ps."id" = $1::text AND ps."company" = $2::text AND sh."status" = 'open'
+  FOR SHARE OF sh
+),
 s AS (
   UPDATE "PosSale"
   SET "status" = 'cancelled', "cancelledAt" = now(), "cancelReason" = $3::text, "cancelledBy" = $4::text
   WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'paid'
+    AND EXISTS (SELECT 1 FROM lockshift)
   RETURNING "id", "branch", "shift"
 ),
 agg AS (

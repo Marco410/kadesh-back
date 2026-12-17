@@ -300,12 +300,16 @@ const resolver = {
       const itemId = current.items?.data?.[0]?.id;
       if (!itemId) throw posRuleError("No encontramos tu plan en Stripe. Escríbenos a soporte.", "no_item");
       // The difference is charged now (prorated); the plan changes once that charge goes through.
-      await Stripe.subscriptions.update(subscriptionId, {
+      // A pending update (`pending_if_incomplete`) only takes items and proration settings, so a
+      // scheduled cancellation is cleared in a second call, once the change went through.
+      const updated = (await Stripe.subscriptions.update(subscriptionId, {
         items: [{ id: itemId, price: plan.stripePriceId }],
         proration_behavior: current.status === "trialing" ? "none" : "always_invoice",
         payment_behavior: "pending_if_incomplete",
-        cancel_at_period_end: false,
-      });
+      })) as AnyObject;
+      if (!updated.pending_update && updated.cancel_at_period_end) {
+        await Stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: false });
+      }
       logPosActivityForSession(context, companyId, { action: POS_ACTIVITY.PLAN_CHANGED, summary: `Cambió al plan ${plan.name ?? ""}`.trim() });
       return syncFromStripe(context, row, "plan_changed");
     });

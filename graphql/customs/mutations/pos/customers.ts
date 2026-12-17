@@ -120,12 +120,20 @@ function clean(value: string | null | undefined, max: number): string {
 /** Lowers or raises the balance and writes the movement, in one statement. */
 const ACCOUNT_SQL = `
 WITH
+-- An abono taken in a shift needs that shift open (FOR SHARE waits for a close in progress).
+lockshift AS (
+  SELECT "id" FROM "PosShift"
+  WHERE $11::text IS NOT NULL AND "id" = $11::text AND "company" = $2::text AND "status" = 'open'
+  FOR SHARE
+),
 c AS (
   UPDATE "PosCustomer"
   SET "balanceCents" = "balanceCents" + $3::int, "updatedAt" = now()
   WHERE "id" = $1::text AND "company" = $2::text
+    AND ($11::text IS NULL OR EXISTS (SELECT 1 FROM lockshift))
     AND ($4::boolean OR "balanceCents" + $3::int >= 0)
-    AND abs("balanceCents" + $3::int) <= $13::int
+    -- The cap only stops what makes the balance bigger; an abono always fits.
+    AND ($3::int <= 0 OR abs("balanceCents" + $3::int) <= $13::int)
   RETURNING "id", "balanceCents"
 ),
 m AS (
@@ -356,8 +364,16 @@ const resolver = {
       throw raw;
     }
     const row = (raw as any[])[0];
-    // The balance changed between the read and the statement (another abono at the same time).
-    if (!row) throw posRuleError(`El abono pasa de lo que debe ${customer.name}. Revisa el monto.`, "over_balance");
+    if (!row) {
+      if (shiftId) {
+        const open = unwrap(
+          await prisma.posShift.findFirst({ where: { id: shiftId, companyId: actor.companyId, status: POS_SHIFT_STATUS.OPEN }, select: { id: true } }),
+        );
+        if (!open) throw posRuleError("El turno se cerró. Abre uno nuevo para recibir el abono.", "shift_closed");
+      }
+      // The balance changed between the read and the statement (another abono at the same time).
+      throw posRuleError(`El abono pasa de lo que debe ${customer.name}. Revisa el monto.`, "over_balance");
+    }
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.CUSTOMER_PAYMENT,
       summary: `Recibió un abono de ${mxn(amount)} de ${customer.name}`,

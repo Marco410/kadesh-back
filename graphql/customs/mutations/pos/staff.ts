@@ -5,6 +5,7 @@ import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { ALL_POS_PERMISSIONS, POS_PERMISSION, POS_SYSTEM_ROLE, sanitizePermissions } from "../../../../models/Pos/permissions";
 import { checkAccountPassword, registerDeviceClaim } from "../../../../utils/pos/registerDevice";
+import { reserveAttempts } from "../../../../utils/security/rateLimit";
 import { getSessionCompanyId, getSessionUserId } from "../../../../utils/access/tenant";
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { isUniqueViolation } from "../../../../utils/store/orders";
@@ -151,14 +152,14 @@ const resolver = {
 
     const registerKey = `reg:${registerId}`;
     const companyKey = `co:${companyId}`;
-    for (const [limiter, key] of [
+    // Counted before looking the PIN up, so PINs sent all at once cannot get past the limits;
+    // the slots are given back when the PIN turns out right.
+    const slot = reserveAttempts([
       [pinAttemptsPerRegister, registerKey],
       [pinAttemptsPerCompany, companyKey],
       [pinAttemptsPerCompanyDay, companyKey],
-    ] as const) {
-      const state = limiter.peek(key);
-      if (!state.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${waitText(state.retryAfterSec)}.`, "rate_limited");
-    }
+    ]);
+    if (!slot.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${waitText(slot.retryAfterSec)}.`, "rate_limited");
 
     const prisma = posPrisma(context);
     const register = unwrap(
@@ -167,7 +168,10 @@ const resolver = {
         select: { id: true, branchId: true, name: true },
       }),
     ) as { id: string; branchId: string | null; name: string } | null;
-    if (!register?.branchId) throw posRuleError("Esta caja no existe o está desactivada.", "no_register");
+    if (!register?.branchId) {
+      slot.release();
+      throw posRuleError("Esta caja no existe o está desactivada.", "no_register");
+    }
 
     const staff = unwrap(
       await prisma.posStaff.findFirst({
@@ -176,10 +180,7 @@ const resolver = {
       }),
     ) as any;
     if (!staff) {
-      pinAttemptsPerRegister.hit(registerKey);
-      pinAttemptsPerCompany.hit(companyKey);
-      pinAttemptsPerCompanyDay.hit(companyKey);
-      // Bounded by the limiter above: at most 5 per register every 5 minutes.
+      // The reserved slots stay counted. Bounded by the limiter above: at most 5 per register every 5 minutes.
       logPosActivity(
         context,
         // Nobody is known yet: the PIN matched no one.
@@ -188,11 +189,12 @@ const resolver = {
       );
       throw posRuleError("PIN incorrecto.", "bad_pin");
     }
+    slot.release();
+    pinAttemptsPerRegister.reset(registerKey);
     const branchIds: string[] = staff.branches.map((b: { id: string }) => b.id);
     if (branchIds.length && !branchIds.includes(register.branchId)) {
       throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
     }
-    pinAttemptsPerRegister.reset(registerKey);
     return openStaffSession(context, { companyId, userId, register, staff, summary: `Entró con su PIN a ${register.name}` });
   },
 

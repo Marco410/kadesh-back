@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { logPosActivity, mxn } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
@@ -55,6 +56,18 @@ function requireStaff(actor: PosActor): string {
   if (!actor.staffId) throw posRuleError("Da de alta tu usuario en Personal para abrir caja.", "no_staff");
   return actor.staffId;
 }
+
+const CASH_MOVEMENT_SQL = `
+WITH lockshift AS (
+  SELECT "id" FROM "PosShift"
+  WHERE "id" = $3::text AND "company" = $2::text AND "status" = 'open'
+  FOR SHARE
+)
+INSERT INTO "PosCashMovement" ("id", "company", "shift", "type", "amountCents", "reason", "staff", "authorizedBy")
+SELECT $1::text, $2::text, $3::text, $4::text, $5::int, $6::text, $7::text, $8::text
+FROM lockshift
+RETURNING "id", "type", "amountCents"
+`;
 
 const resolver = {
   posOpenShift: async (
@@ -149,20 +162,23 @@ const resolver = {
       "Las entradas y salidas de efectivo necesitan el PIN de un gerente.",
     );
 
-    const row = unwrap(
-      await prisma.posCashMovement.create({
-        data: {
-          company: { connect: { id: actor.companyId } },
-          shift: { connect: { id: shift.id } },
-          type: args.type,
-          amountCents: args.amountCents,
-          reason,
-          staff: { connect: { id: staffId } },
-          ...(authorizedById ? { authorizedBy: { connect: { id: authorizedById } } } : {}),
-        },
-        select: { id: true, type: true, amountCents: true },
-      }),
-    ) as { id: string; type: string; amountCents: number };
+    // Inserted only while the shift is open: FOR SHARE waits for a close in progress, so cash never
+    // moves in a shift whose cut was already counted.
+    const inserted = unwrap(
+      await prisma.$queryRawUnsafe(
+        CASH_MOVEMENT_SQL,
+        randomUUID(),
+        actor.companyId,
+        shift.id,
+        args.type,
+        args.amountCents,
+        reason,
+        staffId,
+        authorizedById,
+      ),
+    ) as Array<{ id: string; type: string; amountCents: number }>;
+    const row = inserted[0];
+    if (!row) throw posRuleError("El turno ya está cerrado.", "shift_closed");
 
     void logActivity(context, {
       type: ACTIVITY_EVENT.POS_CASH_MOVED,
@@ -203,26 +219,39 @@ const resolver = {
       throw posRuleError("Solo quien abrió el turno o un gerente puede cerrarlo.", "not_your_shift");
     }
 
-    const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
-    const differenceCents = countedCashCents - numbers.expectedCashCents;
+    // The cut is counted holding the shift row (FOR UPDATE): a sale, cancellation, cash movement
+    // or abono in flight finishes first and is counted; one that comes later sees the shift
+    // closed and is refused (they take FOR SHARE). If two people close at once, only one wins.
     const closedAt = new Date();
-    // `status: open` in the where: if two people close at once, only one wins.
-    const updated = unwrap(
-      await prisma.posShift.updateMany({
-        where: { id: shift.id, status: POS_SHIFT_STATUS.OPEN },
-        data: {
-          status: POS_SHIFT_STATUS.CLOSED,
-          openKey: null,
-          closedAt,
-          closedById: staffId,
-          expectedCashCents: numbers.expectedCashCents,
-          countedCashCents,
-          differenceCents,
-          closingNote: (note ?? "").trim().slice(0, 500),
-        },
-      }),
-    ) as { count: number };
-    if (!updated.count) throw posRuleError("Este turno ya se cerró.", "shift_closed");
+    const closed = (await prisma.$transaction(
+      async (tx: any) => {
+        const locked = (await tx.$queryRawUnsafe(
+          `SELECT "id" FROM "PosShift" WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'open' FOR UPDATE`,
+          shift.id,
+          actor.companyId,
+        )) as Array<{ id: string }>;
+        if (!locked.length) return null;
+        const numbers = await computeShiftNumbers(tx, shift.id, shift.openingCashCents);
+        const differenceCents = countedCashCents - numbers.expectedCashCents;
+        await tx.posShift.update({
+          where: { id: shift.id },
+          data: {
+            status: POS_SHIFT_STATUS.CLOSED,
+            openKey: null,
+            closedAt,
+            closedById: staffId,
+            expectedCashCents: numbers.expectedCashCents,
+            countedCashCents,
+            differenceCents,
+            closingNote: (note ?? "").trim().slice(0, 500),
+          },
+        });
+        return { numbers, differenceCents };
+      },
+      { timeout: 20_000, maxWait: 20_000 },
+    )) as { numbers: Awaited<ReturnType<typeof computeShiftNumbers>>; differenceCents: number } | null;
+    if (!closed) throw posRuleError("Este turno ya se cerró.", "shift_closed");
+    const { numbers, differenceCents } = closed;
 
     void logActivity(context, {
       type: ACTIVITY_EVENT.POS_SHIFT_CLOSED,

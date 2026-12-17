@@ -66,6 +66,48 @@ export function posLedgerAccessWith(queryFilter: (args: Args) => any = companyFi
 export const posLedgerAccess = posLedgerAccessWith();
 
 /**
+ * Ledgers the POS front never reads through the generated API (it uses custom queries that apply
+ * the role's rules): only Kadesh's team sees them, in the Admin UI. Otherwise any actor could sum
+ * a blind cut, read other customers' statements or costs in AI readings.
+ */
+export const posPlatformOnlyAccess: ListAccessControl<any> = {
+  operation: { query: ({ session }: Args) => isPlatformAdmin(session), create: nothing, update: nothing, delete: nothing },
+  filter: { query: ({ session }: Args) => isPlatformAdmin(session) },
+};
+
+/**
+ * A ledger read through the generated API only by roles with one of `anyOf`, limited to the
+ * branches the person works in (`branchPath`).
+ */
+export function posPermissionLedgerAccess(
+  anyOf: PosPermission[],
+  branchPath: (ids: string[]) => Record<string, unknown>,
+): ListAccessControl<any> {
+  const allowed = async (args: Args) => {
+    const actor = await readableActor(args);
+    return !!actor && anyOf.some((p) => actor.permissions.has(p));
+  };
+  return {
+    operation: {
+      query: async (args: Args) => isPlatformAdmin(args.session) || allowed(args),
+      create: nothing,
+      update: nothing,
+      delete: nothing,
+    },
+    filter: {
+      query: async (args: Args) => {
+        if (isPlatformAdmin(args.session)) return true;
+        const company = posCompanyWhere(args.session);
+        if (!company) return false;
+        const { actor } = await getPosActor(args.context);
+        if (!actor) return false;
+        return actor.branchIds ? { AND: [company, branchPath(actor.branchIds)] } : company;
+      },
+    },
+  };
+}
+
+/**
  * Sales and their lines: with `reports.view`, the branches the person works in; without it, only
  * what that person sold.
  */

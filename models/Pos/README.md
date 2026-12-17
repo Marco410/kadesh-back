@@ -25,6 +25,10 @@ Las claves y los cuatro roles de fábrica (dueño, gerente, cajero, almacenista)
 
 PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, companyId:pin)`, único por empresa. Así se desbloquea solo con el PIN en una lectura con índice, y dos personas no comparten PIN. **Si cambia el secreto, todos los PIN dejan de servir.** Topes: 5 PIN equivocados por caja y 20 por empresa cada 5 min, y 100 por empresa al día (con PIN de 4 números, sin ese tope alguien podría probarlos todos en unos dos días).
 
+**Corte y turno abierto:** venta, cancelación, entrada o salida de efectivo y abono toman el turno con `FOR SHARE` en su misma sentencia y solo escriben si sigue abierto. `posCloseShift` lo toma con `FOR UPDATE` en una transacción, calcula el corte y lo cierra: lo que estaba en curso entra al corte y lo que llega después se rechaza (`shift_closed`).
+
+**API generada:** pagos, movimientos de efectivo, estados de cuenta, lecturas con IA y eventos de lealtad solo los ve el equipo de Kadesh (el POS los lee con consultas propias que aplican el rol). Turnos: `reports.view` o `shift.manageAny`, en sus sucursales; esperado, contado y diferencia piden `cash.viewExpected`. Kárdex: `stock.edit`, `catalog.edit` o `reports.view`, en sus sucursales. Los costos se leen y escriben solo con `cost.view`.
+
 **Equipo de caja** (`utils/pos/registerDevice.ts`): al elegir su caja, el equipo cambia la sesión completa de la cuenta por una de caja (`posBindRegisterDevice`), que lleva `posRegister: { cid, rid }`. Esa sesión:
 - solo corre operaciones del POS (`posRegisterDevicePlugin`): nada de la cuenta, la empresa ni la tienda; `posActivate` y `posBindRegisterDevice` tampoco;
 - no tiene actor propio: sin `x-pos-staff` el actor sale `locked`, y el token debe ser de esa misma caja. `posContext` solo da esa caja, para la pantalla del PIN;
@@ -84,7 +88,7 @@ Se leen con `posActivityLog` (50 por página, filtros por persona, tipo, disposi
 
 ## Kadesh IA: fotos de estante y de tickets de compra
 
-- **`posAiScanPhoto(branchId, kind, image)`**: `shelf` (qué productos hay y cuántos) o `receipt` (qué entró, con costo, proveedor y folio). La foto se lee en memoria (tope 4 MB, el front la reduce a 1600 px) y no se guarda. Cuesta `POS_AI_SCAN_CREDITS` (5), cobrados solo si la IA encontró al menos un renglón. 40 fotos por negocio al día. Deja un **`PosAiScan`** con los renglones ya buscados en el catálogo (código de barras y luego nombre, en 2–3 consultas para toda la foto).
+- **`posAiScanPhoto(branchId, kind, image)`**: `shelf` (qué productos hay y cuántos) o `receipt` (qué entró, con costo, proveedor y folio). La foto se lee en memoria (tope 4 MB, el front la reduce a 1600 px) y no se guarda. Cuesta `POS_AI_SCAN_CREDITS` (10), cobrados solo si la IA encontró al menos un renglón. 40 fotos por negocio al día. Deja un **`PosAiScan`** con los renglones ya buscados en el catálogo (código de barras y luego nombre, en 2–3 consultas para toda la foto).
 - **`posApplyAiScan(scanId, lines)`**: lo que el dueño dejó después de revisar. Crea los productos nuevos (con `needsReview`) y escribe la existencia en una sentencia: un estante **cuenta** (`set`, las filas quedan contadas); un ticket **suma** como movimiento `purchase` y puede guardar el costo pagado. El escaneo se toma (`review` → `applied`) antes de escribir, así que no se aplica dos veces; si algo falla vuelve a `review`.
 - Créditos y paquetes: ver `docs/ai/decisiones.md` (2026-12-15). Saldo con `posAiCredits`; compra con `posBuyAiCredits` / `posConfirmAiCredits`.
 

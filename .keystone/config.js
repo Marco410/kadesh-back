@@ -19938,7 +19938,7 @@ var AI_PROVIDER_OPTIONS = [
   { label: "Gemini (Google)", value: AI_PROVIDER.GEMINI }
 ];
 var DEFAULT_AI_MODELS = {
-  anthropic: "claude-opus-5-5",
+  anthropic: "claude-sonnet-4-5",
   openai: "gpt-4o",
   gemini: "gemini-3.5-flash-lite"
 };
@@ -21284,9 +21284,13 @@ var POS_LOYALTY_SERIAL_PREFIX = "KL";
 var POS_LOYALTY_JOIN_PER_IP = { limit: 5, windowMs: 10 * 60 * 1e3 };
 var POS_LOYALTY_JOIN_PER_COMPANY = { limit: 200, windowMs: 24 * 60 * 60 * 1e3 };
 var POS_BUSINESS_LOGO_MAX_BYTES = 1024 * 1024;
-var POS_AI_MONTHLY_CREDITS = 50;
-var POS_AI_SCAN_CREDITS = 5;
+var POS_AI_MONTHLY_CREDITS = 100;
+var POS_AI_TRIAL_CREDITS = 100;
+var POS_AI_SCAN_CREDITS = 10;
 var POS_AI_SCANS_PER_DAY = 40;
+var POS_AI_SCAN_MODEL = "claude-opus-5-5";
+var POS_AI_SCAN_ATTEMPTS_PER_MINUTE = { limit: 5, windowMs: 6e4 };
+var POS_AI_SCAN_ATTEMPTS_PER_DAY = { limit: 60, windowMs: 24 * 36e5 };
 var POS_AI_SCAN_MAX_BYTES = 4 * 1024 * 1024;
 var POS_AI_SCAN_MAX_LINES = 100;
 var POS_AI_SCAN_TIMEOUT_MS = 9e4;
@@ -21317,9 +21321,9 @@ var POS_TIER_OPTIONS = [
   { label: "Negocio", value: POS_TIER.BUSINESS }
 ];
 var POS_TIER_LIMITS = {
-  basic: { label: "B\xE1sico", branches: 1, registers: 1, staff: 3, aiCredits: 20 },
+  basic: { label: "B\xE1sico", branches: 1, registers: 1, staff: 3, aiCredits: 40 },
   pro: { label: "Pro", branches: 1, registers: null, staff: null, aiCredits: POS_AI_MONTHLY_CREDITS },
-  business: { label: "Negocio", branches: null, registers: null, staff: null, aiCredits: 150 }
+  business: { label: "Negocio", branches: null, registers: null, staff: null, aiCredits: 300 }
 };
 var POS_QUICK_KEYS_MAX = 24;
 var POS_QUICK_KEYS_TOP_DAYS = 30;
@@ -21800,7 +21804,15 @@ var SaasCompanyCreditPeriod_default = (0, import_core107.list)({
     }),
     posAllowance: (0, import_fields107.integer)({
       defaultValue: 0,
-      ui: { description: "Monthly AI credits included with Kadesh POS (trial or paid); they expire with the month" }
+      ui: { description: "AI credits included with Kadesh POS available in this period; they expire with the POS cycle, not with the calendar month" }
+    }),
+    posCycleStart: (0, import_fields107.timestamp)({
+      db: { isNullable: true },
+      ui: { description: "Start of the Kadesh POS credit cycle these credits belong to (monthly, from the activation day)" }
+    }),
+    posCycleCredits: (0, import_fields107.integer)({
+      defaultValue: 0,
+      ui: { description: "Credits Kadesh POS gave for that cycle" }
     }),
     bonusAllowance: (0, import_fields107.integer)({
       defaultValue: 0,
@@ -22287,6 +22299,8 @@ async function loadRow(context, companyId) {
         currentPeriodEnd: true,
         cancelAtPeriodEnd: true,
         stripeSubscriptionId: true,
+        activatedAt: true,
+        creditsAnchorAt: true,
         plan: { select: { posTier: true } }
       }
     })
@@ -22304,6 +22318,8 @@ async function getPosAppState(context, companyId) {
     currentPeriodEnd: row?.currentPeriodEnd ?? null,
     cancelAtPeriodEnd: Boolean(row?.cancelAtPeriodEnd),
     subscribed: Boolean(row?.stripeSubscriptionId),
+    activatedAt: row?.activatedAt ?? null,
+    creditsAnchorAt: row?.creditsAnchorAt ?? null,
     tier: tierOf(row)
   };
 }
@@ -22386,6 +22402,11 @@ var SaasCompanyApp_default = (0, import_core112.list)({
     /** The owner cancelled: it keeps working until `currentPeriodEnd`, then turns read-only. */
     cancelAtPeriodEnd: (0, import_fields112.checkbox)({ defaultValue: false }),
     activatedAt: (0, import_fields112.timestamp)({ defaultValue: { kind: "now" } }),
+    /**
+     * First day of the paid plan. Its monthly AI credits renew on this day, not on the 1st
+     * (utils/pos/creditCycle.ts). Empty during the trial. Written by `applyPosSubscription`.
+     */
+    creditsAnchorAt: (0, import_fields112.timestamp)({ db: { isNullable: true } }),
     createdAt: (0, import_fields112.timestamp)({ defaultValue: { kind: "now" } })
   }
 });
@@ -22473,6 +22494,17 @@ function sanitizePermissions(value2) {
 }
 
 // utils/security/rateLimit.ts
+function reserveAttempts(entries) {
+  const at = Date.now();
+  const results = entries.map(([limiter, key]) => limiter.hit(key, at));
+  const release = () => entries.forEach(([limiter, key]) => limiter.release(key, at));
+  const blocked2 = results.filter((r) => !r.ok);
+  if (blocked2.length) {
+    release();
+    return { ok: false, retryAfterSec: Math.max(...blocked2.map((r) => r.retryAfterSec)) };
+  }
+  return { ok: true, release };
+}
 var SWEEP_EVERY = 500;
 function createRateLimiter({ limit, windowMs }) {
   const hits = /* @__PURE__ */ new Map();
@@ -22511,6 +22543,13 @@ function createRateLimiter({ limit, windowMs }) {
     reset: (key) => {
       hits.delete(key);
       exceeded.delete(key);
+    },
+    release: (key, at) => {
+      const times = hits.get(key);
+      if (!times) return;
+      const index = times.lastIndexOf(at);
+      if (index >= 0) times.splice(index, 1);
+      if (!times.length) hits.delete(key);
     }
   };
 }
@@ -22673,19 +22712,19 @@ var wrongPasswords = createRateLimiter({ limit: 5, windowMs: 5 * 6e4 });
 var wrongPasswordsDay = createRateLimiter({ limit: 30, windowMs: 24 * 36e5 });
 async function checkAccountPassword(context, userId, password2) {
   const key = `user:${userId}`;
-  for (const limiter of [wrongPasswords, wrongPasswordsDay]) {
-    const state = limiter.peek(key);
-    if (!state.ok) throw posRuleError(`Demasiados intentos. Espera ${formatWait(state.retryAfterSec)}.`, "rate_limited");
-  }
+  const slot = reserveAttempts([
+    [wrongPasswords, key],
+    [wrongPasswordsDay, key]
+  ]);
+  if (!slot.ok) throw posRuleError(`Demasiados intentos. Espera ${formatWait(slot.retryAfterSec)}.`, "rate_limited");
   const user = await context.sudo().prisma.user.findUnique({ where: { id: userId }, select: { password: true } });
   const hash = user?.password ?? "";
   const ok = !!password2 && !!hash && await import_bcryptjs.default.compare(String(password2), hash);
   if (ok) {
+    slot.release();
     wrongPasswords.reset(key);
     return true;
   }
-  wrongPasswords.hit(key);
-  wrongPasswordsDay.hit(key);
   return false;
 }
 function formatWait(seconds) {
@@ -22841,10 +22880,11 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
   if (!supervisorPin) throw posRuleError(deniedMessage, "needs_supervisor");
   if (!isValidPin(supervisorPin)) throw posRuleError("El PIN debe tener de 4 a 6 n\xFAmeros.", "pin_format");
   const companyKey = `auth:${actor.companyId}`;
-  const limited = [pinAttemptsPerCompany.peek(companyKey), pinAttemptsPerCompanyDay.peek(companyKey)].find((s) => !s.ok);
-  if (limited && !limited.ok) {
-    throw posRuleError(`Demasiados PIN incorrectos. Espera ${limited.retryAfterSec} s.`, "rate_limited");
-  }
+  const slot = reserveAttempts([
+    [pinAttemptsPerCompany, companyKey],
+    [pinAttemptsPerCompanyDay, companyKey]
+  ]);
+  if (!slot.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${slot.retryAfterSec} s.`, "rate_limited");
   const supervisor = unwrap2(
     await posPrisma(context).posStaff.findFirst({
       where: { companyId: actor.companyId, pinLookup: pinLookupFor(actor.companyId, supervisorPin), isActive: true },
@@ -22852,11 +22892,8 @@ async function authorizeAction(context, actor, permission, supervisorPin, denied
     })
   );
   const allowed = !!supervisor && sanitizePermissions(supervisor.role?.permissions).includes(permission) && (options.minDiscountPercent === void 0 || (supervisor.maxDiscountPercent ?? 0) >= options.minDiscountPercent);
-  if (!supervisor || !allowed) {
-    pinAttemptsPerCompany.hit(companyKey);
-    pinAttemptsPerCompanyDay.hit(companyKey);
-    throw posRuleError("Ese PIN no puede autorizar esta acci\xF3n.", "bad_supervisor_pin");
-  }
+  if (!supervisor || !allowed) throw posRuleError("Ese PIN no puede autorizar esta acci\xF3n.", "bad_supervisor_pin");
+  slot.release();
   return supervisor.id;
 }
 
@@ -23016,6 +23053,34 @@ function posLedgerAccessWith(queryFilter = companyFilter) {
   };
 }
 var posLedgerAccess = posLedgerAccessWith();
+var posPlatformOnlyAccess = {
+  operation: { query: ({ session: session2 }) => isPlatformAdmin(session2), create: nothing, update: nothing, delete: nothing },
+  filter: { query: ({ session: session2 }) => isPlatformAdmin(session2) }
+};
+function posPermissionLedgerAccess(anyOf, branchPath) {
+  const allowed = async (args) => {
+    const actor = await readableActor(args);
+    return !!actor && anyOf.some((p) => actor.permissions.has(p));
+  };
+  return {
+    operation: {
+      query: async (args) => isPlatformAdmin(args.session) || allowed(args),
+      create: nothing,
+      update: nothing,
+      delete: nothing
+    },
+    filter: {
+      query: async (args) => {
+        if (isPlatformAdmin(args.session)) return true;
+        const company = posCompanyWhere(args.session);
+        if (!company) return false;
+        const { actor } = await getPosActor(args.context);
+        if (!actor) return false;
+        return actor.branchIds ? { AND: [company, branchPath(actor.branchIds)] } : company;
+      }
+    }
+  };
+}
 function posSalesFilter(staffPath, branchPath) {
   return async ({ session: session2, context }) => {
     if (isPlatformAdmin(session2)) return true;
@@ -23051,11 +23116,17 @@ var posCompanyField = () => (0, import_fields113.relationship)({
 });
 var createdAtField = () => (0, import_fields113.timestamp)({ defaultValue: { kind: "now" }, graphql: { omit: { create: true, update: true } } });
 var updatedAtField = () => (0, import_fields113.timestamp)({ db: { updatedAt: true }, graphql: { omit: { create: true, update: true } } });
-var costFieldAccess = {
+var canSeeCost = async ({ session: session2, context }) => {
+  if (isPlatformAdmin(session2)) return true;
+  const { actor } = await getPosActor(context);
+  return !!actor?.permissions.has(POS_PERMISSION.COST_VIEW);
+};
+var costFieldAccess = { read: canSeeCost, create: canSeeCost, update: canSeeCost };
+var cutCashFieldAccess = {
   read: async ({ session: session2, context }) => {
     if (isPlatformAdmin(session2)) return true;
     const { actor } = await getPosActor(context);
-    return !!actor?.permissions.has(POS_PERMISSION.COST_VIEW);
+    return !!actor?.permissions.has(POS_PERMISSION.CASH_VIEW_EXPECTED);
   }
 };
 var prismaBlock = (...lines) => (schema) => schema.replace(/\n\}\s*$/, `
@@ -23418,7 +23489,11 @@ var PosStock_default = (0, import_core122.list)({
 var import_core123 = require("@keystone-6/core");
 var import_fields134 = require("@keystone-6/core/fields");
 var PosStockMovement_default = (0, import_core123.list)({
-  access: posLedgerAccess,
+  // The kárdex in Inventario: whoever adjusts stock, edits the catalog or sees reports, in their branches.
+  access: posPermissionLedgerAccess(
+    [POS_PERMISSION.STOCK_EDIT, POS_PERMISSION.CATALOG_EDIT, POS_PERMISSION.REPORTS_VIEW],
+    (ids) => ({ branch: { id: { in: ids } } })
+  ),
   graphql: { maxTake: POS_ITEMS_MAX_TAKE },
   ui: { label: "POS \xB7 K\xE1rdex", listView: { initialColumns: ["createdAt", "type", "variant", "branch", "quantityMilli", "resultingMilli", "staff"] } },
   db: { extendPrismaSchema: prismaBlock("@@index([variantId, branchId, createdAt])", "@@index([companyId, createdAt])") },
@@ -23444,7 +23519,10 @@ var PosStockMovement_default = (0, import_core123.list)({
 var import_core124 = require("@keystone-6/core");
 var import_fields136 = require("@keystone-6/core/fields");
 var PosShift_default = (0, import_core124.list)({
-  access: posLedgerAccess,
+  // "Turnos y cortes" in the panel: reports or closing others' shifts, in the person's branches.
+  access: posPermissionLedgerAccess([POS_PERMISSION.REPORTS_VIEW, POS_PERMISSION.SHIFT_MANAGE_ANY], (ids) => ({
+    branch: { id: { in: ids } }
+  })),
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS \xB7 Turnos", listView: { initialColumns: ["openedAt", "register", "staff", "status", "differenceCents"] } },
   db: { extendPrismaSchema: prismaBlock("@@unique([openKey])", "@@index([registerId, status])", "@@index([companyId, openedAt])") },
@@ -23459,9 +23537,9 @@ var PosShift_default = (0, import_core124.list)({
     openedAt: (0, import_fields136.timestamp)({ defaultValue: { kind: "now" } }),
     closedAt: (0, import_fields136.timestamp)(),
     openingCashCents: (0, import_fields136.integer)({ defaultValue: 0, validation: { isRequired: true } }),
-    expectedCashCents: (0, import_fields136.integer)(),
-    countedCashCents: (0, import_fields136.integer)(),
-    differenceCents: (0, import_fields136.integer)(),
+    expectedCashCents: (0, import_fields136.integer)({ access: cutCashFieldAccess }),
+    countedCashCents: (0, import_fields136.integer)({ access: cutCashFieldAccess }),
+    differenceCents: (0, import_fields136.integer)({ access: cutCashFieldAccess }),
     closingNote: (0, import_fields136.text)()
   }
 });
@@ -23470,7 +23548,8 @@ var PosShift_default = (0, import_core124.list)({
 var import_core125 = require("@keystone-6/core");
 var import_fields138 = require("@keystone-6/core/fields");
 var PosCashMovement_default = (0, import_core125.list)({
-  access: posLedgerAccess,
+  // The POS reads it through custom queries (role rules applied); the generated API is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS \xB7 Movimientos de efectivo", listView: { initialColumns: ["createdAt", "shift", "type", "amountCents", "reason", "staff"] } },
   fields: {
@@ -23569,12 +23648,9 @@ var PosSaleItem_default = (0, import_core127.list)({
 var import_core128 = require("@keystone-6/core");
 var import_fields144 = require("@keystone-6/core/fields");
 var PosPayment_default = (0, import_core128.list)({
-  access: posLedgerAccessWith(
-    posSalesFilter(
-      (staffId) => ({ sale: { staff: { id: { equals: staffId } } } }),
-      (ids) => ({ sale: { branch: { id: { in: ids } } } })
-    )
-  ),
+  // The POS reads payments through custom queries; summing them through the generated API would
+  // reveal a blind cut, so it is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_ITEMS_MAX_TAKE },
   ui: { label: "POS \xB7 Pagos", listView: { initialColumns: ["sale", "method", "amountCents", "changeCents"] } },
   db: { extendPrismaSchema: prismaBlock("@@index([shiftId, method])") },
@@ -23630,7 +23706,8 @@ var PosCustomer_default = (0, import_core129.list)({
 var import_core130 = require("@keystone-6/core");
 var import_fields148 = require("@keystone-6/core/fields");
 var PosCustomerMovement_default = (0, import_core130.list)({
-  access: posLedgerAccess,
+  // The POS reads it through custom queries (role rules applied); the generated API is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS \xB7 Estado de cuenta", listView: { initialColumns: ["createdAt", "customer", "type", "amountCents", "resultingBalanceCents"] } },
   db: {
@@ -23718,7 +23795,8 @@ var PosLoyaltyCard_default = (0, import_core132.list)({
 var import_core133 = require("@keystone-6/core");
 var import_fields154 = require("@keystone-6/core/fields");
 var PosLoyaltyEvent_default = (0, import_core133.list)({
-  access: posLedgerAccess,
+  // The POS reads it through custom queries (role rules applied); the generated API is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS \xB7 Sellos", listView: { initialColumns: ["createdAt", "card", "type", "stampsDelta", "rewardsDelta"] } },
   db: {
@@ -23744,7 +23822,8 @@ var PosLoyaltyEvent_default = (0, import_core133.list)({
 var import_core134 = require("@keystone-6/core");
 var import_fields156 = require("@keystone-6/core/fields");
 var PosAiScan_default = (0, import_core134.list)({
-  access: posLedgerAccess,
+  // The POS reads it through custom queries (role rules applied); the generated API is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS \xB7 Escaneos con IA", listView: { initialColumns: ["createdAt", "kind", "status", "lineCount", "creditsCharged"] } },
   db: {
@@ -30042,9 +30121,45 @@ function getFreePlanTrialInfo(activatedAt, currentPeriodEnd) {
   };
 }
 
+// utils/pos/creditCycle.ts
+function addMonthsUtc(date, months) {
+  const result6 = new Date(date.getTime());
+  const day = result6.getUTCDate();
+  result6.setUTCDate(1);
+  result6.setUTCMonth(result6.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(result6.getUTCFullYear(), result6.getUTCMonth() + 1, 0)).getUTCDate();
+  result6.setUTCDate(Math.min(day, lastDay));
+  return result6;
+}
+function creditCycleAt(anchor, now = /* @__PURE__ */ new Date()) {
+  if (now < anchor) return { start: anchor, end: addMonthsUtc(anchor, 1) };
+  let months = (now.getUTCFullYear() - anchor.getUTCFullYear()) * 12 + (now.getUTCMonth() - anchor.getUTCMonth());
+  if (addMonthsUtc(anchor, months) > now) months -= 1;
+  return { start: addMonthsUtc(anchor, months), end: addMonthsUtc(anchor, months + 1) };
+}
+function monthlyCreditsOf(app) {
+  const onTrial = app.status === COMPANY_APP_STATUS.TRIAL || app.subscribed && !app.creditsAnchorAt;
+  return onTrial ? POS_AI_TRIAL_CREDITS : POS_TIER_LIMITS[app.tier].aiCredits;
+}
+function nextCreditsAt(app, now = /* @__PURE__ */ new Date()) {
+  if (!app.subscribed || app.status !== COMPANY_APP_STATUS.ACTIVE && app.status !== COMPANY_APP_STATUS.GRACE) return null;
+  const next2 = app.creditsAnchorAt ? creditCycleAt(app.creditsAnchorAt, now).end : app.currentPeriodEnd;
+  if (next2 && app.cancelAtPeriodEnd && app.currentPeriodEnd && next2 >= app.currentPeriodEnd) return null;
+  return next2;
+}
+function splitUsage(p) {
+  const afterPlan = Math.max(0, p.used - p.planAllowance);
+  const posUsed = Math.min(p.posAllowance, afterPlan);
+  return { posUsed, bonusUsed: Math.min(p.bonusAllowance, afterPlan - posUsed) };
+}
+function renewPosCredits(p, monthly, recurring) {
+  const { posUsed, bonusUsed } = splitUsage(p);
+  const packsUsed = Math.min(Math.max(0, bonusUsed - recurring), Math.max(0, p.bonusAllowance - recurring));
+  return { posAllowance: posUsed + packsUsed + monthly, bonusAllowance: p.bonusAllowance - packsUsed };
+}
+
 // utils/saas/companyCredits.ts
-var PERIOD_FIELDS = "id periodKey year month planAllowance posAllowance bonusAllowance used subscription { id }";
-var POS_CREDIT_STATUSES = [COMPANY_APP_STATUS.TRIAL, COMPANY_APP_STATUS.ACTIVE, COMPANY_APP_STATUS.GRACE];
+var PERIOD_FIELDS = "id periodKey year month planAllowance posAllowance posCycleStart posCycleCredits bonusAllowance used subscription { id }";
 function getCurrentPeriodParts() {
   const now = /* @__PURE__ */ new Date();
   return { year: now.getFullYear(), month: now.getMonth() + 1 };
@@ -30055,26 +30170,50 @@ function buildPeriodKey(companyId, year, month) {
 function getPeriodAllowance(period) {
   return (period.planAllowance ?? 0) + (period.posAllowance ?? 0) + (period.bonusAllowance ?? 0);
 }
-async function getPosMonthlyAllowance(context, companyId) {
-  const [app] = await context.sudo().query.SaasCompanyApp.findMany({
-    where: { company: { id: { equals: companyId } }, app: { equals: COMPANY_APP.POS }, status: { in: POS_CREDIT_STATUSES } },
-    take: 1,
-    query: "id"
-  });
-  if (!app) return 0;
-  const { tier } = await getPosAppState(context, companyId);
-  return POS_TIER_LIMITS[tier].aiCredits;
+async function getPosCycle(context, companyId) {
+  const app = await getPosAppState(context, companyId);
+  const anchor = app.creditsAnchorAt ?? app.activatedAt;
+  if (!isCompanyAppWritable(app.status) || !anchor) return null;
+  return { start: creditCycleAt(anchor).start, monthly: monthlyCreditsOf(app) };
 }
-async function getCarriedOverPurchased(context, companyId, periodKey, subscription) {
+function periodNumbers(period) {
+  return {
+    planAllowance: period.planAllowance ?? 0,
+    posAllowance: period.posAllowance ?? 0,
+    bonusAllowance: period.bonusAllowance ?? 0,
+    used: period.used ?? 0
+  };
+}
+function cycleAlreadyGiven(period, cycleStart) {
+  return !!period.posCycleStart && new Date(period.posCycleStart).getTime() >= cycleStart.getTime();
+}
+function newPeriodPosCredits(cycle, last) {
+  if (!cycle) return { posAllowance: 0, posCycleStart: null, posCycleCredits: 0 };
+  if (!last || !cycleAlreadyGiven(last, cycle.start)) {
+    return { posAllowance: cycle.monthly, posCycleStart: cycle.start, posCycleCredits: cycle.monthly };
+  }
+  const numbers = periodNumbers(last);
+  const given = last.posCycleCredits ?? 0;
+  const left = numbers.posAllowance - splitUsage(numbers).posUsed;
+  return {
+    posAllowance: left + Math.max(0, cycle.monthly - given),
+    posCycleStart: new Date(last.posCycleStart),
+    posCycleCredits: Math.max(given, cycle.monthly)
+  };
+}
+function newPeriodPurchased(recurring, last) {
+  if (!last) return recurring;
+  const posPacks = Math.max(0, (last.bonusAllowance ?? 0) - recurring);
+  return recurring + Math.min(posPacks, getPeriodRemaining(last));
+}
+async function findLastPeriod(context, companyId, periodKey) {
   const [last] = await context.sudo().query.SaasCompanyCreditPeriod.findMany({
     where: { company: { id: { equals: companyId } }, periodKey: { not: { equals: periodKey } } },
     orderBy: [{ year: "desc" }, { month: "desc" }],
     take: 1,
     query: PERIOD_FIELDS
   });
-  if (!last) return getCompanyPurchasedBonus(context, companyId, subscription);
-  const bonus = last.bonusAllowance ?? 0;
-  return Math.max(0, Math.min(bonus, getPeriodRemaining(last)));
+  return last ?? null;
 }
 function getPeriodRemaining(period) {
   return Math.max(0, getPeriodAllowance(period) - (period.used ?? 0));
@@ -30096,6 +30235,10 @@ function logIfExhausted(context, companyId, period, consumed, ledgerType) {
       periodKey: period.periodKey
     }
   });
+}
+function isFreePlanExpired(subscription) {
+  if (subscription.planCost == null || subscription.planCost > 0 || !subscription.activatedAt) return false;
+  return getFreePlanTrialInfo(subscription.activatedAt, subscription.currentPeriodEnd).isExpired;
 }
 async function getActiveSubscription(context, companyId) {
   const [subscription] = await context.sudo().query.SaasCompanySubscription.findMany({
@@ -30163,13 +30306,17 @@ async function ensureSaasCompanyCreditPeriod(context, companyId) {
     return found ?? null;
   };
   const existing = await findPeriod();
-  if (existing) return existing;
+  if (existing) return existing.posCycleStart ? syncPosCycle(context, companyId, existing) : existing;
   const subscription = await getActiveSubscription(context, companyId);
-  const [purchasedBonus, posAllowance] = await Promise.all([
-    getCarriedOverPurchased(context, companyId, periodKey, subscription),
-    getPosMonthlyAllowance(context, companyId)
+  const [recurring, last, cycle] = await Promise.all([
+    getCompanyPurchasedBonus(context, companyId, subscription),
+    findLastPeriod(context, companyId, periodKey),
+    getPosCycle(context, companyId)
   ]);
-  const planAllowance = subscription?.planLeadLimit ?? 0;
+  const purchasedBonus = newPeriodPurchased(recurring, last);
+  const posCredits = newPeriodPosCredits(cycle, last);
+  const { posAllowance } = posCredits;
+  const planAllowance = subscription && !isFreePlanExpired(subscription) ? subscription.planLeadLimit ?? 0 : 0;
   const legacyUsed = await getLegacyMonthlyUsed(context, companyId, year, month);
   let period;
   try {
@@ -30180,7 +30327,7 @@ async function ensureSaasCompanyCreditPeriod(context, companyId) {
         year,
         month,
         planAllowance,
-        posAllowance,
+        ...posCredits,
         bonusAllowance: purchasedBonus,
         used: legacyUsed,
         ...subscription?.id && {
@@ -30228,7 +30375,7 @@ async function ensureSaasCompanyCreditPeriod(context, companyId) {
       balanceAfter: remaining,
       referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.COMPANY,
       referenceId: companyId,
-      notes: "Purchased credits carried over from the last period"
+      notes: "Purchased bonus credits (period init)"
     });
   }
   if (legacyUsed > 0) {
@@ -30244,30 +30391,69 @@ async function ensureSaasCompanyCreditPeriod(context, companyId) {
   }
   return period;
 }
-async function grantPosAiAllowance(context, companyId) {
-  const period = await ensureSaasCompanyCreditPeriod(context, companyId);
-  const allowance = await getPosMonthlyAllowance(context, companyId);
-  if (!allowance || (period.posAllowance ?? 0) >= allowance) return;
+async function syncPosCycle(context, companyId, period) {
+  const cycle = await getPosCycle(context, companyId);
+  if (!cycle) return period;
   const prisma = context.prisma;
-  const updated = await prisma.saasCompanyCreditPeriod.updateMany({
-    where: { id: period.id, posAllowance: { lt: allowance } },
-    data: { posAllowance: allowance }
-  });
-  if (!updated.count) return;
-  const refreshed = await context.sudo().query.SaasCompanyCreditPeriod.findOne({
-    where: { id: period.id },
-    query: PERIOD_FIELDS
-  });
-  await writeLedgerEntry(context, {
-    companyId,
-    periodId: period.id,
-    type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
-    amount: allowance - (period.posAllowance ?? 0),
-    balanceAfter: getPeriodRemaining(refreshed),
-    referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
-    referenceId: companyId,
-    notes: "Monthly Kadesh POS AI credits (activation)"
-  });
+  let current = period;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const numbers = periodNumbers(current);
+    const given = current.posCycleCredits ?? 0;
+    const unrecorded = !current.posCycleStart && numbers.posAllowance > 0;
+    let data;
+    let granted;
+    if (unrecorded || cycleAlreadyGiven(current, cycle.start)) {
+      const before = unrecorded ? numbers.posAllowance : given;
+      granted = Math.max(0, cycle.monthly - before);
+      if (!granted && !unrecorded) return current;
+      data = {
+        posAllowance: numbers.posAllowance + granted,
+        posCycleCredits: Math.max(before, cycle.monthly),
+        ...unrecorded && { posCycleStart: cycle.start }
+      };
+    } else {
+      granted = cycle.monthly;
+      const recurring = numbers.bonusAllowance > 0 ? await getCompanyPurchasedBonus(context, companyId, null) : 0;
+      data = {
+        ...renewPosCredits(numbers, cycle.monthly, recurring),
+        posCycleStart: cycle.start,
+        posCycleCredits: cycle.monthly
+      };
+    }
+    const updated = await prisma.saasCompanyCreditPeriod.updateMany({
+      where: {
+        id: current.id,
+        used: current.used,
+        posAllowance: current.posAllowance ?? null,
+        bonusAllowance: current.bonusAllowance,
+        posCycleStart: current.posCycleStart ? new Date(current.posCycleStart) : null
+      },
+      data
+    });
+    current = await context.sudo().query.SaasCompanyCreditPeriod.findOne({
+      where: { id: current.id },
+      query: PERIOD_FIELDS
+    });
+    if (!updated.count) continue;
+    if (granted > 0) {
+      await writeLedgerEntry(context, {
+        companyId,
+        periodId: current.id,
+        type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
+        amount: granted,
+        balanceAfter: getPeriodRemaining(current),
+        referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
+        referenceId: companyId,
+        notes: "Monthly Kadesh POS AI credits",
+        metadata: { cycleStart: cycle.start.toISOString() }
+      });
+    }
+    return current;
+  }
+  return current;
+}
+async function grantPosAiAllowance(context, companyId) {
+  return syncPosCycle(context, companyId, await ensureSaasCompanyCreditPeriod(context, companyId));
 }
 async function grantPlanCreditsOnSubscription(context, params) {
   const period = await ensureSaasCompanyCreditPeriod(context, params.companyId);
@@ -30319,10 +30505,12 @@ async function grantPurchaseCredits(context, params) {
       ...params.subscriptionId && { subscription: { connect: { id: params.subscriptionId } } }
     }
   });
-  await prisma.saasCompany.update({
-    where: { id: params.companyId },
-    data: { purchasedBonusCredits: { increment: params.amount } }
-  });
+  if (params.recurring !== false) {
+    await prisma.saasCompany.update({
+      where: { id: params.companyId },
+      data: { purchasedBonusCredits: { increment: params.amount } }
+    });
+  }
   const updated = await context.sudo().query.SaasCompanyCreditPeriod.findOne({
     where: { id: period.id },
     query: PERIOD_FIELDS
@@ -30444,7 +30632,7 @@ async function consumeCompanyCredits(context, params) {
     syncedCount: updated.used ?? nextUsed
   };
 }
-async function getCompanyRemainingCredits(context, companyId) {
+async function getCompanyRemainingCredits(context, companyId, options = {}) {
   const { year, month } = getCurrentPeriodParts();
   const empty4 = {
     blockingReason: null,
@@ -30458,10 +30646,10 @@ async function getCompanyRemainingCredits(context, companyId) {
     month
   };
   const subscription = await getActiveSubscription(context, companyId);
-  if (!subscription) {
+  if (!subscription || options.forPos) {
     const period2 = await ensureSaasCompanyCreditPeriod(context, companyId);
     const allowance = getPeriodAllowance(period2);
-    if ((period2.posAllowance ?? 0) < 1 && (period2.bonusAllowance ?? 0) < 1) {
+    if (!period2.posCycleStart && (period2.posAllowance ?? 0) < 1 && (period2.bonusAllowance ?? 0) < 1) {
       return { ...empty4, blockingReason: "no_subscription", periodId: period2.id };
     }
     return {
@@ -30476,15 +30664,8 @@ async function getCompanyRemainingCredits(context, companyId) {
       month
     };
   }
-  const isFreePlan = subscription.planCost != null && subscription.planCost <= 0;
-  if (isFreePlan && subscription.activatedAt) {
-    const { isExpired } = getFreePlanTrialInfo(
-      subscription.activatedAt,
-      subscription.currentPeriodEnd
-    );
-    if (isExpired) {
-      return { ...empty4, blockingReason: "free_plan_expired", leadLimit: 0 };
-    }
+  if (isFreePlanExpired(subscription)) {
+    return { ...empty4, blockingReason: "free_plan_expired", leadLimit: 0 };
   }
   const planLeadLimit = subscription.planLeadLimit ?? null;
   const extraCredits = await getCompanyPurchasedBonus(
@@ -30527,8 +30708,8 @@ async function getCompanyRemainingCredits(context, companyId) {
 }
 
 // utils/helpers/tech/remaining_credits.ts
-async function getRemainingCredits(context, companyId) {
-  const credits = await getCompanyRemainingCredits(context, companyId);
+async function getRemainingCredits(context, companyId, options = {}) {
+  const credits = await getCompanyRemainingCredits(context, companyId, options);
   return {
     ...credits,
     recordId: credits.periodId
@@ -34336,7 +34517,7 @@ async function callCompanyAi(params) {
       const platform = resolvePlatformProvider();
       provider = platform.provider;
       apiKey2 = platform.apiKey;
-      modelOverride = platform.model;
+      modelOverride = (provider === AI_PROVIDER.ANTHROPIC ? params.managedAnthropicModel : void 0) || platform.model;
       if (shouldBill) {
         const estimatedCredits = flat ? params.flatCredits : estimateCreditsForPrompt({
           systemPrompt,
@@ -34345,7 +34526,9 @@ async function callCompanyAi(params) {
         });
         const credits = await getRemainingCredits(
           params.context,
-          params.companyId
+          params.companyId,
+          // A flat price is a Kadesh POS photo: it runs on the POS credits.
+          { forPos: params.flatCredits != null }
         );
         if (credits.blockingReason || credits.remainingQuota < estimatedCredits) {
           throw new AiInsufficientCreditsError(
@@ -43767,7 +43950,7 @@ async function productImageUrls(context, variants) {
   );
   return urls;
 }
-function toCatalogItem2(variant, stock, canSeeCost, imageUrl = null) {
+function toCatalogItem2(variant, stock, canSeeCost2, imageUrl = null) {
   const product = variant.product ?? {};
   const stocked = tracksStock(product.type);
   return {
@@ -43782,7 +43965,7 @@ function toCatalogItem2(variant, stock, canSeeCost, imageUrl = null) {
     categoryId: product.category?.id ?? null,
     categoryName: product.category?.name ?? null,
     priceCents: variant.priceCents ?? 0,
-    costCents: canSeeCost ? variant.costCents ?? 0 : null,
+    costCents: canSeeCost2 ? variant.costCents ?? 0 : null,
     taxBps: product.taxBps ?? 0,
     iepsBps: product.iepsBps ?? 0,
     sellWithoutStock: !!product.sellWithoutStock,
@@ -44346,14 +44529,12 @@ var resolver43 = {
     assertBoundRegister(context, registerId);
     const registerKey = `reg:${registerId}`;
     const companyKey = `co:${companyId}`;
-    for (const [limiter, key] of [
+    const slot = reserveAttempts([
       [pinAttemptsPerRegister, registerKey],
       [pinAttemptsPerCompany, companyKey],
       [pinAttemptsPerCompanyDay, companyKey]
-    ]) {
-      const state = limiter.peek(key);
-      if (!state.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${waitText(state.retryAfterSec)}.`, "rate_limited");
-    }
+    ]);
+    if (!slot.ok) throw posRuleError(`Demasiados PIN incorrectos. Espera ${waitText(slot.retryAfterSec)}.`, "rate_limited");
     const prisma = posPrisma(context);
     const register = unwrap2(
       await prisma.posRegister.findFirst({
@@ -44361,7 +44542,10 @@ var resolver43 = {
         select: { id: true, branchId: true, name: true }
       })
     );
-    if (!register?.branchId) throw posRuleError("Esta caja no existe o est\xE1 desactivada.", "no_register");
+    if (!register?.branchId) {
+      slot.release();
+      throw posRuleError("Esta caja no existe o est\xE1 desactivada.", "no_register");
+    }
     const staff = unwrap2(
       await prisma.posStaff.findFirst({
         where: { companyId, pinLookup: pinLookupFor(companyId, pin), isActive: true },
@@ -44369,9 +44553,6 @@ var resolver43 = {
       })
     );
     if (!staff) {
-      pinAttemptsPerRegister.hit(registerKey);
-      pinAttemptsPerCompany.hit(companyKey);
-      pinAttemptsPerCompanyDay.hit(companyKey);
       logPosActivity(
         context,
         // Nobody is known yet: the PIN matched no one.
@@ -44380,11 +44561,12 @@ var resolver43 = {
       );
       throw posRuleError("PIN incorrecto.", "bad_pin");
     }
+    slot.release();
+    pinAttemptsPerRegister.reset(registerKey);
     const branchIds = staff.branches.map((b) => b.id);
     if (branchIds.length && !branchIds.includes(register.branchId)) {
       throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");
     }
-    pinAttemptsPerRegister.reset(registerKey);
     return openStaffSession(context, { companyId, userId, register, staff, summary: `Entr\xF3 con su PIN a ${register.name}` });
   },
   posStaffUnlockWithPassword: async (_root, { registerId, password: password2 }, context) => {
@@ -44488,6 +44670,7 @@ var resolver43 = {
 var staff_default = { typeDefs: typeDefs47, definition: definition43, resolver: resolver43 };
 
 // graphql/customs/mutations/pos/shifts.ts
+var import_crypto10 = require("crypto");
 var typeDefs48 = `
   type PosOpenShiftResult {
     shiftId: ID!
@@ -44511,6 +44694,17 @@ function requireStaff(actor) {
   if (!actor.staffId) throw posRuleError("Da de alta tu usuario en Personal para abrir caja.", "no_staff");
   return actor.staffId;
 }
+var CASH_MOVEMENT_SQL = `
+WITH lockshift AS (
+  SELECT "id" FROM "PosShift"
+  WHERE "id" = $3::text AND "company" = $2::text AND "status" = 'open'
+  FOR SHARE
+)
+INSERT INTO "PosCashMovement" ("id", "company", "shift", "type", "amountCents", "reason", "staff", "authorizedBy")
+SELECT $1::text, $2::text, $3::text, $4::text, $5::int, $6::text, $7::text, $8::text
+FROM lockshift
+RETURNING "id", "type", "amountCents"
+`;
 var resolver44 = {
   posOpenShift: async (_root, { registerId, openingCashCents }, context) => {
     const actor = await requirePosActor(context);
@@ -44592,20 +44786,21 @@ var resolver44 = {
       args.supervisorPin,
       "Las entradas y salidas de efectivo necesitan el PIN de un gerente."
     );
-    const row = unwrap2(
-      await prisma.posCashMovement.create({
-        data: {
-          company: { connect: { id: actor.companyId } },
-          shift: { connect: { id: shift.id } },
-          type: args.type,
-          amountCents: args.amountCents,
-          reason,
-          staff: { connect: { id: staffId } },
-          ...authorizedById ? { authorizedBy: { connect: { id: authorizedById } } } : {}
-        },
-        select: { id: true, type: true, amountCents: true }
-      })
+    const inserted = unwrap2(
+      await prisma.$queryRawUnsafe(
+        CASH_MOVEMENT_SQL,
+        (0, import_crypto10.randomUUID)(),
+        actor.companyId,
+        shift.id,
+        args.type,
+        args.amountCents,
+        reason,
+        staffId,
+        authorizedById
+      )
     );
+    const row = inserted[0];
+    if (!row) throw posRuleError("El turno ya est\xE1 cerrado.", "shift_closed");
     void logActivity(context, {
       type: ACTIVITY_EVENT.POS_CASH_MOVED,
       summary: `${args.type === POS_CASH_MOVEMENT_TYPE.IN ? "Entrada" : "Salida"} de efectivo de ${args.amountCents / 100} MXN`,
@@ -44639,25 +44834,36 @@ var resolver44 = {
     if (shift.staffId !== staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
       throw posRuleError("Solo quien abri\xF3 el turno o un gerente puede cerrarlo.", "not_your_shift");
     }
-    const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
-    const differenceCents = countedCashCents - numbers.expectedCashCents;
     const closedAt = /* @__PURE__ */ new Date();
-    const updated = unwrap2(
-      await prisma.posShift.updateMany({
-        where: { id: shift.id, status: POS_SHIFT_STATUS.OPEN },
-        data: {
-          status: POS_SHIFT_STATUS.CLOSED,
-          openKey: null,
-          closedAt,
-          closedById: staffId,
-          expectedCashCents: numbers.expectedCashCents,
-          countedCashCents,
-          differenceCents,
-          closingNote: (note ?? "").trim().slice(0, 500)
-        }
-      })
+    const closed = await prisma.$transaction(
+      async (tx) => {
+        const locked = await tx.$queryRawUnsafe(
+          `SELECT "id" FROM "PosShift" WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'open' FOR UPDATE`,
+          shift.id,
+          actor.companyId
+        );
+        if (!locked.length) return null;
+        const numbers2 = await computeShiftNumbers(tx, shift.id, shift.openingCashCents);
+        const differenceCents2 = countedCashCents - numbers2.expectedCashCents;
+        await tx.posShift.update({
+          where: { id: shift.id },
+          data: {
+            status: POS_SHIFT_STATUS.CLOSED,
+            openKey: null,
+            closedAt,
+            closedById: staffId,
+            expectedCashCents: numbers2.expectedCashCents,
+            countedCashCents,
+            differenceCents: differenceCents2,
+            closingNote: (note ?? "").trim().slice(0, 500)
+          }
+        });
+        return { numbers: numbers2, differenceCents: differenceCents2 };
+      },
+      { timeout: 2e4, maxWait: 2e4 }
     );
-    if (!updated.count) throw posRuleError("Este turno ya se cerr\xF3.", "shift_closed");
+    if (!closed) throw posRuleError("Este turno ya se cerr\xF3.", "shift_closed");
+    const { numbers, differenceCents } = closed;
     void logActivity(context, {
       type: ACTIVITY_EVENT.POS_SHIFT_CLOSED,
       summary: `Corte Z: diferencia de ${differenceCents / 100} MXN`,
@@ -44685,7 +44891,7 @@ var resolver44 = {
 var shifts_default = { typeDefs: typeDefs48, definition: definition44, resolver: resolver44 };
 
 // graphql/customs/mutations/pos/checkout.ts
-var import_crypto11 = require("crypto");
+var import_crypto12 = require("crypto");
 
 // utils/pos/money.ts
 function lineGrossCents(unitPriceCents, quantityMilli) {
@@ -44715,6 +44921,7 @@ function sumSale(lines) {
   return { subtotalCents: totalCents - taxCents, taxCents, discountCents, totalCents };
 }
 function settlePayments(totalCents, payments) {
+  if (totalCents === 0 && payments.every((p) => p.amountCents === 0)) return { payments: [], changeCents: 0 };
   if (!payments.length) return { error: "Agrega al menos una forma de pago." };
   let nonCash = 0;
   let cash = 0;
@@ -44743,11 +44950,11 @@ function formatPosMoney(cents) {
 }
 
 // utils/pos/loyalty.ts
-var import_crypto10 = require("crypto");
+var import_crypto11 = require("crypto");
 var ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 function randomCode(length) {
   let out = "";
-  for (let i = 0; i < length; i += 1) out += ALPHABET[(0, import_crypto10.randomInt)(ALPHABET.length)];
+  for (let i = 0; i < length; i += 1) out += ALPHABET[(0, import_crypto11.randomInt)(ALPHABET.length)];
   return out;
 }
 function newLoyaltySerial() {
@@ -44968,6 +45175,13 @@ stockin AS (
     "stockId" text, "movementId" text, "variant" text, "q" int, "unitCostCents" int
   )
 ),
+-- The shift must still be open: FOR SHARE waits for a close in progress (it takes FOR UPDATE)
+-- and then sees it closed, so no sale lands in a shift whose cut is already counted.
+lockshift AS (
+  SELECT "id" FROM "PosShift"
+  WHERE "id" = $14::text AND "company" = $5::text AND "status" = 'open'
+  FOR SHARE
+),
 lockcust AS (
   SELECT "id", "balanceCents", "creditLimitCents", "isActive" FROM "PosCustomer"
   WHERE $18::int > 0 AND "id" = $17::text AND "company" = $5::text
@@ -44983,6 +45197,7 @@ lockcard AS (
 gate AS (
   SELECT 1 AS "ok"
   WHERE EXISTS (SELECT 1 FROM "PosBranch" b WHERE b."id" = $4::text AND b."company" = $5::text)
+    AND EXISTS (SELECT 1 FROM lockshift)
     AND ($18::int = 0 OR EXISTS (
       SELECT 1 FROM lockcust c WHERE c."isActive" AND ($19::boolean OR c."balanceCents" + $18::int <= c."creditLimitCents")
     ))
@@ -45179,7 +45394,7 @@ var resolver45 = {
     const stockByVariant = new Map(
       unwrap2(stockRows).map((s) => [s.variantId, { id: s.id, quantityMilli: s.quantityMilli, counted: !!s.countedAt }])
     );
-    const saleId = (0, import_crypto11.randomUUID)();
+    const saleId = (0, import_crypto12.randomUUID)();
     let pricedLines = input.lines.map((line, index) => {
       const variant = variantById.get(line.variantId);
       if (!variant || !variant.isActive || !variant.product?.isActive) {
@@ -45284,7 +45499,7 @@ var resolver45 = {
     let allowOverLimit = false;
     if (creditCents > 0) {
       if (!customer) throw posRuleError("Elige al cliente para venderle fiado.", "credit_needs_customer");
-      await authorizeAction(
+      creditAuthorizedById = await authorizeAction(
         context,
         actor,
         POS_PERMISSION.SALE_CREDIT,
@@ -45299,7 +45514,7 @@ var resolver45 = {
           POS_PERMISSION.CUSTOMERS_EDIT,
           input.supervisorPin,
           customer.creditLimitCents > 0 ? `${customer.name} pasar\xEDa su l\xEDmite de cr\xE9dito (le quedan ${formatPosMoney(Math.max(0, available))}). Pide el PIN de un gerente.` : `${customer.name} no tiene cr\xE9dito autorizado. Pide el PIN de un gerente.`
-        );
+        ) ?? creditAuthorizedById;
         allowOverLimit = true;
       }
     }
@@ -45312,8 +45527,8 @@ var resolver45 = {
       reference: p.reference ?? ""
     }));
     const stockJson = [...needed.entries()].map(([variant, need]) => ({
-      stockId: stockByVariant.get(variant)?.id ?? (0, import_crypto11.randomUUID)(),
-      movementId: (0, import_crypto11.randomUUID)(),
+      stockId: stockByVariant.get(variant)?.id ?? (0, import_crypto12.randomUUID)(),
+      movementId: (0, import_crypto12.randomUUID)(),
       variant,
       q: need.q,
       unitCostCents: need.cost
@@ -45339,7 +45554,7 @@ var resolver45 = {
       customer?.id ?? null,
       creditCents,
       allowOverLimit,
-      (0, import_crypto11.randomUUID)(),
+      (0, import_crypto12.randomUUID)(),
       creditAuthorizedById,
       card?.id ?? null,
       program?.stampsRequired ?? 0,
@@ -45357,6 +45572,12 @@ var resolver45 = {
     }
     const row = result6[0];
     if (!row) {
+      const shiftNow = unwrap2(
+        await prisma.posShift.findFirst({ where: { id: shift.id, companyId: actor.companyId }, select: { status: true } })
+      );
+      if (shiftNow?.status !== POS_SHIFT_STATUS.OPEN) {
+        throw posRuleError("El turno se cerr\xF3 mientras cobrabas. No se cobr\xF3; abre un turno nuevo para vender.", "shift_closed");
+      }
       if (redeem) {
         throw posRuleError("Ese premio ya se canje\xF3 en otra caja. Cobra sin el premio.", "reward_taken");
       }
@@ -45417,10 +45638,19 @@ var definition46 = `
 `;
 var CANCEL_SQL = `
 WITH
+-- The sale's shift must still be open (FOR SHARE waits for a close in progress and then sees it
+-- closed), so a cancellation never changes a cut that was already counted.
+lockshift AS (
+  SELECT sh."id" FROM "PosShift" sh
+  JOIN "PosSale" ps ON ps."shift" = sh."id"
+  WHERE ps."id" = $1::text AND ps."company" = $2::text AND sh."status" = 'open'
+  FOR SHARE OF sh
+),
 s AS (
   UPDATE "PosSale"
   SET "status" = 'cancelled', "cancelledAt" = now(), "cancelReason" = $3::text, "cancelledBy" = $4::text
   WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'paid'
+    AND EXISTS (SELECT 1 FROM lockshift)
   RETURNING "id", "branch", "shift"
 ),
 agg AS (
@@ -45747,7 +45977,7 @@ var resolver47 = {
 var stock_default = { typeDefs: typeDefs51, definition: definition47, resolver: resolver47 };
 
 // graphql/customs/mutations/pos/products.ts
-var import_crypto12 = require("crypto");
+var import_crypto13 = require("crypto");
 var typeDefs52 = `
   input PosVariantInput {
     id: ID
@@ -45849,7 +46079,7 @@ var resolver48 = {
     const code = cleanCode(args.barcode);
     const prisma = posPrisma(context);
     const companyId = actor.companyId;
-    const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+    const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
     const existingByCode = async () => {
       if (!code) return null;
       const found = unwrap2(
@@ -45860,12 +46090,12 @@ var resolver48 = {
       );
       if (!found?.variant) return null;
       const stock = await stockForVariants(prisma, companyId, args.branchId, [found.variant.id]);
-      return toCatalogItem2(found.variant, stock.get(found.variant.id), canSeeCost);
+      return toCatalogItem2(found.variant, stock.get(found.variant.id), canSeeCost2);
     };
     const already = await existingByCode();
     if (already) return already;
     const type = args.type || POS_PRODUCT_TYPE.PIECE;
-    const variantId = (0, import_crypto12.randomUUID)();
+    const variantId = (0, import_crypto13.randomUUID)();
     const created = await prisma.posProduct.create({
       data: {
         company: { connect: { id: companyId } },
@@ -45904,7 +46134,7 @@ var resolver48 = {
       entityId: created.id,
       amountCents: args.priceCents
     });
-    return toCatalogItem2(variant, void 0, canSeeCost);
+    return toCatalogItem2(variant, void 0, canSeeCost2);
   },
   posSaveProduct: async (_root, { input }, context) => {
     const actor = await requirePosActor(context);
@@ -46091,7 +46321,7 @@ var resolver48 = {
       const have = new Set(found.map((f) => f.name));
       const missing = unique.filter((n) => !have.has(n));
       if (missing.length) {
-        const created2 = missing.map((name) => ({ id: (0, import_crypto12.randomUUID)(), companyId, name }));
+        const created2 = missing.map((name) => ({ id: (0, import_crypto13.randomUUID)(), companyId, name }));
         unwrap2(await prisma[model].createMany({ data: created2 }));
         found.push(...created2);
       }
@@ -46109,8 +46339,8 @@ var resolver48 = {
       const stockLines = [];
       const minLines = [];
       for (const c of toCreate) {
-        const productId = (0, import_crypto12.randomUUID)();
-        const variantId = (0, import_crypto12.randomUUID)();
+        const productId = (0, import_crypto13.randomUUID)();
+        const variantId = (0, import_crypto13.randomUUID)();
         products.push({
           id: productId,
           companyId,
@@ -46123,7 +46353,7 @@ var resolver48 = {
           brandId: c.brand ? brandIds.get(c.brand) ?? null : null
         });
         variants.push({ id: variantId, companyId, productId, sku: c.sku, priceCents: c.priceCents, costCents: c.costCents });
-        if (c.barcode) barcodes.push({ id: (0, import_crypto12.randomUUID)(), companyId, variantId, code: c.barcode });
+        if (c.barcode) barcodes.push({ id: (0, import_crypto13.randomUUID)(), companyId, variantId, code: c.barcode });
         if (c.stockMilli > 0) stockLines.push({ variantId, valueMilli: c.stockMilli, unitCostCents: c.costCents });
         const countedZero = c.stockGiven && c.stockMilli === 0;
         if (c.minMilli > 0 || countedZero) minLines.push({ variantId, minMilli: c.minMilli, counted: countedZero });
@@ -46237,6 +46467,7 @@ var POS_APP_ROW_SELECT = {
   stripeSubscriptionId: true,
   currentPeriodEnd: true,
   cancelAtPeriodEnd: true,
+  creditsAnchorAt: true,
   billingUserId: true,
   paymentMethodId: true
 };
@@ -46329,6 +46560,12 @@ async function applyPosSubscription(context, row, subscription, meta) {
   if (!sameTime(currentPeriodEnd, row.currentPeriodEnd)) data.currentPeriodEnd = currentPeriodEnd;
   if (cancelAtPeriodEnd !== Boolean(row.cancelAtPeriodEnd)) data.cancelAtPeriodEnd = cancelAtPeriodEnd;
   if (status === COMPANY_APP_STATUS.ACTIVE && row.trialEndsAt) data.trialEndsAt = null;
+  const wasRunning = row.status === COMPANY_APP_STATUS.ACTIVE || row.status === COMPANY_APP_STATUS.GRACE;
+  if (stripeStatus === "active" && (!row.creditsAnchorAt || !wasRunning)) {
+    const anchorUnix = subscription.billing_cycle_anchor;
+    const anchor = typeof anchorUnix === "number" && anchorUnix * 1e3 <= now.getTime() ? new Date(anchorUnix * 1e3) : now;
+    if (!sameTime(anchor, row.creditsAnchorAt)) data.creditsAnchorAt = anchor;
+  }
   const priceId = str(subscription.items?.data?.[0]?.price);
   if (priceId && priceId !== row.planStripePriceId) {
     const plan = unwrap2(
@@ -46339,7 +46576,7 @@ async function applyPosSubscription(context, row, subscription, meta) {
   if (!Object.keys(data).length) return status;
   unwrap2(await posPrisma(context).saasCompanyApp.update({ where: { id: row.id }, data, select: { id: true } }));
   clearPosAppStateCache(row.companyId);
-  if ((data.plan || data.status) && row.companyId) {
+  if ((data.plan || data.status || data.creditsAnchorAt) && row.companyId) {
     await grantPosAiAllowance(context, row.companyId).catch(
       (error) => console.error("[pos] could not grant the plan's AI credits:", row.companyId, error)
     );
@@ -46449,6 +46686,8 @@ var POS_AI_CREDITS_TYPEDEFS = `
     used: Int!
     "Credits the POS includes every month."
     monthlyIncluded: Int!
+    "When the next monthly credits arrive. Null during a trial or when the plan will not renew."
+    renewsAt: String
     "Price of reading one photo."
     scanCredits: Int!
     packs: [PosAiCreditPack!]!
@@ -46475,15 +46714,16 @@ async function listPosCreditPacks(context) {
   }));
 }
 async function posCreditBalance(context, companyId) {
-  const [period, app] = await Promise.all([ensureSaasCompanyCreditPeriod(context, companyId), getPosAppState(context, companyId)]);
-  const monthly = POS_TIER_LIMITS[app.tier].aiCredits;
-  if ((period.posAllowance ?? 0) < monthly) await grantPosAiAllowance(context, companyId);
-  const credits = await getRemainingCredits(context, companyId);
+  const app = await getPosAppState(context, companyId);
+  const period = await grantPosAiAllowance(context, companyId);
+  const credits = await getRemainingCredits(context, companyId, { forPos: true });
   return {
     remaining: credits.blockingReason ? 0 : credits.remainingQuota,
     purchased: credits.extraCredits ?? 0,
     used: credits.syncedCount ?? 0,
-    monthlyIncluded: Math.max(monthly, period.posAllowance ?? 0)
+    // The trial's credits stay until the paid plan starts, even when the chosen plan has fewer.
+    monthlyIncluded: Math.max(monthlyCreditsOf(app), period.posCycleCredits ?? 0),
+    renewsAt: nextCreditsAt(app)?.toISOString() ?? null
   };
 }
 async function settlePosCreditPurchase(context, paymentIntent, source = ACTIVITY_SOURCE.SYSTEM) {
@@ -46514,12 +46754,22 @@ async function settlePosCreditPurchase(context, paymentIntent, source = ACTIVITY
   const payment = unwrap2(
     await prisma.saasPayment.findFirst({ where: { processorStripeChargeId: paymentIntent.id }, select: { id: true, userId: true } })
   );
-  await grantPurchaseCredits(context, {
-    companyId,
-    amount: credits,
-    paymentId: payment?.id ?? null,
-    notes: `Kadesh POS: ${meta.packName ?? "paquete"} (+${credits})`
-  });
+  try {
+    await grantPurchaseCredits(context, {
+      companyId,
+      amount: credits,
+      paymentId: payment?.id ?? null,
+      notes: `Kadesh POS: ${meta.packName ?? "paquete"} (+${credits})`,
+      // A pack is bought once: it does not come back every month like Negocios purchases.
+      recurring: false
+    });
+  } catch (error) {
+    await prisma.saasPayment.updateMany({
+      where: { processorStripeChargeId: paymentIntent.id, status: "succeeded" },
+      data: { status: "pending" }
+    });
+    throw error;
+  }
   void logActivity(context, {
     type: ACTIVITY_EVENT.CREDITS_PURCHASED,
     actorId: payment?.userId ?? null,
@@ -46885,12 +47135,14 @@ var resolver50 = {
       const current = await stripe_default.subscriptions.retrieve(subscriptionId);
       const itemId = current.items?.data?.[0]?.id;
       if (!itemId) throw posRuleError("No encontramos tu plan en Stripe. Escr\xEDbenos a soporte.", "no_item");
-      await stripe_default.subscriptions.update(subscriptionId, {
+      const updated = await stripe_default.subscriptions.update(subscriptionId, {
         items: [{ id: itemId, price: plan.stripePriceId }],
         proration_behavior: current.status === "trialing" ? "none" : "always_invoice",
-        payment_behavior: "pending_if_incomplete",
-        cancel_at_period_end: false
+        payment_behavior: "pending_if_incomplete"
       });
+      if (!updated.pending_update && updated.cancel_at_period_end) {
+        await stripe_default.subscriptions.update(subscriptionId, { cancel_at_period_end: false });
+      }
       logPosActivityForSession(context, companyId, { action: POS_ACTIVITY.PLAN_CHANGED, summary: `Cambi\xF3 al plan ${plan.name ?? ""}`.trim() });
       return syncFromStripe(context, row, "plan_changed");
     });
@@ -47075,7 +47327,7 @@ var resolver51 = {
 var productImage_default = { typeDefs: typeDefs55, definition: definition51, resolver: resolver51 };
 
 // graphql/customs/mutations/pos/customers.ts
-var import_crypto13 = require("crypto");
+var import_crypto14 = require("crypto");
 var typeDefs56 = `
   type PosCustomerDetail {
     id: ID!
@@ -47153,12 +47405,20 @@ function clean6(value2, max) {
 }
 var ACCOUNT_SQL = `
 WITH
+-- An abono taken in a shift needs that shift open (FOR SHARE waits for a close in progress).
+lockshift AS (
+  SELECT "id" FROM "PosShift"
+  WHERE $11::text IS NOT NULL AND "id" = $11::text AND "company" = $2::text AND "status" = 'open'
+  FOR SHARE
+),
 c AS (
   UPDATE "PosCustomer"
   SET "balanceCents" = "balanceCents" + $3::int, "updatedAt" = now()
   WHERE "id" = $1::text AND "company" = $2::text
+    AND ($11::text IS NULL OR EXISTS (SELECT 1 FROM lockshift))
     AND ($4::boolean OR "balanceCents" + $3::int >= 0)
-    AND abs("balanceCents" + $3::int) <= $13::int
+    -- The cap only stops what makes the balance bigger; an abono always fits.
+    AND ($3::int <= 0 OR abs("balanceCents" + $3::int) <= $13::int)
   RETURNING "id", "balanceCents"
 ),
 m AS (
@@ -47354,7 +47614,7 @@ var resolver52 = {
       actor.companyId,
       -amount2,
       false,
-      (0, import_crypto13.randomUUID)(),
+      (0, import_crypto14.randomUUID)(),
       POS_CUSTOMER_MOVEMENT_TYPE.PAYMENT,
       input.method,
       clean6(input.reference, 80),
@@ -47372,7 +47632,15 @@ var resolver52 = {
       throw raw;
     }
     const row = raw[0];
-    if (!row) throw posRuleError(`El abono pasa de lo que debe ${customer.name}. Revisa el monto.`, "over_balance");
+    if (!row) {
+      if (shiftId) {
+        const open = unwrap2(
+          await prisma.posShift.findFirst({ where: { id: shiftId, companyId: actor.companyId, status: POS_SHIFT_STATUS.OPEN }, select: { id: true } })
+        );
+        if (!open) throw posRuleError("El turno se cerr\xF3. Abre uno nuevo para recibir el abono.", "shift_closed");
+      }
+      throw posRuleError(`El abono pasa de lo que debe ${customer.name}. Revisa el monto.`, "over_balance");
+    }
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.CUSTOMER_PAYMENT,
       summary: `Recibi\xF3 un abono de ${mxn(amount2)} de ${customer.name}`,
@@ -47417,7 +47685,7 @@ var resolver52 = {
       actor.companyId,
       amount2,
       true,
-      (0, import_crypto13.randomUUID)(),
+      (0, import_crypto14.randomUUID)(),
       POS_CUSTOMER_MOVEMENT_TYPE.ADJUSTMENT,
       null,
       "",
@@ -47506,7 +47774,7 @@ function toCustomerDetail(row) {
 var customers_default = { typeDefs: typeDefs56, definition: definition52, resolver: resolver52 };
 
 // graphql/customs/mutations/pos/loyalty.ts
-var import_crypto14 = require("crypto");
+var import_crypto15 = require("crypto");
 var typeDefs57 = `
   type PosLoyaltyProgramInfo {
     id: ID!
@@ -47766,7 +48034,7 @@ SELECT c."id" FROM c`,
         args.stamps,
         args.rewardsAvailable,
         typeof args.isActive === "boolean" ? args.isActive : null,
-        (0, import_crypto14.randomUUID)(),
+        (0, import_crypto15.randomUUID)(),
         POS_LOYALTY_EVENT_TYPE.ADJUSTMENT,
         actor.staffId,
         note
@@ -47804,7 +48072,7 @@ SELECT c."id" FROM c`,
 var loyalty_default = { typeDefs: typeDefs57, definition: definition53, resolver: resolver53 };
 
 // utils/pos/aiScan.ts
-var import_crypto15 = require("crypto");
+var import_crypto16 = require("crypto");
 var JSON_SHAPE = `{
   "items": [
     {
@@ -47886,7 +48154,7 @@ function parseScanAnswer(answer2) {
     const quantityMilli = unit === "pz" ? Math.max(1, Math.round(quantity)) * 1e3 : Math.round(quantity * 1e3);
     const barcode = text132(item?.barcode, 32);
     lines.push({
-      id: (0, import_crypto15.randomUUID)(),
+      id: (0, import_crypto16.randomUUID)(),
       name,
       brand: text132(item?.brand, 80),
       barcode: barcode && /^\d{6,14}$/.test(barcode) ? barcode : null,
@@ -47978,8 +48246,8 @@ async function createScanProducts(prisma, companyId, items) {
   const ids = items.map((item) => {
     const known = item.barcode ? codeToVariant.get(item.barcode) : void 0;
     if (known) return known;
-    const productId = (0, import_crypto15.randomUUID)();
-    const variantId = (0, import_crypto15.randomUUID)();
+    const productId = (0, import_crypto16.randomUUID)();
+    const variantId = (0, import_crypto16.randomUUID)();
     const bulk = item.unit !== "pz";
     products.push({
       id: productId,
@@ -47993,7 +48261,7 @@ async function createScanProducts(prisma, companyId, items) {
     });
     variants.push({ id: variantId, companyId, productId, priceCents: item.priceCents, costCents: item.costCents });
     if (item.barcode) {
-      barcodes.push({ id: (0, import_crypto15.randomUUID)(), companyId, variantId, code: item.barcode });
+      barcodes.push({ id: (0, import_crypto16.randomUUID)(), companyId, variantId, code: item.barcode });
       codeToVariant.set(item.barcode, variantId);
     }
     return variantId;
@@ -48075,7 +48343,7 @@ var AI_SCAN_SELECT = {
   createdAt: true,
   appliedAt: true
 };
-function toAiScan(row, canSeeCost, withLines = true) {
+function toAiScan(row, canSeeCost2, withLines = true) {
   const lines = Array.isArray(row.lines) ? row.lines : [];
   return {
     id: row.id,
@@ -48086,16 +48354,16 @@ function toAiScan(row, canSeeCost, withLines = true) {
     lines: withLines ? lines.map((l) => ({
       ...l,
       applied: l.applied ?? null,
-      result: l.result ? { ...l.result, unitCostCents: canSeeCost ? l.result.unitCostCents : null } : null,
-      unitCostCents: canSeeCost ? l.unitCostCents : null,
-      lineTotalCents: canSeeCost ? l.lineTotalCents : null,
-      match: l.match ? { ...l.match, costCents: canSeeCost ? l.match.costCents : null } : null
+      result: l.result ? { ...l.result, unitCostCents: canSeeCost2 ? l.result.unitCostCents : null } : null,
+      unitCostCents: canSeeCost2 ? l.unitCostCents : null,
+      lineTotalCents: canSeeCost2 ? l.lineTotalCents : null,
+      match: l.match ? { ...l.match, costCents: canSeeCost2 ? l.match.costCents : null } : null
     })) : [],
     lineCount: row.lineCount ?? lines.length,
     supplier: row.supplier || null,
     folio: row.folio || null,
     receiptDate: row.receiptDate || null,
-    receiptTotalCents: canSeeCost ? row.receiptTotalCents ?? null : null,
+    receiptTotalCents: canSeeCost2 ? row.receiptTotalCents ?? null : null,
     aiNote: row.aiNote || null,
     creditsCharged: row.creditsCharged ?? 0,
     createdAt: new Date(row.createdAt).toISOString(),
@@ -48159,6 +48427,9 @@ function aiErrorMessage(error) {
   }
   return "No pudimos leer la foto. Intenta de nuevo.";
 }
+var scanAttemptsPerMinute = createRateLimiter(POS_AI_SCAN_ATTEMPTS_PER_MINUTE);
+var scanAttemptsPerDay = createRateLimiter(POS_AI_SCAN_ATTEMPTS_PER_DAY);
+var scanning = /* @__PURE__ */ new Set();
 var resolver54 = {
   posAiScanPhoto: async (_root, args, context) => {
     const actor = await requirePosActor(context);
@@ -48169,225 +48440,251 @@ var resolver54 = {
     const kind = args.kind;
     const prisma = posPrisma(context);
     const companyId = actor.companyId;
-    const today = Number(
-      unwrap2(await prisma.posAiScan.count({ where: { companyId, createdAt: { gte: new Date(Date.now() - DAY_MS7) } } }))
-    );
-    if (today >= POS_AI_SCANS_PER_DAY) {
+    const [today, branch] = await Promise.all([
+      prisma.posAiScan.count({ where: { companyId, createdAt: { gte: new Date(Date.now() - DAY_MS7) } } }),
+      prisma.posBranch.findFirst({ where: { id: args.branchId, companyId, isActive: true }, select: { id: true } })
+    ]);
+    if (!unwrap2(branch)) throw posRuleError("Esa sucursal no existe.", "no_branch");
+    if (Number(unwrap2(today)) >= POS_AI_SCANS_PER_DAY) {
       throw posRuleError(`Ya se leyeron ${POS_AI_SCANS_PER_DAY} fotos en las \xFAltimas 24 horas. Intenta ma\xF1ana.`, "scan_limit");
     }
-    const upload = await args.image;
-    if (!upload) throw posRuleError("Falta la foto.", "no_image");
-    const buffer = await readCapped2(upload, POS_AI_SCAN_MAX_BYTES, "La foto pesa m\xE1s de 4 MB. T\xF3mala de nuevo o usa una m\xE1s ligera.");
-    const extension = imageExtension(buffer);
-    const prompt = scanPrompt(kind);
-    let answer2;
-    let managed = true;
-    try {
-      const result6 = await callCompanyAi({
-        context,
-        companyId,
-        feature: kind === POS_AI_SCAN_KIND.RECEIPT ? AI_FEATURE.POS_RECEIPT_SCAN : AI_FEATURE.POS_SHELF_SCAN,
-        featurePrompt: prompt.system,
-        userPrompt: prompt.user,
-        images: [{ mediaType: MEDIA_TYPE[extension], base64: buffer.toString("base64") }],
-        // Claude Opus 5.5 always thinks and that counts here: room for the reasoning plus up to 100 lines.
-        maxTokens: 16e3,
-        timeoutMs: POS_AI_SCAN_TIMEOUT_MS,
-        flatCredits: POS_AI_SCAN_CREDITS,
-        plainSystemPrompt: true
-      });
-      answer2 = result6.text;
-      managed = result6.billingMode === AI_BILLING_MODE.MANAGED;
-    } catch (error) {
-      console.error("[pos] AI scan failed", error);
-      throw posRuleError(aiErrorMessage(error), "ai_failed");
+    if (scanning.has(companyId)) throw posRuleError("Ya se est\xE1 leyendo una foto. Espera a que termine.", "scan_busy");
+    const key = `co:${companyId}`;
+    for (const limiter of [scanAttemptsPerMinute, scanAttemptsPerDay]) {
+      const state = limiter.peek(key);
+      if (!state.ok) throw posRuleError(`Demasiadas fotos seguidas. Espera ${state.retryAfterSec} s.`, "scan_limit");
     }
-    const reading = parseScanAnswer(answer2);
-    if (!reading.lines.length) {
-      throw posRuleError(
-        reading.note ? `No encontramos productos en la foto: ${reading.note}` : "No encontramos productos en la foto. T\xF3mala m\xE1s de cerca y con buena luz.",
-        "nothing_found"
+    scanAttemptsPerMinute.hit(key);
+    scanAttemptsPerDay.hit(key);
+    scanning.add(companyId);
+    try {
+      return await scanPhoto(context, actor, args, kind);
+    } finally {
+      scanning.delete(companyId);
+    }
+  },
+  posApplyAiScan: async (_root, { scanId, lines }, context) => {
+    return applyScan(context, scanId, lines);
+  }
+};
+async function scanPhoto(context, actor, args, kind) {
+  const prisma = posPrisma(context);
+  const companyId = actor.companyId;
+  const upload = await args.image;
+  if (!upload) throw posRuleError("Falta la foto.", "no_image");
+  const buffer = await readCapped2(upload, POS_AI_SCAN_MAX_BYTES, "La foto pesa m\xE1s de 4 MB. T\xF3mala de nuevo o usa una m\xE1s ligera.");
+  const extension = imageExtension(buffer);
+  const prompt = scanPrompt(kind);
+  let answer2;
+  let managed = true;
+  try {
+    const result6 = await callCompanyAi({
+      context,
+      companyId,
+      feature: kind === POS_AI_SCAN_KIND.RECEIPT ? AI_FEATURE.POS_RECEIPT_SCAN : AI_FEATURE.POS_SHELF_SCAN,
+      featurePrompt: prompt.system,
+      userPrompt: prompt.user,
+      images: [{ mediaType: MEDIA_TYPE[extension], base64: buffer.toString("base64") }],
+      // Claude Opus 5.5 always thinks and that counts here: room for the reasoning plus up to 100 lines.
+      maxTokens: 16e3,
+      timeoutMs: POS_AI_SCAN_TIMEOUT_MS,
+      flatCredits: POS_AI_SCAN_CREDITS,
+      plainSystemPrompt: true,
+      managedAnthropicModel: POS_AI_SCAN_MODEL
+    });
+    answer2 = result6.text;
+    managed = result6.billingMode === AI_BILLING_MODE.MANAGED;
+  } catch (error) {
+    console.error("[pos] AI scan failed", error);
+    throw posRuleError(aiErrorMessage(error), "ai_failed");
+  }
+  const reading = parseScanAnswer(answer2);
+  if (!reading.lines.length) {
+    throw posRuleError(
+      reading.note ? `No encontramos productos en la foto: ${reading.note}` : "No encontramos productos en la foto. T\xF3mala m\xE1s de cerca y con buena luz.",
+      "nothing_found"
+    );
+  }
+  const lines = await matchScanLines(prisma, companyId, args.branchId, kind, reading.lines);
+  const credits = managed ? POS_AI_SCAN_CREDITS : 0;
+  const created = await prisma.posAiScan.create({
+    data: {
+      companyId,
+      branchId: args.branchId,
+      staffId: actor.staffId,
+      kind,
+      status: POS_AI_SCAN_STATUS.REVIEW,
+      lines,
+      lineCount: lines.length,
+      // Text columns are NOT NULL ('' when empty); toAiScan turns '' back into null.
+      supplier: reading.supplier ?? "",
+      folio: reading.folio ?? "",
+      receiptDate: reading.date ?? "",
+      receiptTotalCents: reading.totalCents,
+      aiNote: reading.note ?? "",
+      creditsCharged: credits
+    },
+    select: AI_SCAN_SELECT
+  });
+  if (created instanceof Error) {
+    console.error("[pos] AI scan save failed", created);
+    throw posRuleError("No pudimos guardar la lectura. No se cobr\xF3 la foto; intenta de nuevo.", "save_failed");
+  }
+  const scan = created;
+  const charge = await consumeCompanyCredits(context, {
+    companyId,
+    amount: credits,
+    ledgerType: COMPANY_CREDIT_LEDGER_TYPE.CONSUME_AI,
+    referenceType: "ai",
+    referenceId: scan.id,
+    notes: kind === POS_AI_SCAN_KIND.RECEIPT ? "Kadesh POS: ticket de compra" : "Kadesh POS: foto de estante",
+    metadata: { feature: kind, lines: lines.length, flat: true }
+  });
+  if (!charge.success) {
+    await prisma.posAiScan.delete({ where: { id: scan.id }, select: { id: true } });
+    throw posRuleError(aiErrorMessage(new AiInsufficientCreditsError()), "no_credits");
+  }
+  void logActivity(context, {
+    type: ACTIVITY_EVENT.POS_AI_SCANNED,
+    companyId,
+    entityType: "PosAiScan",
+    entityId: scan.id,
+    summary: kind === POS_AI_SCAN_KIND.RECEIPT ? `Ley\xF3 un ticket de compra con IA (${lines.length} partidas)` : `Ley\xF3 un estante con IA (${lines.length} productos)`,
+    metadata: { kind, lines: lines.length, credits }
+  });
+  return toAiScan(scan, actor.permissions.has(POS_PERMISSION.COST_VIEW));
+}
+async function applyScan(context, scanId, lines) {
+  const actor = await requirePosActor(context);
+  requirePosPermission(actor, POS_PERMISSION.STOCK_EDIT, "Tu rol no puede cambiar el inventario.");
+  await assertPosWritable(context, actor.companyId);
+  if (!lines.length) throw posRuleError("No hay renglones para aplicar.", "no_lines");
+  if (lines.length > POS_AI_SCAN_MAX_LINES) throw posRuleError(`Hasta ${POS_AI_SCAN_MAX_LINES} renglones.`, "too_many_lines");
+  const companyId = actor.companyId;
+  const prisma = posPrisma(context);
+  const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+  const scan = unwrap2(
+    await prisma.posAiScan.findFirst({ where: { id: scanId, companyId }, select: { id: true, kind: true, status: true, branchId: true, supplier: true, folio: true, lines: true } })
+  );
+  if (!scan || !scan.branchId) throw posRuleError("No encontramos ese escaneo.", "no_scan");
+  requireBranch(actor, scan.branchId);
+  if (scan.status !== POS_AI_SCAN_STATUS.REVIEW) throw posRuleError("Este escaneo ya se aplic\xF3 o se descart\xF3.", "scan_closed");
+  const receipt = scan.kind === POS_AI_SCAN_KIND.RECEIPT;
+  const newProducts = [];
+  lines.forEach((line, index) => {
+    const row = index + 1;
+    if (!Number.isInteger(line.quantityMilli) || line.quantityMilli < 0 || line.quantityMilli > MAX_QTY_MILLI2) {
+      throw posRuleError(`Rengl\xF3n ${row}: cantidad no v\xE1lida.`, "bad_quantity");
+    }
+    if (line.unitCostCents != null && (!Number.isInteger(line.unitCostCents) || line.unitCostCents < 0 || line.unitCostCents > MAX_PRICE2)) {
+      throw posRuleError(`Rengl\xF3n ${row}: costo no v\xE1lido.`, "bad_cost");
+    }
+    if (line.variantId) return;
+    const p = line.newProduct;
+    if (!p) throw posRuleError(`Rengl\xF3n ${row}: elige un producto o dalo de alta.`, "no_product");
+    const name = String(p.name ?? "").trim().slice(0, 160);
+    if (!name) throw posRuleError(`Rengl\xF3n ${row}: falta el nombre.`, "no_name");
+    if (!Number.isInteger(p.priceCents) || p.priceCents < 0 || p.priceCents > MAX_PRICE2) throw posRuleError(`Rengl\xF3n ${row}: precio no v\xE1lido.`, "bad_price");
+    const barcode = p.barcode ? String(p.barcode).replace(/\s/g, "").slice(0, 64) || null : null;
+    const unit = p.unit === "kg" || p.unit === "l" ? p.unit : "pz";
+    if (unit === "pz" && line.quantityMilli % 1e3 !== 0) throw posRuleError(`Rengl\xF3n ${row}: las piezas van enteras.`, "bad_quantity");
+    newProducts.push({ index, item: { name, priceCents: p.priceCents, costCents: line.unitCostCents ?? 0, barcode, unit } });
+  });
+  if (newProducts.length) requirePosPermission(actor, POS_PERMISSION.CATALOG_EDIT, "Tu rol no puede dar de alta productos.");
+  const variantNames = /* @__PURE__ */ new Map();
+  const existingIds = [...new Set(lines.map((l) => l.variantId).filter((id) => !!id))];
+  if (existingIds.length) {
+    const found = unwrap2(
+      await prisma.posVariant.findMany({
+        where: { companyId, id: { in: existingIds } },
+        select: { id: true, title: true, product: { select: { name: true } } }
+      })
+    );
+    if (found.length !== existingIds.length) throw posRuleError("Uno de los productos ya no existe. Vuelve a elegirlo.", "no_variant");
+    for (const v of found) variantNames.set(v.id, [v.product?.name, v.title].filter(Boolean).join(" \xB7 "));
+  }
+  const claimed = unwrap2(
+    await prisma.posAiScan.updateMany({
+      where: { id: scan.id, companyId, status: POS_AI_SCAN_STATUS.REVIEW },
+      data: { status: POS_AI_SCAN_STATUS.APPLIED, appliedAt: /* @__PURE__ */ new Date(), appliedById: actor.staffId }
+    })
+  );
+  if (!claimed.count) throw posRuleError("Este escaneo ya se aplic\xF3 o se descart\xF3.", "scan_closed");
+  try {
+    const createdIds = await createScanProducts(prisma, companyId, newProducts.map((n) => n.item));
+    const variantOf = lines.map((l) => l.variantId ?? null);
+    newProducts.forEach((n, i) => {
+      variantOf[n.index] = createdIds[i];
+    });
+    const stockLines = lines.map((l, i) => ({ variantId: variantOf[i], valueMilli: l.quantityMilli, unitCostCents: l.unitCostCents ?? 0 })).filter((l) => l.variantId && (receipt ? l.valueMilli > 0 : true));
+    const note = receipt ? ["Compra (Kadesh IA)", scan.supplier, scan.folio ? `folio ${scan.folio}` : null].filter(Boolean).join(" \xB7 ").slice(0, 200) : "Conteo por foto (Kadesh IA)";
+    const moved = stockLines.length ? await applyStockChange(prisma, {
+      companyId,
+      branchId: scan.branchId,
+      mode: receipt ? "add" : "set",
+      type: receipt ? POS_STOCK_MOVEMENT_TYPE.PURCHASE : POS_STOCK_MOVEMENT_TYPE.ADJUSTMENT,
+      reason: receipt ? "purchase" : "count",
+      note,
+      staffId: actor.staffId,
+      markCounted: !receipt,
+      lines: stockLines
+    }) : [];
+    const costs = receipt ? lines.map((l, i) => ({ id: variantOf[i], cost: l.unitCostCents ?? 0, update: !!l.updateCost && !l.newProduct })).filter((c) => c.update && c.cost > 0) : [];
+    if (costs.length) {
+      unwrap2(
+        await prisma.$executeRawUnsafe(
+          `UPDATE "PosVariant" v SET "costCents" = u."cost", "updatedAt" = now()
+         FROM jsonb_to_recordset($1::jsonb) AS u("id" text, "cost" int)
+         WHERE v."id" = u."id" AND v."company" = $2::text`,
+          JSON.stringify(costs.map((c) => ({ id: c.id, cost: c.cost }))),
+          companyId
+        )
       );
     }
-    const lines = await matchScanLines(prisma, companyId, args.branchId, kind, reading.lines);
-    const credits = managed ? POS_AI_SCAN_CREDITS : 0;
-    const created = await prisma.posAiScan.create({
-      data: {
-        companyId,
-        branchId: args.branchId,
-        staffId: actor.staffId,
-        kind,
-        status: POS_AI_SCAN_STATUS.REVIEW,
-        lines,
-        lineCount: lines.length,
-        // Text columns are NOT NULL ('' when empty); toAiScan turns '' back into null.
-        supplier: reading.supplier ?? "",
-        folio: reading.folio ?? "",
-        receiptDate: reading.date ?? "",
-        receiptTotalCents: reading.totalCents,
-        aiNote: reading.note ?? "",
-        creditsCharged: credits
-      },
-      select: AI_SCAN_SELECT
+    const results = /* @__PURE__ */ new Map();
+    lines.forEach((l, i) => {
+      if (!l.lineId || !variantOf[i]) return;
+      results.set(l.lineId, {
+        variantId: variantOf[i],
+        name: l.newProduct ? String(l.newProduct.name).trim().slice(0, 160) : variantNames.get(variantOf[i]) ?? "",
+        quantityMilli: l.quantityMilli,
+        unitCostCents: l.unitCostCents ?? null,
+        created: !!l.newProduct
+      });
     });
-    if (created instanceof Error) {
-      console.error("[pos] AI scan save failed", created);
-      throw posRuleError("No pudimos guardar la lectura. No se cobr\xF3 la foto; intenta de nuevo.", "save_failed");
-    }
-    const scan = created;
-    const charge = await consumeCompanyCredits(context, {
-      companyId,
-      amount: credits,
-      ledgerType: COMPANY_CREDIT_LEDGER_TYPE.CONSUME_AI,
-      referenceType: "ai",
-      referenceId: scan.id,
-      notes: kind === POS_AI_SCAN_KIND.RECEIPT ? "Kadesh POS: ticket de compra" : "Kadesh POS: foto de estante",
-      metadata: { feature: kind, lines: lines.length, flat: true }
-    });
-    if (!charge.success) {
-      await prisma.posAiScan.delete({ where: { id: scan.id }, select: { id: true } });
-      throw posRuleError(aiErrorMessage(new AiInsufficientCreditsError()), "no_credits");
-    }
+    const stored = Array.isArray(scan.lines) ? scan.lines : [];
+    const row = unwrap2(
+      await prisma.posAiScan.update({
+        where: { id: scan.id },
+        data: { lines: stored.map((l) => ({ ...l, applied: results.has(l.id), result: results.get(l.id) ?? null })) },
+        select: AI_SCAN_SELECT
+      })
+    );
     void logActivity(context, {
-      type: ACTIVITY_EVENT.POS_AI_SCANNED,
+      type: ACTIVITY_EVENT.POS_AI_SCAN_APPLIED,
       companyId,
       entityType: "PosAiScan",
       entityId: scan.id,
-      summary: kind === POS_AI_SCAN_KIND.RECEIPT ? `Ley\xF3 un ticket de compra con IA (${lines.length} partidas)` : `Ley\xF3 un estante con IA (${lines.length} productos)`,
-      metadata: { kind, lines: lines.length, credits }
+      summary: receipt ? `Aplic\xF3 una compra le\xEDda con IA (${moved.length} productos)` : `Aplic\xF3 un conteo le\xEDdo con IA (${moved.length} productos)`,
+      metadata: { kind: scan.kind, created: newProducts.length, stocked: moved.length, costsUpdated: costs.length }
     });
-    return toAiScan(scan, actor.permissions.has(POS_PERMISSION.COST_VIEW));
-  },
-  posApplyAiScan: async (_root, { scanId, lines }, context) => {
-    const actor = await requirePosActor(context);
-    requirePosPermission(actor, POS_PERMISSION.STOCK_EDIT, "Tu rol no puede cambiar el inventario.");
-    await assertPosWritable(context, actor.companyId);
-    if (!lines.length) throw posRuleError("No hay renglones para aplicar.", "no_lines");
-    if (lines.length > POS_AI_SCAN_MAX_LINES) throw posRuleError(`Hasta ${POS_AI_SCAN_MAX_LINES} renglones.`, "too_many_lines");
-    const companyId = actor.companyId;
-    const prisma = posPrisma(context);
-    const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
-    const scan = unwrap2(
-      await prisma.posAiScan.findFirst({ where: { id: scanId, companyId }, select: { id: true, kind: true, status: true, branchId: true, supplier: true, folio: true, lines: true } })
-    );
-    if (!scan || !scan.branchId) throw posRuleError("No encontramos ese escaneo.", "no_scan");
-    requireBranch(actor, scan.branchId);
-    if (scan.status !== POS_AI_SCAN_STATUS.REVIEW) throw posRuleError("Este escaneo ya se aplic\xF3 o se descart\xF3.", "scan_closed");
-    const receipt = scan.kind === POS_AI_SCAN_KIND.RECEIPT;
-    const newProducts = [];
-    lines.forEach((line, index) => {
-      const row = index + 1;
-      if (!Number.isInteger(line.quantityMilli) || line.quantityMilli < 0 || line.quantityMilli > MAX_QTY_MILLI2) {
-        throw posRuleError(`Rengl\xF3n ${row}: cantidad no v\xE1lida.`, "bad_quantity");
-      }
-      if (line.unitCostCents != null && (!Number.isInteger(line.unitCostCents) || line.unitCostCents < 0 || line.unitCostCents > MAX_PRICE2)) {
-        throw posRuleError(`Rengl\xF3n ${row}: costo no v\xE1lido.`, "bad_cost");
-      }
-      if (line.variantId) return;
-      const p = line.newProduct;
-      if (!p) throw posRuleError(`Rengl\xF3n ${row}: elige un producto o dalo de alta.`, "no_product");
-      const name = String(p.name ?? "").trim().slice(0, 160);
-      if (!name) throw posRuleError(`Rengl\xF3n ${row}: falta el nombre.`, "no_name");
-      if (!Number.isInteger(p.priceCents) || p.priceCents < 0 || p.priceCents > MAX_PRICE2) throw posRuleError(`Rengl\xF3n ${row}: precio no v\xE1lido.`, "bad_price");
-      const barcode = p.barcode ? String(p.barcode).replace(/\s/g, "").slice(0, 64) || null : null;
-      const unit = p.unit === "kg" || p.unit === "l" ? p.unit : "pz";
-      if (unit === "pz" && line.quantityMilli % 1e3 !== 0) throw posRuleError(`Rengl\xF3n ${row}: las piezas van enteras.`, "bad_quantity");
-      newProducts.push({ index, item: { name, priceCents: p.priceCents, costCents: line.unitCostCents ?? 0, barcode, unit } });
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.AI_SCAN_APPLIED,
+      summary: `${receipt ? "Carg\xF3 una compra" : "Aplic\xF3 un conteo"} le\xEDdo con IA: ${moved.length} productos al inventario${newProducts.length ? `, ${newProducts.length} nuevos` : ""}`,
+      branchId: scan.branchId,
+      entityType: "PosAiScan",
+      entityId: scan.id
     });
-    if (newProducts.length) requirePosPermission(actor, POS_PERMISSION.CATALOG_EDIT, "Tu rol no puede dar de alta productos.");
-    const variantNames = /* @__PURE__ */ new Map();
-    const existingIds = [...new Set(lines.map((l) => l.variantId).filter((id) => !!id))];
-    if (existingIds.length) {
-      const found = unwrap2(
-        await prisma.posVariant.findMany({
-          where: { companyId, id: { in: existingIds } },
-          select: { id: true, title: true, product: { select: { name: true } } }
-        })
-      );
-      if (found.length !== existingIds.length) throw posRuleError("Uno de los productos ya no existe. Vuelve a elegirlo.", "no_variant");
-      for (const v of found) variantNames.set(v.id, [v.product?.name, v.title].filter(Boolean).join(" \xB7 "));
-    }
-    const claimed = unwrap2(
-      await prisma.posAiScan.updateMany({
-        where: { id: scan.id, companyId, status: POS_AI_SCAN_STATUS.REVIEW },
-        data: { status: POS_AI_SCAN_STATUS.APPLIED, appliedAt: /* @__PURE__ */ new Date(), appliedById: actor.staffId }
-      })
-    );
-    if (!claimed.count) throw posRuleError("Este escaneo ya se aplic\xF3 o se descart\xF3.", "scan_closed");
-    try {
-      const createdIds = await createScanProducts(prisma, companyId, newProducts.map((n) => n.item));
-      const variantOf = lines.map((l) => l.variantId ?? null);
-      newProducts.forEach((n, i) => {
-        variantOf[n.index] = createdIds[i];
-      });
-      const stockLines = lines.map((l, i) => ({ variantId: variantOf[i], valueMilli: l.quantityMilli, unitCostCents: l.unitCostCents ?? 0 })).filter((l) => l.variantId && (receipt ? l.valueMilli > 0 : true));
-      const note = receipt ? ["Compra (Kadesh IA)", scan.supplier, scan.folio ? `folio ${scan.folio}` : null].filter(Boolean).join(" \xB7 ").slice(0, 200) : "Conteo por foto (Kadesh IA)";
-      const moved = stockLines.length ? await applyStockChange(prisma, {
-        companyId,
-        branchId: scan.branchId,
-        mode: receipt ? "add" : "set",
-        type: receipt ? POS_STOCK_MOVEMENT_TYPE.PURCHASE : POS_STOCK_MOVEMENT_TYPE.ADJUSTMENT,
-        reason: receipt ? "purchase" : "count",
-        note,
-        staffId: actor.staffId,
-        markCounted: !receipt,
-        lines: stockLines
-      }) : [];
-      const costs = receipt ? lines.map((l, i) => ({ id: variantOf[i], cost: l.unitCostCents ?? 0, update: !!l.updateCost && !l.newProduct })).filter((c) => c.update && c.cost > 0) : [];
-      if (costs.length) {
-        unwrap2(
-          await prisma.$executeRawUnsafe(
-            `UPDATE "PosVariant" v SET "costCents" = u."cost", "updatedAt" = now()
-             FROM jsonb_to_recordset($1::jsonb) AS u("id" text, "cost" int)
-             WHERE v."id" = u."id" AND v."company" = $2::text`,
-            JSON.stringify(costs.map((c) => ({ id: c.id, cost: c.cost }))),
-            companyId
-          )
-        );
-      }
-      const results = /* @__PURE__ */ new Map();
-      lines.forEach((l, i) => {
-        if (!l.lineId || !variantOf[i]) return;
-        results.set(l.lineId, {
-          variantId: variantOf[i],
-          name: l.newProduct ? String(l.newProduct.name).trim().slice(0, 160) : variantNames.get(variantOf[i]) ?? "",
-          quantityMilli: l.quantityMilli,
-          unitCostCents: l.unitCostCents ?? null,
-          created: !!l.newProduct
-        });
-      });
-      const stored = Array.isArray(scan.lines) ? scan.lines : [];
-      const row = unwrap2(
-        await prisma.posAiScan.update({
-          where: { id: scan.id },
-          data: { lines: stored.map((l) => ({ ...l, applied: results.has(l.id), result: results.get(l.id) ?? null })) },
-          select: AI_SCAN_SELECT
-        })
-      );
-      void logActivity(context, {
-        type: ACTIVITY_EVENT.POS_AI_SCAN_APPLIED,
-        companyId,
-        entityType: "PosAiScan",
-        entityId: scan.id,
-        summary: receipt ? `Aplic\xF3 una compra le\xEDda con IA (${moved.length} productos)` : `Aplic\xF3 un conteo le\xEDdo con IA (${moved.length} productos)`,
-        metadata: { kind: scan.kind, created: newProducts.length, stocked: moved.length, costsUpdated: costs.length }
-      });
-      logPosActivity(context, actor, {
-        action: POS_ACTIVITY.AI_SCAN_APPLIED,
-        summary: `${receipt ? "Carg\xF3 una compra" : "Aplic\xF3 un conteo"} le\xEDdo con IA: ${moved.length} productos al inventario${newProducts.length ? `, ${newProducts.length} nuevos` : ""}`,
-        branchId: scan.branchId,
-        entityType: "PosAiScan",
-        entityId: scan.id
-      });
-      return { scan: toAiScan(row, canSeeCost), created: newProducts.length, stocked: moved.length, costsUpdated: costs.length };
-    } catch (error) {
-      await prisma.posAiScan.updateMany({
-        where: { id: scan.id, companyId },
-        data: { status: POS_AI_SCAN_STATUS.REVIEW, appliedAt: null, appliedById: null }
-      });
-      throw error;
-    }
-  },
+    return { scan: toAiScan(row, canSeeCost2), created: newProducts.length, stocked: moved.length, costsUpdated: costs.length };
+  } catch (error) {
+    await prisma.posAiScan.updateMany({
+      where: { id: scan.id, companyId },
+      data: { status: POS_AI_SCAN_STATUS.REVIEW, appliedAt: null, appliedById: null }
+    });
+    throw error;
+  }
+}
+var discardResolver = {
   posDiscardAiScan: async (_root, { scanId }, context) => {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.STOCK_EDIT, "Tu rol no puede cambiar el inventario.");
@@ -48403,7 +48700,7 @@ var resolver54 = {
     return toAiScan(row, actor.permissions.has(POS_PERMISSION.COST_VIEW));
   }
 };
-var aiScan_default = { typeDefs: typeDefs58, definition: definition54, resolver: resolver54 };
+var aiScan_default = { typeDefs: typeDefs58, definition: definition54, resolver: { ...resolver54, ...discardResolver } };
 
 // graphql/customs/mutations/pos/business.ts
 var import_stream4 = require("stream");
@@ -48645,8 +48942,8 @@ async function readQuickKeys(context, actor, branchId) {
     stockForVariants(prisma, actor.companyId, branchId, rows2.map((v) => v.id)),
     productImageUrls(context, rows2)
   ]);
-  const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
-  const item = (v) => toCatalogItem2(v, stock.get(v.id), canSeeCost, images.get(v.product?.id) ?? null);
+  const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+  const item = (v) => toCatalogItem2(v, stock.get(v.id), canSeeCost2, images.get(v.product?.id) ?? null);
   return { pinned: pinnedRows.map(item), top: topRows.map(item) };
 }
 var resolver56 = {
@@ -48775,7 +49072,7 @@ var posMutations = {
 var pos_default = posMutations;
 
 // graphql/customs/mutations/donations/startDonation.ts
-var import_crypto16 = require("crypto");
+var import_crypto17 = require("crypto");
 var EMAIL_PATTERN5 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var CHECKOUT_KEY_PATTERN2 = /^[A-Za-z0-9_-]{16,64}$/;
 var CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
@@ -48822,7 +49119,7 @@ function cleanMessage(value2) {
   return (value2 ?? "").replace(CONTROL_CHARS, "").replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, DONATION_MESSAGE_MAX);
 }
 function emailKey(email) {
-  return `email:${(0, import_crypto16.createHash)("sha256").update(email.toLowerCase()).digest("hex")}`;
+  return `email:${(0, import_crypto17.createHash)("sha256").update(email.toLowerCase()).digest("hex")}`;
 }
 function createIntent(donation, email) {
   return stripe_default.paymentIntents.create(
@@ -50567,7 +50864,7 @@ var resolver67 = {
 var sendDuePetReminders_default = { typeDefs: typeDefs69, definition: definition67, resolver: resolver67 };
 
 // graphql/customs/mutations/pet/card/petTransfer.ts
-var import_crypto17 = require("crypto");
+var import_crypto18 = require("crypto");
 var import_graphql14 = require("graphql");
 var typeDefs70 = `
   type PetTransferCodeResult {
@@ -50615,7 +50912,7 @@ function normalizeTransferCode(raw) {
 function newCode() {
   let code = "";
   for (let i = 0; i < PET_TRANSFER_CODE_LENGTH; i += 1) {
-    code += PET_TRANSFER_ALPHABET[(0, import_crypto17.randomInt)(PET_TRANSFER_ALPHABET.length)];
+    code += PET_TRANSFER_ALPHABET[(0, import_crypto18.randomInt)(PET_TRANSFER_ALPHABET.length)];
   }
   return code;
 }
@@ -54265,7 +54562,7 @@ var resolver89 = {
 var startWhatsAppConversation_default = { typeDefs: typeDefs91, definition: definition89, resolver: resolver89 };
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMediaMessage.ts
-var import_crypto18 = __toESM(require("crypto"));
+var import_crypto19 = __toESM(require("crypto"));
 
 // utils/intregrations/s3Storage.ts
 var import_client_s3 = require("@aws-sdk/client-s3");
@@ -54403,7 +54700,7 @@ var resolver90 = {
     const { filename, mimetype, createReadStream } = await media;
     const buffer = await streamToBuffer(createReadStream());
     const mediaType = mimetype.startsWith("image/") ? "image" : "document";
-    const mediaKey = `whatsapp-media/${effectiveCompanyId}/${import_crypto18.default.randomUUID()}-${filename}`;
+    const mediaKey = `whatsapp-media/${effectiveCompanyId}/${import_crypto19.default.randomUUID()}-${filename}`;
     try {
       const accessToken = decrypt(company.whatsappAccessTokenEncrypted);
       const uploaded = await uploadMediaToWhatsApp({
@@ -54921,7 +55218,7 @@ var discoverWhatsappAccount_default = { typeDefs: typeDefs96, definition: defini
 
 // utils/googleCalendar/state.ts
 var import_jsonwebtoken2 = __toESM(require("jsonwebtoken"));
-var import_crypto19 = require("crypto");
+var import_crypto20 = require("crypto");
 var PURPOSE2 = "google-calendar-connect";
 var devFallbackSecret3 = null;
 function getSecret() {
@@ -54930,7 +55227,7 @@ function getSecret() {
   if (process.env.NODE_ENV === "production") {
     throw new Error("SESSION_SECRET es requerido para firmar el state de Google Calendar");
   }
-  devFallbackSecret3 ??= (0, import_crypto19.randomBytes)(32).toString("hex");
+  devFallbackSecret3 ??= (0, import_crypto20.randomBytes)(32).toString("hex");
   return devFallbackSecret3;
 }
 function signGoogleCalendarState(payload) {
@@ -68063,10 +68360,10 @@ var resolver164 = {
     const exactRow = exact ? unwrap2(exact) : null;
     if (exactRow) rows2 = [exactRow, ...rows2.filter((v) => v.id !== exactRow.id)].slice(0, take);
     const stock = await stockForVariants(prisma, actor.companyId, args.branchId, rows2.map((v) => v.id));
-    const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+    const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
     const images = await productImageUrls(context, rows2);
     return {
-      items: rows2.map((v) => toCatalogItem2(v, stock.get(v.id), canSeeCost, images.get(v.product?.id) ?? null)),
+      items: rows2.map((v) => toCatalogItem2(v, stock.get(v.id), canSeeCost2, images.get(v.product?.id) ?? null)),
       total: Number(unwrap2(total))
     };
   },
@@ -68591,7 +68888,7 @@ async function insights(_root, args, context) {
   const periodStart2 = shiftDayString(today, -(days - 1));
   const from = localDayStart(periodStart2, tz);
   const to = localDayStart(shiftDayString(today, 1), tz);
-  const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+  const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
   const base = [actor.companyId, branch.id, tz, POS_SALE_STATUS.PAID, from, to];
   const previousFrom = localDayStart(shiftDayString(periodStart2, -days), tz);
   const both = [actor.companyId, branch.id, tz, POS_SALE_STATUS.PAID, from, to, previousFrom];
@@ -68604,7 +68901,7 @@ async function insights(_root, args, context) {
        FROM "PosSale" s WHERE ${WHERE} GROUP BY 1`,
       ...base
     ),
-    canSeeCost ? prisma.$queryRawUnsafe(
+    canSeeCost2 ? prisma.$queryRawUnsafe(
       `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "salesCents",
              COALESCE(ROUND(SUM(i."unitCostCents"::numeric * i."quantityMilli" / 1000)), 0)::int AS "costCents"
            FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
@@ -68690,13 +68987,13 @@ async function insights(_root, args, context) {
         totalCents: row?.totalCents ?? 0,
         salesCount: row?.salesCount ?? 0,
         withCustomerCount: row?.withCustomerCount ?? 0,
-        costedSalesCents: canSeeCost ? cost?.salesCents ?? 0 : null,
-        costCents: canSeeCost ? cost?.costCents ?? 0 : null
+        costedSalesCents: canSeeCost2 ? cost?.salesCents ?? 0 : null,
+        costCents: canSeeCost2 ? cost?.costCents ?? 0 : null
       };
     }),
     heat: unwrap2(heatRows),
     categories: unwrap2(categoryRows),
-    canSeeCost,
+    canSeeCost: canSeeCost2,
     receivableCents: owedRow._sum.balanceCents ?? 0,
     customersOwing: owedRow._count._all
   };
@@ -69185,8 +69482,8 @@ var resolver169 = {
       prisma.posAiScan.findMany({ where, orderBy: { createdAt: "desc" }, take, skip, select: listSelect }),
       prisma.posAiScan.count({ where })
     ]);
-    const canSeeCost = actor.permissions.has(POS_PERMISSION.COST_VIEW);
-    return { items: unwrap2(rows2).map((r) => toAiScan(r, canSeeCost, false)), total: Number(unwrap2(total)) };
+    const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+    return { items: unwrap2(rows2).map((r) => toAiScan(r, canSeeCost2, false)), total: Number(unwrap2(total)) };
   },
   posAiScanReview: async (_root, { scanId }, context) => {
     const actor = await requirePosActor(context);
@@ -71128,7 +71425,7 @@ function extendGraphqlSchema(baseSchema) {
 
 // webhooks/whatsapp.ts
 var import_express = __toESM(require("express"));
-var import_crypto20 = __toESM(require("crypto"));
+var import_crypto21 = __toESM(require("crypto"));
 
 // utils/whatsapp/messageStatus.ts
 function messageStatusUpdate(status) {
@@ -71162,7 +71459,7 @@ var WEBHOOK_PATH = "/webhooks/whatsapp";
 function extToFilename(filename, mimeType) {
   if (filename) return filename;
   const ext = mimeType.split("/")[1] || "bin";
-  return `archivo-${import_crypto20.default.randomUUID()}.${ext}`;
+  return `archivo-${import_crypto21.default.randomUUID()}.${ext}`;
 }
 function logFailedStatuses(statuses) {
   for (const status of statuses ?? []) {
@@ -71186,7 +71483,7 @@ async function persistIncomingMedia({
     const { url, mimeType } = await fetchWhatsAppMediaUrl({ mediaId: media.id, accessToken });
     const buffer = await downloadWhatsAppMedia({ url, accessToken });
     const filename = extToFilename(media.filename, mimeType);
-    const mediaKey = `whatsapp-media/${companyId}/${import_crypto20.default.randomUUID()}-${filename}`;
+    const mediaKey = `whatsapp-media/${companyId}/${import_crypto21.default.randomUUID()}-${filename}`;
     await uploadBufferToStorage({ buffer, contentType: mimeType, key: mediaKey });
     return { mediaKey, mediaFileName: filename, body: media.caption || "" };
   } catch (err) {
@@ -71576,7 +71873,7 @@ function registerWhatsAppWebhook(app, context) {
 }
 
 // webhooks/clickup.ts
-var import_crypto21 = __toESM(require("crypto"));
+var import_crypto22 = __toESM(require("crypto"));
 var import_express2 = __toESM(require("express"));
 
 // utils/intregrations/clickup.ts
@@ -72278,12 +72575,12 @@ function rawBodyOf(req) {
 }
 function verifyClickUpSignature(rawBody, signatureHeader, secret2) {
   if (!signatureHeader) return false;
-  const expected = import_crypto21.default.createHmac("sha256", secret2).update(rawBody).digest("hex");
+  const expected = import_crypto22.default.createHmac("sha256", secret2).update(rawBody).digest("hex");
   const received = signatureHeader.trim().toLowerCase();
   const expectedBuf = Buffer.from(expected, "utf8");
   const receivedBuf = Buffer.from(received, "utf8");
   if (expectedBuf.length !== receivedBuf.length) return false;
-  return import_crypto21.default.timingSafeEqual(expectedBuf, receivedBuf);
+  return import_crypto22.default.timingSafeEqual(expectedBuf, receivedBuf);
 }
 function isApprovedStatusUpdate(payload) {
   if (payload.event !== "taskStatusUpdated") return false;
@@ -72360,7 +72657,7 @@ function registerClickUpWebhook(app, context) {
 }
 
 // webhooks/metaDataDeletion.ts
-var import_crypto22 = __toESM(require("crypto"));
+var import_crypto23 = __toESM(require("crypto"));
 var import_express3 = __toESM(require("express"));
 var DATA_DELETION_PATH = "/webhooks/meta/data-deletion";
 var STATUS_PATH = "/webhooks/meta/data-deletion/status";
@@ -72375,9 +72672,9 @@ function verifyMetaSignedRequest(signedRequest, secret2) {
   const encodedSig = signedRequest.slice(0, dot);
   const encodedPayload = signedRequest.slice(dot + 1);
   const received = base64UrlDecode(encodedSig);
-  const expected = import_crypto22.default.createHmac("sha256", secret2).update(encodedPayload).digest();
+  const expected = import_crypto23.default.createHmac("sha256", secret2).update(encodedPayload).digest();
   if (received.length !== expected.length) return null;
-  if (!import_crypto22.default.timingSafeEqual(received, expected)) return null;
+  if (!import_crypto23.default.timingSafeEqual(received, expected)) return null;
   let payload;
   try {
     payload = JSON.parse(base64UrlDecode(encodedPayload).toString("utf8"));
@@ -72419,7 +72716,7 @@ async function handleDataDeletion(req, res, context) {
     res.sendStatus(400);
     return;
   }
-  const confirmationCode = import_crypto22.default.randomUUID().replace(/-/g, "");
+  const confirmationCode = import_crypto23.default.randomUUID().replace(/-/g, "");
   const url = statusPageUrl(confirmationCode);
   if (!url) {
     console.warn("[meta data-deletion] falta FRONTEND_URL; no se puede armar la URL de estado");
@@ -72921,10 +73218,10 @@ function registerStripeWebhook(app, context) {
 }
 
 // feeds/metaCatalogFeed.ts
-var import_crypto24 = __toESM(require("crypto"));
+var import_crypto25 = __toESM(require("crypto"));
 
 // utils/store/feedImages.ts
-var import_crypto23 = __toESM(require("crypto"));
+var import_crypto24 = __toESM(require("crypto"));
 var import_fs = require("fs");
 var import_path = __toESM(require("path"));
 var import_sharp = __toESM(require("sharp"));
@@ -72943,7 +73240,7 @@ function storePrefix() {
   return (process.env.ENVIROMENT ?? "").toUpperCase() === "DEV" ? "dev/store/" : "store/";
 }
 function feedImageVersion(row) {
-  return import_crypto23.default.createHash("sha1").update(`${row.image_id ?? ""}|${row.image_extension ?? ""}|${row.externalUrl ?? ""}`).digest("hex").slice(0, 16);
+  return import_crypto24.default.createHash("sha1").update(`${row.image_id ?? ""}|${row.image_extension ?? ""}|${row.externalUrl ?? ""}`).digest("hex").slice(0, 16);
 }
 async function toFeedJpeg(input) {
   return (0, import_sharp.default)(input, { limitInputPixels: 5e7 }).rotate().resize({ width: FEED_IMAGE_MAX_PX, height: FEED_IMAGE_MAX_PX, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: FEED_IMAGE_QUALITY, mozjpeg: true }).toBuffer();
@@ -73277,7 +73574,7 @@ function backendBaseUrl(req) {
   return `${proto}://${req.get("host")}`;
 }
 function sha256(value2) {
-  return import_crypto24.default.createHash("sha256").update(value2).digest();
+  return import_crypto25.default.createHash("sha256").update(value2).digest();
 }
 function isAuthorized(req) {
   const user = process.env.META_FEED_USER ?? "";
@@ -73288,7 +73585,7 @@ function isAuthorized(req) {
   if (!match) return false;
   const expected = sha256(`${user}:${password2}`);
   const received = sha256(Buffer.from(match[1], "base64").toString("utf8"));
-  return import_crypto24.default.timingSafeEqual(expected, received);
+  return import_crypto25.default.timingSafeEqual(expected, received);
 }
 async function buildCsv(context, baseUrl) {
   if (!storeEnabled()) return toMetaFeedCsv([]);

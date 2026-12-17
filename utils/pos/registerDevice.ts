@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { GraphQLError, Kind, type OperationDefinitionNode } from "graphql";
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { createRateLimiter } from "../security/rateLimit";
+import { createRateLimiter, reserveAttempts } from "../security/rateLimit";
 import { posRuleError } from "./errors";
 
 /**
@@ -35,21 +35,23 @@ const wrongPasswordsDay = createRateLimiter({ limit: 30, windowMs: 24 * 3600_000
  */
 export async function checkAccountPassword(context: KeystoneContext, userId: string, password: string): Promise<boolean> {
   const key = `user:${userId}`;
-  for (const limiter of [wrongPasswords, wrongPasswordsDay]) {
-    const state = limiter.peek(key);
-    if (!state.ok) throw posRuleError(`Demasiados intentos. Espera ${formatWait(state.retryAfterSec)}.`, "rate_limited");
-  }
+  // Counted before comparing (passwords sent all at once cannot get past the limits); given back
+  // when it is right.
+  const slot = reserveAttempts([
+    [wrongPasswords, key],
+    [wrongPasswordsDay, key],
+  ]);
+  if (!slot.ok) throw posRuleError(`Demasiados intentos. Espera ${formatWait(slot.retryAfterSec)}.`, "rate_limited");
   const user = (await context.sudo().prisma.user.findUnique({ where: { id: userId }, select: { password: true } })) as {
     password?: string | null;
   } | null;
   const hash = user?.password ?? "";
   const ok = !!password && !!hash && (await bcrypt.compare(String(password), hash));
   if (ok) {
+    slot.release();
     wrongPasswords.reset(key);
     return true;
   }
-  wrongPasswords.hit(key);
-  wrongPasswordsDay.hit(key);
   return false;
 }
 

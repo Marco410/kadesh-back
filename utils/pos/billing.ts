@@ -46,6 +46,7 @@ export const POS_APP_ROW_SELECT = {
   stripeSubscriptionId: true,
   currentPeriodEnd: true,
   cancelAtPeriodEnd: true,
+  creditsAnchorAt: true,
   billingUserId: true,
   paymentMethodId: true,
 } as const;
@@ -65,6 +66,7 @@ export type PosAppRow = {
   stripeSubscriptionId: string | null;
   currentPeriodEnd: Date | null;
   cancelAtPeriodEnd: boolean | null;
+  creditsAnchorAt: Date | null;
   billingUserId: string | null;
   paymentMethodId: string | null;
 };
@@ -201,6 +203,15 @@ export async function applyPosSubscription(
   if (cancelAtPeriodEnd !== Boolean(row.cancelAtPeriodEnd)) data.cancelAtPeriodEnd = cancelAtPeriodEnd;
   if (status === COMPANY_APP_STATUS.ACTIVE && row.trialEndsAt) data.trialEndsAt = null;
 
+  // The plan starts being paid: its month of AI credits counts from here. Not while Stripe still
+  // says "trialing" (plan taken during the trial), nor on renewals, plan changes or a late payment.
+  const wasRunning = row.status === COMPANY_APP_STATUS.ACTIVE || row.status === COMPANY_APP_STATUS.GRACE;
+  if (stripeStatus === "active" && (!row.creditsAnchorAt || !wasRunning)) {
+    const anchorUnix = subscription.billing_cycle_anchor;
+    const anchor = typeof anchorUnix === "number" && anchorUnix * 1000 <= now.getTime() ? new Date(anchorUnix * 1000) : now;
+    if (!sameTime(anchor, row.creditsAnchorAt)) data.creditsAnchorAt = anchor;
+  }
+
   const priceId = str(subscription.items?.data?.[0]?.price);
   if (priceId && priceId !== row.planStripePriceId) {
     const plan = unwrap(
@@ -214,8 +225,8 @@ export async function applyPosSubscription(
   unwrap(await posPrisma(context).saasCompanyApp.update({ where: { id: row.id }, data, select: { id: true } }));
   clearPosAppStateCache(row.companyId);
 
-  // A bigger plan (or the plan turning on) gives this month's extra AI credits right away.
-  if ((data.plan || data.status) && row.companyId) {
+  // A bigger plan (or the plan turning on) gives its AI credits right away.
+  if ((data.plan || data.status || data.creditsAnchorAt) && row.companyId) {
     await grantPosAiAllowance(context, row.companyId).catch((error: unknown) =>
       console.error("[pos] could not grant the plan's AI credits:", row.companyId, error),
     );

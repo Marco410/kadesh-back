@@ -166,6 +166,11 @@ export type CallCompanyAiParams = {
   flatCredits?: number;
   /** Uses only `featurePrompt` as the system prompt, without the sales-assistant profile. */
   plainSystemPrompt?: boolean;
+  /**
+   * Anthropic model for this call on Kadesh's key (managed), over the platform default. A
+   * company's own key keeps its own model.
+   */
+  managedAnthropicModel?: string;
 };
 
 export type CallCompanyAiResult = {
@@ -253,7 +258,8 @@ export async function callCompanyAi(
       const platform = resolvePlatformProvider();
       provider = platform.provider;
       apiKey = platform.apiKey;
-      modelOverride = platform.model;
+      modelOverride =
+        (provider === AI_PROVIDER.ANTHROPIC ? params.managedAnthropicModel : undefined) || platform.model;
 
       if (shouldBill) {
         const estimatedCredits = flat
@@ -266,6 +272,8 @@ export async function callCompanyAi(
         const credits = await getRemainingCredits(
           params.context,
           params.companyId,
+          // A flat price is a Kadesh POS photo: it runs on the POS credits.
+          { forPos: params.flatCredits != null },
         );
         if (credits.blockingReason || credits.remainingQuota < estimatedCredits) {
           throw new AiInsufficientCreditsError(

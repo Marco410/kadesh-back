@@ -1,6 +1,6 @@
 import { list } from "@keystone-6/core";
 import { integer, relationship, select, text } from "@keystone-6/core/fields";
-import { posLedgerAccessWith, posSalesFilter } from "../../../utils/pos/access";
+import { posPlatformOnlyAccess } from "../../../utils/pos/access";
 import { POS_ITEMS_MAX_TAKE, POS_PAYMENT_METHOD_OPTIONS } from "../constants";
 import { createdAtField, posCompanyField, prismaBlock } from "../fields";
 
@@ -9,12 +9,9 @@ import { createdAtField, posCompanyField, prismaBlock } from "../fields";
  * only) what went back. `shift` is copied from the sale so the cut adds up in one aggregate.
  */
 export default list({
-  access: posLedgerAccessWith(
-    posSalesFilter(
-      (staffId) => ({ sale: { staff: { id: { equals: staffId } } } }),
-      (ids) => ({ sale: { branch: { id: { in: ids } } } }),
-    ),
-  ),
+  // The POS reads payments through custom queries; summing them through the generated API would
+  // reveal a blind cut, so it is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_ITEMS_MAX_TAKE },
   ui: { label: "POS · Pagos", listView: { initialColumns: ["sale", "method", "amountCents", "changeCents"] } },
   db: { extendPrismaSchema: prismaBlock("@@index([shiftId, method])") },

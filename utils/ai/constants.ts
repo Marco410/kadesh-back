@@ -26,7 +26,7 @@ export const AI_PROVIDER_OPTIONS = [
 ];
 
 export const DEFAULT_AI_MODELS: Record<AiProviderKey, string> = {
-  anthropic: "claude-opus-5-5",
+  anthropic: "claude-sonnet-4-5",
   openai: "gpt-4o",
   gemini: "gemini-3.5-flash-lite",
 };

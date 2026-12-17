@@ -1,6 +1,6 @@
 import { list } from "@keystone-6/core";
 import { integer, json, relationship, select, text, timestamp } from "@keystone-6/core/fields";
-import { posLedgerAccess } from "../../../utils/pos/access";
+import { posPlatformOnlyAccess } from "../../../utils/pos/access";
 import { POS_AI_SCAN_KIND_OPTIONS, POS_AI_SCAN_STATUS, POS_AI_SCAN_STATUS_OPTIONS, POS_MAX_TAKE } from "../constants";
 import { createdAtField, posCompanyField, prismaBlock, updatedAtField } from "../fields";
 
@@ -10,7 +10,8 @@ import { createdAtField, posCompanyField, prismaBlock, updatedAtField } from "..
  * The photo itself is not kept. Written only by the POS mutations.
  */
 export default list({
-  access: posLedgerAccess,
+  // The POS reads it through custom queries (role rules applied); the generated API is Kadesh-only.
+  access: posPlatformOnlyAccess,
   graphql: { maxTake: POS_MAX_TAKE },
   ui: { label: "POS · Escaneos con IA", listView: { initialColumns: ["createdAt", "kind", "status", "lineCount", "creditsCharged"] } },
   db: {

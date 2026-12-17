@@ -1313,21 +1313,23 @@ model SaasCompanyMonthlyLeadSync {
 }
 
 model SaasCompanyCreditPeriod {
-  id             String                    @id @default(cuid())
-  company        SaasCompany?              @relation("SaasCompanyCreditPeriod_company", fields: [companyId], references: [id])
-  companyId      String?                   @map("company")
-  subscription   SaasCompanySubscription?  @relation("SaasCompanyCreditPeriod_subscription", fields: [subscriptionId], references: [id])
-  subscriptionId String?                   @map("subscription")
-  periodKey      String                    @unique @default("")
-  year           Int
-  month          Int
-  planAllowance  Int?                      @default(0)
-  posAllowance   Int?                      @default(0)
-  bonusAllowance Int?                      @default(0)
-  used           Int?                      @default(0)
-  ledgerEntries  SaasCompanyCreditLedger[] @relation("SaasCompanyCreditLedger_period")
-  createdAt      DateTime?                 @default(now())
-  updatedAt      DateTime?                 @updatedAt
+  id              String                    @id @default(cuid())
+  company         SaasCompany?              @relation("SaasCompanyCreditPeriod_company", fields: [companyId], references: [id])
+  companyId       String?                   @map("company")
+  subscription    SaasCompanySubscription?  @relation("SaasCompanyCreditPeriod_subscription", fields: [subscriptionId], references: [id])
+  subscriptionId  String?                   @map("subscription")
+  periodKey       String                    @unique @default("")
+  year            Int
+  month           Int
+  planAllowance   Int?                      @default(0)
+  posAllowance    Int?                      @default(0)
+  posCycleStart   DateTime?
+  posCycleCredits Int?                      @default(0)
+  bonusAllowance  Int?                      @default(0)
+  used            Int?                      @default(0)
+  ledgerEntries   SaasCompanyCreditLedger[] @relation("SaasCompanyCreditLedger_period")
+  createdAt       DateTime?                 @default(now())
+  updatedAt       DateTime?                 @updatedAt
 
   @@index([companyId])
   @@index([subscriptionId])
@@ -1452,6 +1454,7 @@ model SaasCompanyApp {
   currentPeriodEnd     DateTime?
   cancelAtPeriodEnd    Boolean            @default(false)
   activatedAt          DateTime?          @default(now())
+  creditsAnchorAt      DateTime?
   createdAt            DateTime?          @default(now())
 
   @@unique([companyId, app])

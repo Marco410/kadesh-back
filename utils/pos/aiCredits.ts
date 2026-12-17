@@ -1,16 +1,17 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { ACTIVITY_EVENT, ACTIVITY_SOURCE, type ActivitySource } from "../../models/ActivityEvent/constants";
-import { POS_TIER_LIMITS } from "../../models/Pos/constants";
 import { getPosAppState } from "./app";
+import { monthlyCreditsOf, nextCreditsAt } from "./creditCycle";
 import { PLAN_APP } from "../../models/Saas/SaasPlan/constants";
 import { logActivity } from "../activity/logActivity";
 import { getRemainingCredits } from "../helpers/tech/remaining_credits";
-import { ensureSaasCompanyCreditPeriod, grantPosAiAllowance, grantPurchaseCredits } from "../saas/companyCredits";
+import { grantPosAiAllowance, grantPurchaseCredits } from "../saas/companyCredits";
 import { posPrisma, unwrap } from "./errors";
 
 /**
  * Kadesh AI credits seen from the POS. The pool is the company's (shared with Negocios); the POS
- * adds 50 a month while it is on trial or paid, and sells its own packages (`SaasCredit.app = pos`).
+ * adds its plan's credits every month, counted from the day the trial or the plan started
+ * (utils/pos/creditCycle.ts), and sells its own packages (`SaasCredit.app = pos`).
  *
  * A package purchase is a Stripe PaymentIntent with `metadata.kind = pos_ai_credits`. A pending
  * `SaasPayment` is written before charging; whoever turns it from pending to succeeded first (the
@@ -50,6 +51,8 @@ export const POS_AI_CREDITS_TYPEDEFS = `
     used: Int!
     "Credits the POS includes every month."
     monthlyIncluded: Int!
+    "When the next monthly credits arrive. Null during a trial or when the plan will not renew."
+    renewsAt: String
     "Price of reading one photo."
     scanCredits: Int!
     packs: [PosAiCreditPack!]!
@@ -80,19 +83,20 @@ export async function listPosCreditPacks(context: KeystoneContext): Promise<PosC
 }
 
 /**
- * The company's balance. The first read of a month after the POS turned on also gives the month's
- * POS credits when the period was created before (businesses that already had the POS).
+ * The company's balance. Reading it also gives the POS credits of a cycle that just started, or
+ * the ones missing when the period was created before the POS turned on.
  */
 export async function posCreditBalance(context: KeystoneContext, companyId: string) {
-  const [period, app] = await Promise.all([ensureSaasCompanyCreditPeriod(context, companyId), getPosAppState(context, companyId)]);
-  const monthly = POS_TIER_LIMITS[app.tier].aiCredits;
-  if ((period.posAllowance ?? 0) < monthly) await grantPosAiAllowance(context, companyId);
-  const credits = await getRemainingCredits(context, companyId);
+  const app = await getPosAppState(context, companyId);
+  const period = await grantPosAiAllowance(context, companyId);
+  const credits = await getRemainingCredits(context, companyId, { forPos: true });
   return {
     remaining: credits.blockingReason ? 0 : credits.remainingQuota,
     purchased: credits.extraCredits ?? 0,
     used: credits.syncedCount ?? 0,
-    monthlyIncluded: Math.max(monthly, period.posAllowance ?? 0),
+    // The trial's credits stay until the paid plan starts, even when the chosen plan has fewer.
+    monthlyIncluded: Math.max(monthlyCreditsOf(app), period.posCycleCredits ?? 0),
+    renewsAt: nextCreditsAt(app)?.toISOString() ?? null,
   };
 }
 
@@ -138,12 +142,23 @@ export async function settlePosCreditPurchase(
   const payment = unwrap(
     await prisma.saasPayment.findFirst({ where: { processorStripeChargeId: paymentIntent.id }, select: { id: true, userId: true } }),
   ) as { id: string; userId: string | null } | null;
-  await grantPurchaseCredits(context, {
-    companyId,
-    amount: credits,
-    paymentId: payment?.id ?? null,
-    notes: `Kadesh POS: ${meta.packName ?? "paquete"} (+${credits})`,
-  });
+  try {
+    await grantPurchaseCredits(context, {
+      companyId,
+      amount: credits,
+      paymentId: payment?.id ?? null,
+      notes: `Kadesh POS: ${meta.packName ?? "paquete"} (+${credits})`,
+      // A pack is bought once: it does not come back every month like Negocios purchases.
+      recurring: false,
+    });
+  } catch (error) {
+    // Give the claim back so Stripe's retry (or the next confirm) grants the credits.
+    await prisma.saasPayment.updateMany({
+      where: { processorStripeChargeId: paymentIntent.id, status: "succeeded" },
+      data: { status: "pending" },
+    });
+    throw error;
+  }
   void logActivity(context, {
     type: ACTIVITY_EVENT.CREDITS_PURCHASED,
     actorId: payment?.userId ?? null,

@@ -10,6 +10,7 @@
  */
 import "../env";
 import { PrismaClient } from "@prisma/client";
+import { POS_TIER_LIMITS } from "../models/Pos/constants";
 import { PLAN_APP } from "../models/Saas/SaasPlan/constants";
 
 const apply = process.argv.includes("--apply");
@@ -19,17 +20,17 @@ const SIZE: Record<string, Array<{ key: string; name: string; included: boolean 
   basic: [
     { key: "pos_size", name: "1 sucursal y 1 caja", included: true },
     { key: "pos_users", name: "Hasta 3 usuarios", included: true },
-    { key: "pos_ai_scan", name: "Kadesh IA: 20 créditos al mes", included: true },
+    { key: "pos_ai_scan", name: `Kadesh IA: ${POS_TIER_LIMITS.basic.aiCredits} créditos al mes`, included: true },
   ],
   pro: [
     { key: "pos_size", name: "1 sucursal con cajas ilimitadas", included: true },
     { key: "pos_users", name: "Usuarios ilimitados", included: true },
-    { key: "pos_ai_scan", name: "Kadesh IA: 50 créditos al mes", included: true },
+    { key: "pos_ai_scan", name: `Kadesh IA: ${POS_TIER_LIMITS.pro.aiCredits} créditos al mes`, included: true },
   ],
   business: [
     { key: "pos_size", name: "Sucursales y cajas ilimitadas", included: true },
     { key: "pos_users", name: "Usuarios ilimitados", included: true },
-    { key: "pos_ai_scan", name: "Kadesh IA: 150 créditos al mes", included: true },
+    { key: "pos_ai_scan", name: `Kadesh IA: ${POS_TIER_LIMITS.business.aiCredits} créditos al mes`, included: true },
   ],
 };
 

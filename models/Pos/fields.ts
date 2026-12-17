@@ -19,11 +19,21 @@ export const updatedAtField = () =>
   timestamp({ db: { updatedAt: true }, graphql: { omit: { create: true, update: true } } });
 
 /** Costs and profit: only roles with `cost.view` (and platform admins) read them. */
-export const costFieldAccess = {
+const canSeeCost = async ({ session, context }: any) => {
+  if (isPlatformAdmin(session)) return true;
+  const { actor } = await getPosActor(context);
+  return !!actor?.permissions.has(POS_PERMISSION.COST_VIEW);
+};
+
+/** Costs: read and written only by roles with `cost.view` (the generated API too). */
+export const costFieldAccess = { read: canSeeCost, create: canSeeCost, update: canSeeCost };
+
+/** The cash of a cut (expected, counted, difference): only roles that skip the blind cut. */
+export const cutCashFieldAccess = {
   read: async ({ session, context }: any) => {
     if (isPlatformAdmin(session)) return true;
     const { actor } = await getPosActor(context);
-    return !!actor?.permissions.has(POS_PERMISSION.COST_VIEW);
+    return !!actor?.permissions.has(POS_PERMISSION.CASH_VIEW_EXPECTED);
   },
 };
 
