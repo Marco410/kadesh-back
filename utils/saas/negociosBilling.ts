@@ -199,10 +199,11 @@ async function activate(
   const previous = value(
     await prisma.saasCompanySubscription.findMany({
       where: { companyId, status: { in: RUNNING_STATUSES } },
-      select: { id: true, stripeSubscriptionId: true, planCost: true },
+      select: { id: true, stripeSubscriptionId: true, planCost: true, planLeadLimit: true },
     }),
-  ) as Array<{ id: string; stripeSubscriptionId: string | null; planCost: number | null }>;
-  const hadPaidSubscription = previous.some((sub) => (sub.planCost ?? 0) > 0);
+  ) as Array<{ id: string; stripeSubscriptionId: string | null; planCost: number | null; planLeadLimit: number | null }>;
+  const paidBefore = previous.filter((sub) => (sub.planCost ?? 0) > 0);
+  const hadPaidSubscription = paidBefore.length > 0;
 
   for (const prev of previous) {
     // Another Stripe subscription (e.g. one left past due) stops charging; the same one was updated in place.
@@ -289,6 +290,8 @@ async function activate(
     companyId,
     subscriptionId,
     planLeadLimit: plan.leadLimit ?? 0,
+    // A change between paid plans: moving up gives the difference prorated to the rest of the month.
+    previousPaidLeadLimit: hadPaidSubscription ? Math.max(...paidBefore.map((sub) => sub.planLeadLimit ?? 0)) : null,
   });
 
   if (!hadPaidSubscription && user.referredById) {

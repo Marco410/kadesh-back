@@ -70,12 +70,31 @@ function getPeriodAllowance(period: SaasCompanyCreditPeriodRecord): number {
   return (period.planAllowance ?? 0) + (period.posAllowance ?? 0) + (period.bonusAllowance ?? 0);
 }
 
+type PosCycle = { start: Date; end: Date; monthly: number };
+
 /** The POS cycle running now and what its plan gives, or null when the POS is off or paused. */
-async function getPosCycle(context: KeystoneContext, companyId: string): Promise<{ start: Date; monthly: number } | null> {
+async function getPosCycle(context: KeystoneContext, companyId: string): Promise<PosCycle | null> {
   const app = await getPosAppState(context, companyId);
   const anchor = app.creditsAnchorAt ?? app.activatedAt;
   if (!isCompanyAppWritable(app.status) || !anchor) return null;
-  return { start: creditCycleAt(anchor).start, monthly: monthlyCreditsOf(app) };
+  const { start, end } = creditCycleAt(anchor);
+  return { start, end, monthly: monthlyCreditsOf(app) };
+}
+
+/** Share of a window still ahead of `now`, between 0 and 1. */
+function remainingShare(start: Date, end: Date, now: Date = new Date()): number {
+  const total = end.getTime() - start.getTime();
+  if (total <= 0) return 0;
+  return Math.min(1, Math.max(0, (end.getTime() - now.getTime()) / total));
+}
+
+/**
+ * Credits for moving up to a bigger plan inside a cycle that already gave credits: the difference,
+ * prorated to what is left of the cycle (as Stripe prorates the charge). Moving up on the last day
+ * gives almost nothing, so changing plan up and down does not buy a month of credits.
+ */
+function upgradeCredits(difference: number, start: Date, end: Date): number {
+  return difference > 0 ? Math.round(difference * remainingShare(start, end)) : 0;
 }
 
 /** A period's numbers without nulls. */
@@ -100,7 +119,7 @@ type NewPeriodPosCredits = { posAllowance: number; posCycleStart: Date | null; p
  * the cycle is the same, only what was left of it moves to the new period.
  */
 function newPeriodPosCredits(
-  cycle: { start: Date; monthly: number } | null,
+  cycle: PosCycle | null,
   last: SaasCompanyCreditPeriodRecord | null,
 ): NewPeriodPosCredits {
   if (!cycle) return { posAllowance: 0, posCycleStart: null, posCycleCredits: 0 };
@@ -111,7 +130,7 @@ function newPeriodPosCredits(
   const given = last.posCycleCredits ?? 0;
   const left = numbers.posAllowance - splitUsage(numbers).posUsed;
   return {
-    posAllowance: left + Math.max(0, cycle.monthly - given),
+    posAllowance: left + upgradeCredits(cycle.monthly - given, cycle.start, cycle.end),
     posCycleStart: new Date(last.posCycleStart!),
     posCycleCredits: Math.max(given, cycle.monthly),
   };
@@ -432,8 +451,11 @@ async function syncPosCycle(
     let granted: number;
     if (unrecorded || cycleAlreadyGiven(current, cycle.start)) {
       const before = unrecorded ? numbers.posAllowance : given;
-      granted = Math.max(0, cycle.monthly - before);
-      if (!granted && !unrecorded) return current;
+      // `posCycleCredits` keeps the level reached (the full plan), so going down and up again in
+      // the same cycle gives nothing more; only the credits added are prorated.
+      granted = unrecorded ? Math.max(0, cycle.monthly - before) : upgradeCredits(cycle.monthly - before, cycle.start, cycle.end);
+      // Nothing new to reach; a prorated 0 (moving up on the last day) still records the level.
+      if (!unrecorded && cycle.monthly <= before) return current;
       data = {
         posAllowance: numbers.posAllowance + granted,
         posCycleCredits: Math.max(before, cycle.monthly),
@@ -497,10 +519,19 @@ export async function grantPlanCreditsOnSubscription(
     companyId: string;
     subscriptionId: string;
     planLeadLimit: number;
+    /**
+     * The paid plan it replaces (a change between paid plans). Moving up then gives the difference
+     * prorated to what is left of the month; without it (first paid plan) the full amount.
+     */
+    previousPaidLeadLimit?: number | null;
   },
 ): Promise<SaasCompanyCreditPeriodRecord> {
   const period = await ensureSaasCompanyCreditPeriod(context, params.companyId);
   const previousPlanAllowance = period.planAllowance ?? 0;
+  const fromPaid = params.previousPaidLeadLimit;
+  if (typeof fromPaid === "number") {
+    return changePaidPlanCredits(context, period, { ...params, previousPaidLeadLimit: fromPaid });
+  }
 
   if (previousPlanAllowance === params.planLeadLimit) {
     if (!period.subscription?.id) {
@@ -538,6 +569,48 @@ export async function grantPlanCreditsOnSubscription(
     });
   }
 
+  return updated;
+}
+
+/**
+ * A change between paid plans. Up: the difference between the two plans, prorated to what is left
+ * of the calendar month (the credits' period), added to what the month already gave. Down: the
+ * month keeps at most the smaller plan's credits, as before.
+ */
+async function changePaidPlanCredits(
+  context: KeystoneContext,
+  period: SaasCompanyCreditPeriodRecord,
+  params: { companyId: string; subscriptionId: string; planLeadLimit: number; previousPaidLeadLimit: number },
+): Promise<SaasCompanyCreditPeriodRecord> {
+  const before = period.planAllowance ?? 0;
+  const monthStart = new Date(period.year, period.month - 1, 1);
+  const monthEnd = new Date(period.year, period.month, 1);
+  const difference = params.planLeadLimit - params.previousPaidLeadLimit;
+  const granted = upgradeCredits(difference, monthStart, monthEnd);
+  const next = difference > 0 ? before + granted : Math.min(before, params.planLeadLimit);
+
+  const updated = (await context.sudo().query.SaasCompanyCreditPeriod.updateOne({
+    where: { id: period.id },
+    data: {
+      planAllowance: next,
+      subscription: { connect: { id: params.subscriptionId } },
+    },
+    query: PERIOD_FIELDS,
+  })) as SaasCompanyCreditPeriodRecord;
+
+  if (next !== before) {
+    await writeLedgerEntry(context, {
+      companyId: params.companyId,
+      periodId: updated.id,
+      type: COMPANY_CREDIT_LEDGER_TYPE.GRANT_PLAN,
+      amount: next - before,
+      balanceAfter: getPeriodRemaining(updated),
+      referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.SUBSCRIPTION,
+      referenceId: params.subscriptionId,
+      notes: difference > 0 ? "Plan upgrade, prorated to the rest of the month" : "Plan allowance updated on subscription change",
+      metadata: { fromLeadLimit: params.previousPaidLeadLimit, toLeadLimit: params.planLeadLimit },
+    });
+  }
   return updated;
 }
 

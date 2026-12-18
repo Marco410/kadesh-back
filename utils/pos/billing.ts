@@ -231,7 +231,8 @@ export async function applyPosSubscription(
   unwrap(await posPrisma(context).saasCompanyApp.update({ where: { id: row.id }, data, select: { id: true } }));
   clearPosAppStateCache(row.companyId);
 
-  // A bigger plan (or the plan turning on) gives its AI credits right away.
+  // The plan turning on gives its month of AI credits; a bigger plan gives the difference prorated
+  // to what is left of the cycle (utils/saas/companyCredits.ts).
   if ((data.plan || data.status || data.creditsAnchorAt) && row.companyId) {
     await grantPosAiAllowance(context, row.companyId).catch((error: unknown) =>
       console.error("[pos] could not grant the plan's AI credits:", row.companyId, error),
