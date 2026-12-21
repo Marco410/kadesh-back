@@ -2,7 +2,6 @@ import type { KeystoneContext } from "@keystone-6/core/types";
 import {
   POS_ACTIVITY,
   POS_SERVICE_ATTEMPTS_PER_MINUTE,
-  POS_SERVICE_MAX_COMMISSION_BPS,
   POS_SERVICE_MAX_FEE_CENTS,
   POS_SERVICE_RECONCILE_TAKE,
   POS_SHIFT_STATUS,
@@ -18,7 +17,9 @@ import {
   loadPaymentNames,
   paymentInfo,
   prismaServicePaymentRepo,
+  ensureServiceAccountRow,
   requireServiceAccount,
+  requireServicesOn,
   toServiceError,
 } from "../../../../utils/pos/servicePayments";
 import {
@@ -54,8 +55,8 @@ const typeDefs = `
     amountCents: Int!
   }
 
+  "The recharge commission is set by RNP's contract: Kadesh's team types it in Negocios, not the business."
   input PosServiceSettingsInput {
-    rechargeCommissionBps: Int!
     billFeeCents: Int!
     lowRechargesCents: Int!
     lowServicesCents: Int!
@@ -158,7 +159,9 @@ const resolver = {
     requireBranch(actor, shift.branchId);
     rateLimit(actor.companyId);
 
-    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, account.id), provider };
+    // The first operation of a business stores its row with the defaults, so payments link to it.
+    const accountId = account.id ?? (await ensureServiceAccountRow(context, actor.companyId));
+    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, accountId), provider };
     let row: ServicePaymentRow;
     try {
       row = await sellService(deps, {
@@ -195,24 +198,23 @@ const resolver = {
 
   posSaveServiceSettings: async (
     _root: unknown,
-    { input }: { input: { rechargeCommissionBps: number; billFeeCents: number; lowRechargesCents: number; lowServicesCents: number } },
+    { input }: { input: { billFeeCents: number; lowRechargesCents: number; lowServicesCents: number } },
     context: KeystoneContext,
   ) => {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el dueño o un gerente cambian la configuración de servicios.");
     await assertPosWritable(context, actor.companyId);
-    const account = await requireServiceAccount(context, actor.companyId);
+    const account = await requireServicesOn(context, actor.companyId);
     const int = (v: number, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
-    if (!int(input.rechargeCommissionBps, 0, POS_SERVICE_MAX_COMMISSION_BPS)) throw posRuleError("La comisión debe ser menor al 7 %.", "bad_commission");
     if (!int(input.billFeeCents, 0, POS_SERVICE_MAX_FEE_CENTS)) throw posRuleError(`La cuota va de $0 a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
     if (!int(input.lowRechargesCents, 0, 100_000_000) || !int(input.lowServicesCents, 0, 100_000_000)) {
       throw posRuleError("Revisa los avisos de saldo bajo.", "bad_threshold");
     }
+    const accountId = account.id ?? (await ensureServiceAccountRow(context, actor.companyId));
     unwrap(
       await posPrisma(context).posServiceAccount.update({
-        where: { id: account.id },
+        where: { id: accountId },
         data: {
-          rechargeCommissionBps: input.rechargeCommissionBps,
           billFeeCents: input.billFeeCents,
           lowRechargesCents: input.lowRechargesCents,
           lowServicesCents: input.lowServicesCents,
@@ -222,14 +224,15 @@ const resolver = {
     clearServiceAccountCache(actor.companyId);
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.SERVICE_SETTINGS_CHANGED,
-      summary: `Cambió servicios y recargas: cuota ${mxn(input.billFeeCents)}, comisión ${(input.rechargeCommissionBps / 100).toFixed(2)} %`,
+      summary: `Cambió servicios y recargas: cuota ${mxn(input.billFeeCents)}`,
       entityType: "PosServiceAccount",
-      entityId: account.id,
+      entityId: accountId,
       metadata: { ...input },
     });
     return {
       active: true,
       storeReference: account.storeReference,
+      rechargeCommissionBps: account.rechargeCommissionBps,
       ...input,
       billProviderCostCents: 700,
       canManage: true,

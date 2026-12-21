@@ -8,7 +8,7 @@ import { getPosActor } from "../../../../utils/pos/actor";
 import { registerDeviceClaim } from "../../../../utils/pos/registerDevice";
 import { getPosAppState } from "../../../../utils/pos/app";
 import { readBusinessInfo } from "../../../../utils/pos/business";
-import { loadServiceAccount } from "../../../../utils/pos/servicePayments";
+import { loadServiceAccount, servicesAvailable } from "../../../../utils/pos/servicePayments";
 import { posPrisma, unwrap } from "../../../../utils/pos/errors";
 
 /**
@@ -164,7 +164,7 @@ const resolver = {
       actorError: actor ? null : reason,
       registerDeviceId,
       business,
-      servicesActive: !!(serviceAccount?.isActive && serviceAccount.storeReference),
+      servicesActive: serviceAccount ? servicesAvailable(serviceAccount) : false,
       branches: (unwrap(branches) as any[]).map((b) => ({
         ...b,
         registers: b.registers.map((r: { id: string; name: string }) => {

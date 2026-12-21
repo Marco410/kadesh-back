@@ -2146,7 +2146,7 @@ model PosServiceAccount {
   companyId                      String?             @map("company")
   key                            String              @unique @default("")
   storeReference                 String              @default("")
-  isActive                       Boolean             @default(false)
+  isActive                       Boolean             @default(true)
   rechargeCommissionBps          Int                 @default(0)
   billFeeCents                   Int                 @default(1000)
   lowRechargesCents              Int                 @default(50000)

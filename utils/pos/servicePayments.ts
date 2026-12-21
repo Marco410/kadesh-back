@@ -3,6 +3,8 @@ import { POS_SERVICE_STATUS, type PosServiceStatus } from "../../models/Pos/cons
 import { isUniqueViolation } from "../store/orders";
 import { posPrisma, posRuleError, unwrap } from "./errors";
 import { profitOf, ServicePaymentError, type ServiceAccount, type ServicePaymentRepo, type ServicePaymentRow } from "../servicePayments/core";
+import { MockProvider } from "../servicePayments/mockProvider";
+import { getServiceProvider } from "../servicePayments/provider";
 import type { ProviderBalance, ServiceProduct } from "../servicePayments/types";
 
 /**
@@ -104,14 +106,34 @@ export const POS_SERVICE_TYPEDEFS = `
 
 const ACCOUNT_TTL_MS = 60_000;
 const ACCOUNT_CACHE_MAX = 500;
-const accountCache = new Map<string, { at: number; account: ServiceAccount | null }>();
+const accountCache = new Map<string, { at: number; account: StoredServiceAccount }>();
 
 export function clearServiceAccountCache(companyId?: string | null): void {
   if (companyId) accountCache.delete(companyId);
   else accountCache.clear();
 }
 
-export async function loadServiceAccount(context: KeystoneContext, companyId: string): Promise<ServiceAccount | null> {
+/**
+ * A business's services settings as stored, or the defaults when it has no row yet: services are on
+ * for every business unless Kadesh's team turns them off. `id` is null until the first save, and
+ * `storeReference` is null until Kadesh types the store's reference with RNP.
+ */
+export type StoredServiceAccount = Omit<ServiceAccount, "storeReference"> & { storeReference: string | null };
+
+export const DEFAULT_SERVICE_ACCOUNT = {
+  isActive: true,
+  rechargeCommissionBps: 0,
+  billFeeCents: 1000,
+  lowRechargesCents: 50_000,
+  lowServicesCents: 100_000,
+} as const;
+
+/** On for this business and a provider is configured on this server. */
+export function servicesAvailable(account: Pick<StoredServiceAccount, "isActive">): boolean {
+  return account.isActive && getServiceProvider() !== null;
+}
+
+export async function loadServiceAccount(context: KeystoneContext, companyId: string): Promise<StoredServiceAccount> {
   const hit = accountCache.get(companyId);
   if (hit && Date.now() - hit.at < ACCOUNT_TTL_MS) return hit.account;
   const row = unwrap(
@@ -127,20 +149,52 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
         lowServicesCents: true,
       },
     }),
-  ) as Omit<ServiceAccount, "companyId"> | null;
-  const account = row ? { ...row, companyId } : null;
+  ) as Omit<StoredServiceAccount, "companyId"> | null;
+  const account: StoredServiceAccount = row
+    ? { ...row, companyId, storeReference: row.storeReference?.trim() || null }
+    : { id: null, companyId, storeReference: null, ...DEFAULT_SERVICE_ACCOUNT };
   if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.clear();
   accountCache.set(companyId, { at: Date.now(), account });
   return account;
 }
 
-/** The business's account, on. Anything else: the feature does not exist for this business. */
-export async function requireServiceAccount(context: KeystoneContext, companyId: string): Promise<ServiceAccount> {
+/** Services on for this business (reports and settings do not need the store's reference). */
+export async function requireServicesOn(context: KeystoneContext, companyId: string): Promise<StoredServiceAccount> {
   const account = await loadServiceAccount(context, companyId);
-  if (!account?.isActive || !account.storeReference) {
+  if (!servicesAvailable(account)) {
     throw posRuleError("Los servicios y recargas no están activos en este negocio.", "services_off");
   }
   return account;
+}
+
+/**
+ * The business's account, ready to talk to the provider: on, and with the store's reference with
+ * RNP. The mock needs no real reference, so outside production every business can try it.
+ */
+export async function requireServiceAccount(context: KeystoneContext, companyId: string): Promise<ServiceAccount> {
+  const account = await requireServicesOn(context, companyId);
+  const reference = account.storeReference ?? (getServiceProvider() instanceof MockProvider ? `MOCK-${companyId}` : null);
+  if (!reference) {
+    throw posRuleError(
+      "Tu tienda aún no tiene su referencia de servicios. Escríbenos a soporte para activarla.",
+      "services_not_registered",
+    );
+  }
+  return { ...account, storeReference: reference };
+}
+
+/** The business's row, created with the defaults the first time it is saved. Returns its id. */
+export async function ensureServiceAccountRow(context: KeystoneContext, companyId: string): Promise<string> {
+  const row = unwrap(
+    await posPrisma(context).posServiceAccount.upsert({
+      where: { key: companyId },
+      create: { key: companyId, company: { connect: { id: companyId } }, ...DEFAULT_SERVICE_ACCOUNT },
+      update: {},
+      select: { id: true },
+    }),
+  ) as { id: string };
+  clearServiceAccountCache(companyId);
+  return row.id;
 }
 
 export function toServiceError(error: unknown): never {

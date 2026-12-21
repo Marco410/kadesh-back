@@ -40,7 +40,8 @@ import {
  */
 
 export type ServiceAccount = {
-  id: string;
+  /** Null until the business's settings are first saved (services are on by default). */
+  id: string | null;
   companyId: string;
   storeReference: string;
   isActive: boolean;

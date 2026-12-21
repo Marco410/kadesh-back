@@ -61,7 +61,7 @@ export const POS_PERMISSION_LABELS: Record<PosPermission, string> = {
   "stock.edit": "Ajustes de inventario y conteos",
   "customers.edit": "Dar de alta clientes, límites de crédito y ajustes de saldo",
   "reports.view": "Ver reportes",
-  "services.manage": "Configurar servicios y recargas (cuotas, comisión y avisos de saldo)",
+  "services.manage": "Configurar servicios y recargas (comisión por pago de servicio y avisos de saldo)",
   "settings.manage": "Usuarios, roles y configuración",
 };
 

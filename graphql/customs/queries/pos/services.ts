@@ -17,6 +17,8 @@ import {
   paymentInfo,
   productInfo,
   requireServiceAccount,
+  requireServicesOn,
+  servicesAvailable,
 } from "../../../../utils/pos/servicePayments";
 import { getServiceCatalog, getServiceProvider } from "../../../../utils/servicePayments/provider";
 import { isDayString, localDayRange, localToday } from "../../../../utils/pos/time";
@@ -57,7 +59,7 @@ const MAX_RANGE_DAYS = 366;
 async function listContext(context: KeystoneContext) {
   const actor = await requirePosActor(context);
   await assertPosReadable(context, actor.companyId);
-  await requireServiceAccount(context, actor.companyId);
+  await requireServicesOn(context, actor.companyId);
   return actor;
 }
 
@@ -128,14 +130,14 @@ const resolver = {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
     const account = await loadServiceAccount(context, actor.companyId);
-    const active = !!(account?.isActive && account.storeReference);
+    const active = servicesAvailable(account);
     return {
       active,
-      storeReference: active ? account!.storeReference : null,
-      rechargeCommissionBps: account?.rechargeCommissionBps ?? 0,
-      billFeeCents: account?.billFeeCents ?? 0,
-      lowRechargesCents: account?.lowRechargesCents ?? 0,
-      lowServicesCents: account?.lowServicesCents ?? 0,
+      storeReference: active ? account.storeReference : null,
+      rechargeCommissionBps: account.rechargeCommissionBps,
+      billFeeCents: account.billFeeCents,
+      lowRechargesCents: account.lowRechargesCents,
+      lowServicesCents: account.lowServicesCents,
       billProviderCostCents: POS_SERVICE_BILL_PROVIDER_COST_CENTS,
       canManage: actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE),
     };
@@ -159,7 +161,7 @@ const resolver = {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.SALE_CREATE, "Tu rol no puede cobrar servicios.");
     await assertPosReadable(context, actor.companyId);
-    await requireServiceAccount(context, actor.companyId);
+    await requireServicesOn(context, actor.companyId);
     const provider = getServiceProvider();
     if (!provider) throw posRuleError("Los servicios aún no están disponibles. Escríbenos a soporte.", "not_ready");
     try {

@@ -19541,8 +19541,10 @@ input PosServicePayInput {
   amountCents: Int!
 }
 
+"""
+The recharge commission is set by RNP's contract: Kadesh's team types it in Negocios, not the business.
+"""
 input PosServiceSettingsInput {
-  rechargeCommissionBps: Int!
   billFeeCents: Int!
   lowRechargesCents: Int!
   lowServicesCents: Int!

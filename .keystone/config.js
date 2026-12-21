@@ -21435,7 +21435,6 @@ var POS_SERVICE_STATUS_OPTIONS = [
   { label: "Por confirmar", value: POS_SERVICE_STATUS.UNCONFIRMED }
 ];
 var POS_SERVICE_BILL_PROVIDER_COST_CENTS = 700;
-var POS_SERVICE_MAX_COMMISSION_BPS = 699;
 var POS_SERVICE_MAX_FEE_CENTS = 1e4;
 var POS_SERVICE_MAX_AMOUNT_CENTS = 2e6;
 var POS_SERVICE_SELL_TIMEOUT_MS = 12e3;
@@ -22466,7 +22465,7 @@ var POS_PERMISSION_LABELS = {
   "stock.edit": "Ajustes de inventario y conteos",
   "customers.edit": "Dar de alta clientes, l\xEDmites de cr\xE9dito y ajustes de saldo",
   "reports.view": "Ver reportes",
-  "services.manage": "Configurar servicios y recargas (cuotas, comisi\xF3n y avisos de saldo)",
+  "services.manage": "Configurar servicios y recargas (comisi\xF3n por pago de servicio y avisos de saldo)",
   "settings.manage": "Usuarios, roles y configuraci\xF3n"
 };
 var POS_SYSTEM_ROLE = {
@@ -25820,6 +25819,16 @@ function clearServiceAccountCache(companyId) {
   if (companyId) accountCache.delete(companyId);
   else accountCache.clear();
 }
+var DEFAULT_SERVICE_ACCOUNT = {
+  isActive: true,
+  rechargeCommissionBps: 0,
+  billFeeCents: 1e3,
+  lowRechargesCents: 5e4,
+  lowServicesCents: 1e5
+};
+function servicesAvailable(account) {
+  return account.isActive && getServiceProvider() !== null;
+}
 async function loadServiceAccount(context, companyId) {
   const hit = accountCache.get(companyId);
   if (hit && Date.now() - hit.at < ACCOUNT_TTL_MS) return hit.account;
@@ -25837,17 +25846,40 @@ async function loadServiceAccount(context, companyId) {
       }
     })
   );
-  const account = row ? { ...row, companyId } : null;
+  const account = row ? { ...row, companyId, storeReference: row.storeReference?.trim() || null } : { id: null, companyId, storeReference: null, ...DEFAULT_SERVICE_ACCOUNT };
   if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.clear();
   accountCache.set(companyId, { at: Date.now(), account });
   return account;
 }
-async function requireServiceAccount(context, companyId) {
+async function requireServicesOn(context, companyId) {
   const account = await loadServiceAccount(context, companyId);
-  if (!account?.isActive || !account.storeReference) {
+  if (!servicesAvailable(account)) {
     throw posRuleError("Los servicios y recargas no est\xE1n activos en este negocio.", "services_off");
   }
   return account;
+}
+async function requireServiceAccount(context, companyId) {
+  const account = await requireServicesOn(context, companyId);
+  const reference = account.storeReference ?? (getServiceProvider() instanceof MockProvider ? `MOCK-${companyId}` : null);
+  if (!reference) {
+    throw posRuleError(
+      "Tu tienda a\xFAn no tiene su referencia de servicios. Escr\xEDbenos a soporte para activarla.",
+      "services_not_registered"
+    );
+  }
+  return { ...account, storeReference: reference };
+}
+async function ensureServiceAccountRow(context, companyId) {
+  const row = unwrap2(
+    await posPrisma(context).posServiceAccount.upsert({
+      where: { key: companyId },
+      create: { key: companyId, company: { connect: { id: companyId } }, ...DEFAULT_SERVICE_ACCOUNT },
+      update: {},
+      select: { id: true }
+    })
+  );
+  clearServiceAccountCache(companyId);
+  return row.id;
 }
 function toServiceError(error) {
   if (error instanceof ServicePaymentError) throw posRuleError(error.message, error.reason, error.details);
@@ -26037,7 +26069,7 @@ var PosServiceAccount_default = (0, import_core139.list)({
     filter: { query: adminOnly10 }
   },
   graphql: { maxTake: POS_MAX_TAKE },
-  ui: { label: "POS \xB7 Servicios y recargas (cuentas)", labelField: "storeReference", listView: { initialColumns: ["company", "storeReference", "isActive", "updatedAt"] } },
+  ui: { label: "POS \xB7 Servicios y recargas (cuentas)", labelField: "key", listView: { initialColumns: ["company", "storeReference", "isActive", "updatedAt"] } },
   hooks: {
     // One per business: the key is always the company's id.
     resolveInput: async ({ resolvedData, item }) => {
@@ -26055,8 +26087,8 @@ var PosServiceAccount_default = (0, import_core139.list)({
       validation: { isRequired: true },
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "El id del negocio: lo pone el servidor (uno por negocio)." }
     }),
-    storeReference: (0, import_fields164.text)({ validation: { isRequired: true }, ui: { description: "Referencia de la tienda con RNP: con ella deposita su saldo." } }),
-    isActive: (0, import_fields164.checkbox)({ defaultValue: false, ui: { description: "Prende servicios y recargas en la caja de este negocio." } }),
+    storeReference: (0, import_fields164.text)({ ui: { description: "Referencia de la tienda con RNP: con ella deposita su saldo. Vac\xEDa mientras no est\xE9 dada de alta." } }),
+    isActive: (0, import_fields164.checkbox)({ defaultValue: true, ui: { description: "Servicios y recargas en la caja de este negocio (prendido por omisi\xF3n)." } }),
     rechargeCommissionBps: (0, import_fields164.integer)({
       defaultValue: 0,
       validation: { isRequired: true, min: 0, max: 699 },
@@ -50447,8 +50479,8 @@ var typeDefs61 = `
     amountCents: Int!
   }
 
+  "The recharge commission is set by RNP's contract: Kadesh's team types it in Negocios, not the business."
   input PosServiceSettingsInput {
-    rechargeCommissionBps: Int!
     billFeeCents: Int!
     lowRechargesCents: Int!
     lowServicesCents: Int!
@@ -50536,7 +50568,8 @@ var resolver59 = {
     }
     requireBranch(actor, shift.branchId);
     rateLimit(actor.companyId);
-    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider };
+    const accountId = account.id ?? await ensureServiceAccountRow(context, actor.companyId);
+    const deps = { repo: prismaServicePaymentRepo(context, accountId), provider };
     let row;
     try {
       row = await sellService(deps, {
@@ -50569,18 +50602,17 @@ var resolver59 = {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el due\xF1o o un gerente cambian la configuraci\xF3n de servicios.");
     await assertPosWritable(context, actor.companyId);
-    const account = await requireServiceAccount(context, actor.companyId);
+    const account = await requireServicesOn(context, actor.companyId);
     const int2 = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
-    if (!int2(input.rechargeCommissionBps, 0, POS_SERVICE_MAX_COMMISSION_BPS)) throw posRuleError("La comisi\xF3n debe ser menor al 7 %.", "bad_commission");
     if (!int2(input.billFeeCents, 0, POS_SERVICE_MAX_FEE_CENTS)) throw posRuleError(`La cuota va de $0 a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
     if (!int2(input.lowRechargesCents, 0, 1e8) || !int2(input.lowServicesCents, 0, 1e8)) {
       throw posRuleError("Revisa los avisos de saldo bajo.", "bad_threshold");
     }
+    const accountId = account.id ?? await ensureServiceAccountRow(context, actor.companyId);
     unwrap2(
       await posPrisma(context).posServiceAccount.update({
-        where: { id: account.id },
+        where: { id: accountId },
         data: {
-          rechargeCommissionBps: input.rechargeCommissionBps,
           billFeeCents: input.billFeeCents,
           lowRechargesCents: input.lowRechargesCents,
           lowServicesCents: input.lowServicesCents
@@ -50590,14 +50622,15 @@ var resolver59 = {
     clearServiceAccountCache(actor.companyId);
     logPosActivity(context, actor, {
       action: POS_ACTIVITY.SERVICE_SETTINGS_CHANGED,
-      summary: `Cambi\xF3 servicios y recargas: cuota ${mxn(input.billFeeCents)}, comisi\xF3n ${(input.rechargeCommissionBps / 100).toFixed(2)} %`,
+      summary: `Cambi\xF3 servicios y recargas: cuota ${mxn(input.billFeeCents)}`,
       entityType: "PosServiceAccount",
-      entityId: account.id,
+      entityId: accountId,
       metadata: { ...input }
     });
     return {
       active: true,
       storeReference: account.storeReference,
+      rechargeCommissionBps: account.rechargeCommissionBps,
       ...input,
       billProviderCostCents: 700,
       canManage: true
@@ -70264,7 +70297,7 @@ var resolver165 = {
       actorError: actor ? null : reason,
       registerDeviceId,
       business,
-      servicesActive: !!(serviceAccount?.isActive && serviceAccount.storeReference),
+      servicesActive: serviceAccount ? servicesAvailable(serviceAccount) : false,
       branches: unwrap2(branches).map((b) => ({
         ...b,
         registers: b.registers.map((r) => {
@@ -71677,7 +71710,7 @@ var MAX_RANGE_DAYS = 366;
 async function listContext(context) {
   const actor = await requirePosActor(context);
   await assertPosReadable(context, actor.companyId);
-  await requireServiceAccount(context, actor.companyId);
+  await requireServicesOn(context, actor.companyId);
   return actor;
 }
 async function rangeOf(context, actor, filter) {
@@ -71745,14 +71778,14 @@ var resolver173 = {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
     const account = await loadServiceAccount(context, actor.companyId);
-    const active = !!(account?.isActive && account.storeReference);
+    const active = servicesAvailable(account);
     return {
       active,
       storeReference: active ? account.storeReference : null,
-      rechargeCommissionBps: account?.rechargeCommissionBps ?? 0,
-      billFeeCents: account?.billFeeCents ?? 0,
-      lowRechargesCents: account?.lowRechargesCents ?? 0,
-      lowServicesCents: account?.lowServicesCents ?? 0,
+      rechargeCommissionBps: account.rechargeCommissionBps,
+      billFeeCents: account.billFeeCents,
+      lowRechargesCents: account.lowRechargesCents,
+      lowServicesCents: account.lowServicesCents,
       billProviderCostCents: POS_SERVICE_BILL_PROVIDER_COST_CENTS,
       canManage: actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE)
     };
@@ -71774,7 +71807,7 @@ var resolver173 = {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.SALE_CREATE, "Tu rol no puede cobrar servicios.");
     await assertPosReadable(context, actor.companyId);
-    await requireServiceAccount(context, actor.companyId);
+    await requireServicesOn(context, actor.companyId);
     const provider = getServiceProvider();
     if (!provider) throw posRuleError("Los servicios a\xFAn no est\xE1n disponibles. Escr\xEDbenos a soporte.", "not_ready");
     try {
