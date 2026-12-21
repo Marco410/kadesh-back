@@ -134,7 +134,7 @@ describe("service payments", () => {
     const row = await sell({ reference: "5512341111" });
     assert.equal(row.status, POS_SERVICE_STATUS.REJECTED);
     assert.equal(row.retryable, false);
-    assert.match(row.message ?? "", /No se cobró/);
+    assert.match(row.message ?? "", /rechazó/);
   });
 
   it("refuses before sending when the balance does not cover it (a bill needs its $7 too)", async () => {
@@ -179,7 +179,7 @@ describe("service payments", () => {
     const done = await refreshServicePayment(deps, row.companyId, row.id);
     assert.equal(done?.status, POS_SERVICE_STATUS.REJECTED);
     assert.equal(done?.retryable, false);
-    assert.match(done?.message ?? "", /Devuelve el dinero/);
+    assert.match(done?.message ?? "", /rechazó/);
   });
 
   it("only allows a new attempt when the provider never got it", async () => {

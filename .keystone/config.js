@@ -25604,7 +25604,7 @@ async function sellService(deps, req) {
   try {
     const result6 = await provider.sell(store, sellInput, { timeoutMs: deps.timeouts?.sellMs ?? POS_SERVICE_SELL_TIMEOUT_MS });
     const at = nowOf(deps);
-    const rejectedMessage = result6.code === "insufficient_balance" ? "La compa\xF1\xEDa dice que tu saldo no alcanza. No se cobr\xF3 nada." : result6.message ? `La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n: ${result6.message}. No se cobr\xF3 nada.` : "La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n. No se cobr\xF3 nada.";
+    const rejectedMessage = result6.code === "insufficient_balance" ? "La compa\xF1\xEDa dice que tu saldo no alcanza." : result6.message ? `La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n: ${result6.message}.` : "La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n.";
     const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
       status: result6.status === "approved" ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
       folio: result6.folio,
@@ -25619,7 +25619,7 @@ async function sellService(deps, req) {
     if (error instanceof ProviderNotReadyError) {
       const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
         status: POS_SERVICE_STATUS.REJECTED,
-        message: "Los servicios a\xFAn no est\xE1n disponibles. No se cobr\xF3 nada.",
+        message: "Los servicios a\xFAn no est\xE1n disponibles.",
         retryable: true,
         resolvedAt: at
       });
@@ -25664,7 +25664,7 @@ async function checkServicePayment(deps, row, options = {}) {
   } else if (result6?.status === "rejected") {
     patch = {
       status: POS_SERVICE_STATUS.REJECTED,
-      message: result6.message ? `La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n: ${result6.message}. Devuelve el dinero al cliente.` : "La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n. Devuelve el dinero al cliente.",
+      message: result6.message ? `La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n: ${result6.message}.` : "La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n.",
       resolvedAt: at,
       nextCheckAt: null
     };
@@ -25672,7 +25672,7 @@ async function checkServicePayment(deps, row, options = {}) {
     patch = {
       status: POS_SERVICE_STATUS.REJECTED,
       retryable: true,
-      message: "La operaci\xF3n no lleg\xF3 a la compa\xF1\xEDa. No se cobr\xF3: puedes intentarlo de nuevo.",
+      message: "La operaci\xF3n no lleg\xF3 a la compa\xF1\xEDa: puedes intentarlo de nuevo.",
       resolvedAt: at,
       nextCheckAt: null
     };

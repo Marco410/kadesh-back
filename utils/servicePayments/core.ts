@@ -288,10 +288,10 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
     const at = nowOf(deps);
     const rejectedMessage =
       result.code === "insufficient_balance"
-        ? "La compañía dice que tu saldo no alcanza. No se cobró nada."
+        ? "La compañía dice que tu saldo no alcanza."
         : result.message
-          ? `La compañía rechazó la operación: ${result.message}. No se cobró nada.`
-          : "La compañía rechazó la operación. No se cobró nada.";
+          ? `La compañía rechazó la operación: ${result.message}.`
+          : "La compañía rechazó la operación.";
     const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
       status: result.status === "approved" ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
       folio: result.folio,
@@ -307,7 +307,7 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
       // Nothing left the server: it is safe to say no.
       const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
         status: POS_SERVICE_STATUS.REJECTED,
-        message: "Los servicios aún no están disponibles. No se cobró nada.",
+        message: "Los servicios aún no están disponibles.",
         retryable: true,
         resolvedAt: at,
       });
@@ -363,7 +363,7 @@ export async function checkServicePayment(
   } else if (result?.status === "rejected") {
     patch = {
       status: POS_SERVICE_STATUS.REJECTED,
-      message: result.message ? `La compañía rechazó la operación: ${result.message}. Devuelve el dinero al cliente.` : "La compañía rechazó la operación. Devuelve el dinero al cliente.",
+      message: result.message ? `La compañía rechazó la operación: ${result.message}.` : "La compañía rechazó la operación.",
       resolvedAt: at,
       nextCheckAt: null,
     };
@@ -371,7 +371,7 @@ export async function checkServicePayment(
     patch = {
       status: POS_SERVICE_STATUS.REJECTED,
       retryable: true,
-      message: "La operación no llegó a la compañía. No se cobró: puedes intentarlo de nuevo.",
+      message: "La operación no llegó a la compañía: puedes intentarlo de nuevo.",
       resolvedAt: at,
       nextCheckAt: null,
     };
