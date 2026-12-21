@@ -449,6 +449,7 @@ async function syncPosCycle(
     const unrecorded = !current.posCycleStart && numbers.posAllowance > 0;
     let data: Record<string, unknown>;
     let granted: number;
+    let upgrade = false;
     if (unrecorded || cycleAlreadyGiven(current, cycle.start)) {
       const before = unrecorded ? numbers.posAllowance : given;
       // `posCycleCredits` keeps the level reached (the full plan), so going down and up again in
@@ -456,6 +457,7 @@ async function syncPosCycle(
       granted = unrecorded ? Math.max(0, cycle.monthly - before) : upgradeCredits(cycle.monthly - before, cycle.start, cycle.end);
       // Nothing new to reach; a prorated 0 (moving up on the last day) still records the level.
       if (!unrecorded && cycle.monthly <= before) return current;
+      upgrade = !unrecorded;
       data = {
         posAllowance: numbers.posAllowance + granted,
         posCycleCredits: Math.max(before, cycle.monthly),
@@ -495,7 +497,7 @@ async function syncPosCycle(
         balanceAfter: getPeriodRemaining(current),
         referenceType: COMPANY_CREDIT_LEDGER_REFERENCE_TYPE.POS,
         referenceId: companyId,
-        notes: "Monthly Kadesh POS AI credits",
+        notes: upgrade ? "Kadesh POS plan upgrade, prorated to the rest of the cycle" : "Monthly Kadesh POS AI credits",
         metadata: { cycleStart: cycle.start.toISOString() },
       });
     }

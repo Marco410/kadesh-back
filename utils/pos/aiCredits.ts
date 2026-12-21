@@ -1,7 +1,7 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { ACTIVITY_EVENT, ACTIVITY_SOURCE, type ActivitySource } from "../../models/ActivityEvent/constants";
 import { getPosAppState } from "./app";
-import { monthlyCreditsOf, nextCreditsAt } from "./creditCycle";
+import { monthlyCreditsOf, nextCreditsAt, splitUsage } from "./creditCycle";
 import { PLAN_APP } from "../../models/Saas/SaasPlan/constants";
 import { logActivity } from "../activity/logActivity";
 import { getRemainingCredits } from "../helpers/tech/remaining_credits";
@@ -54,8 +54,10 @@ export const POS_AI_CREDITS_TYPEDEFS = `
     purchased: Int!
     "Used this month."
     used: Int!
-    "Credits the POS includes every month."
+    "Credits the POS plan gives every cycle."
     monthlyIncluded: Int!
+    "The POS's own credits still left in this cycle (prorated upgrades and a downgrade keep what was given)."
+    includedLeft: Int!
     "When the next monthly credits arrive. Null during a trial or when the plan will not renew."
     renewsAt: String
     "Price of reading one photo."
@@ -95,12 +97,20 @@ export async function posCreditBalance(context: KeystoneContext, companyId: stri
   const app = await getPosAppState(context, companyId);
   const period = await grantPosAiAllowance(context, companyId);
   const credits = await getRemainingCredits(context, companyId, { forPos: true });
+  const posAllowance = period.posAllowance ?? 0;
+  const numbers = {
+    planAllowance: period.planAllowance ?? 0,
+    posAllowance,
+    bonusAllowance: period.bonusAllowance ?? 0,
+    used: period.used ?? 0,
+  };
   return {
     remaining: credits.blockingReason ? 0 : credits.remainingQuota,
     purchased: credits.extraCredits ?? 0,
     used: credits.syncedCount ?? 0,
     // The trial's credits stay until the paid plan starts, even when the chosen plan has fewer.
-    monthlyIncluded: Math.max(monthlyCreditsOf(app), period.posCycleCredits ?? 0),
+    monthlyIncluded: monthlyCreditsOf(app),
+    includedLeft: Math.max(0, posAllowance - splitUsage(numbers).posUsed),
     renewsAt: nextCreditsAt(app)?.toISOString() ?? null,
   };
 }

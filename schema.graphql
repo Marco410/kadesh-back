@@ -18755,8 +18755,13 @@ type PosAiCredits {
   """Used this month."""
   used: Int!
 
-  """Credits the POS includes every month."""
+  """Credits the POS plan gives every cycle."""
   monthlyIncluded: Int!
+
+  """
+  The POS's own credits still left in this cycle (prorated upgrades and a downgrade keep what was given).
+  """
+  includedLeft: Int!
 
   """
   When the next monthly credits arrive. Null during a trial or when the plan will not renew.
@@ -22469,9 +22474,17 @@ type PosBillingUsage {
 
 type PosPlanChangePreview {
   """
-  What is charged today: the prorated difference (0 during the trial or when the new plan costs less).
+  What is charged to the card today: the prorated difference minus the balance in favor (0 during the trial or when the new plan costs less).
   """
   chargeTodayCents: Int!
+
+  """
+  The part of today's difference paid with the customer's balance in favor (Stripe applies it before the card).
+  """
+  fromBalanceCents: Int!
+
+  """The balance in favor the customer has before this change."""
+  balanceInFavorCents: Int!
 
   """
   What stays in favor of the business when the new plan costs less (Stripe discounts it from the next charges).

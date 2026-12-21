@@ -65,8 +65,12 @@ const typeDefs = `
   }
 
   type PosPlanChangePreview {
-    "What is charged today: the prorated difference (0 during the trial or when the new plan costs less)."
+    "What is charged to the card today: the prorated difference minus the balance in favor (0 during the trial or when the new plan costs less)."
     chargeTodayCents: Int!
+    "The part of today's difference paid with the customer's balance in favor (Stripe applies it before the card)."
+    fromBalanceCents: Int!
+    "The balance in favor the customer has before this change."
+    balanceInFavorCents: Int!
     "What stays in favor of the business when the new plan costs less (Stripe discounts it from the next charges)."
     creditCents: Int!
     "Still in the trial: nothing is charged until nextChargeAt."
@@ -213,6 +217,8 @@ const resolver = {
         const trialEnd = typeof subscription.trial_end === "number" ? subscription.trial_end : periodEnd;
         return {
           chargeTodayCents: 0,
+          fromBalanceCents: 0,
+          balanceInFavorCents: 0,
           creditCents: 0,
           trialing: true,
           nextChargeAt: typeof trialEnd === "number" ? new Date(trialEnd * 1000).toISOString() : null,
@@ -239,8 +245,14 @@ const resolver = {
         .filter((line) => typeof line.amount === "number" && line.amount > 0 && typeof line.period?.end === "number")
         .reduce<number | null>((latest, line) => Math.max(latest ?? 0, line.period.end), null);
       const nextCharge = newPeriodEnd ?? (typeof periodEnd === "number" ? periodEnd : null);
+      // A negative customer balance is money in favor: Stripe pays the difference with it first.
+      const inFavor = typeof preview.starting_balance === "number" ? Math.max(0, -preview.starting_balance) : 0;
+      const difference = Math.max(0, prorated);
+      const fromBalanceCents = Math.min(difference, inFavor);
       return {
-        chargeTodayCents: Math.max(0, prorated),
+        chargeTodayCents: difference - fromBalanceCents,
+        fromBalanceCents,
+        balanceInFavorCents: inFavor,
         creditCents: Math.max(0, -prorated),
         trialing: false,
         nextChargeAt: nextCharge ? new Date(nextCharge * 1000).toISOString() : null,
