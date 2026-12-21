@@ -11,6 +11,10 @@ name: Reconcile service payments
 # Needs these repo secrets (Settings → Secrets and variables → Actions):
 #   KADESH_API_URL — GraphQL endpoint of the backend on Railway, e.g. https://<domain>/api/graphql
 #   CRON_SECRET     — same value as CRON_SECRET in the Railway env vars
+#
+# Off until the real provider is connected: the scheduled run is skipped (no runner, no call to the
+# backend, so Railway is not kept awake) unless the repo variable SERVICE_PAYMENTS_RECONCILE is
+# "true" (Settings → Secrets and variables → Actions → Variables). A manual run always goes.
 
 on:
   schedule:
@@ -19,6 +23,7 @@ on:
 
 jobs:
   reconcile-service-payments:
+    if: vars.SERVICE_PAYMENTS_RECONCILE == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
