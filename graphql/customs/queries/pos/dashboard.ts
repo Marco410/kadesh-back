@@ -1,5 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { POS_SALE_STATUS } from "../../../../models/Pos/constants";
+import { POS_SALE_STATUS, POS_SERVICE_STATUS } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
 import { canUseBranch, requirePosActor, requirePosPermission } from "../../../../utils/pos/actor";
 import { assertPosReadable } from "../../../../utils/pos/app";
@@ -80,6 +80,16 @@ const typeDefs = `
     profitCents: Int
   }
 
+  "Approved services and top-ups of the period. They are not sales: the bill or top-up amount is not income."
+  type PosInsightServices {
+    count: Int!
+    "What customers paid for them: amounts + fees."
+    collectedCents: Int!
+    feesCents: Int!
+    "Only with cost.view: fees + commissions − what the provider charges ($7 per bill)."
+    profitCents: Int
+  }
+
   "This period against the one before (same length): sales, distinct customers, units sold."
   type PosInsightSummary {
     salesCount: Int!
@@ -121,6 +131,7 @@ const typeDefs = `
     "Whole business, not only this branch."
     receivableCents: Int!
     customersOwing: Int!
+    services: PosInsightServices!
   }
 `;
 
@@ -290,7 +301,7 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
   const BOTH_WHERE = `s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text AND s."createdAt" >= $7 AND s."createdAt" < $6`;
   const WHERE = `s."company" = $1::text AND s."branch" = $2::text AND s."status" = $4::text AND s."createdAt" >= $5 AND s."createdAt" < $6`;
 
-  const [dayRows, costRows, heatRows, categoryRows, owed, saleSummary, unitSummary, topRows, recent] = await Promise.all([
+  const [dayRows, costRows, heatRows, categoryRows, owed, saleSummary, unitSummary, topRows, recent, serviceRows] = await Promise.all([
     prisma.$queryRawUnsafe(
       `SELECT to_char(${LOCAL}, 'YYYY-MM-DD') AS "day", COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents",
          COUNT(*)::int AS "salesCount", (COUNT(*) FILTER (WHERE s."customer" IS NOT NULL))::int AS "withCustomerCount"
@@ -354,7 +365,16 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
       take: 5,
       select: { id: true, folio: true, status: true, totalCents: true, createdAt: true, customer: { select: { name: true } } },
     }),
+    prisma.posServicePayment.aggregate({
+      where: { companyId: actor.companyId, branchId: branch.id, status: POS_SERVICE_STATUS.APPROVED, createdAt: { gte: from, lt: to } },
+      _sum: { amountCents: true, feeCents: true, commissionCents: true, providerCostCents: true },
+      _count: { _all: true },
+    }),
   ]);
+  const svc = unwrap(serviceRows) as {
+    _sum: { amountCents: number | null; feeCents: number | null; commissionCents: number | null; providerCostCents: number | null };
+    _count: { _all: number };
+  };
 
   const byDay = new Map((unwrap(dayRows) as any[]).map((r) => [r.day, r]));
   const costByDay = new Map((unwrap(costRows) as any[]).map((r) => [r.day, r]));
@@ -399,6 +419,12 @@ async function insights(_root: unknown, args: { branchId: string; days?: number 
     canSeeCost,
     receivableCents: owedRow._sum.balanceCents ?? 0,
     customersOwing: owedRow._count._all,
+    services: {
+      count: svc._count._all,
+      collectedCents: (svc._sum.amountCents ?? 0) + (svc._sum.feeCents ?? 0),
+      feesCents: svc._sum.feeCents ?? 0,
+      profitCents: canSeeCost ? (svc._sum.feeCents ?? 0) + (svc._sum.commissionCents ?? 0) - (svc._sum.providerCostCents ?? 0) : null,
+    },
   };
 }
 

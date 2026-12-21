@@ -233,6 +233,14 @@ const resolver = {
         )) as Array<{ id: string }>;
         if (!locked.length) return null;
         const numbers = await computeShiftNumbers(tx, shift.id, shift.openingCashCents);
+        if (numbers.services.pendingCount > 0) {
+          throw posRuleError(
+            numbers.services.pendingCount === 1
+              ? "Hay un pago de servicio esperando respuesta de la compañía. Espera a que se confirme para cerrar el turno."
+              : `Hay ${numbers.services.pendingCount} pagos de servicio esperando respuesta de la compañía. Espera a que se confirmen para cerrar el turno.`,
+            "services_pending",
+          );
+        }
         const differenceCents = countedCashCents - numbers.expectedCashCents;
         unwrap(await tx.posShift.update({
           where: { id: shift.id },

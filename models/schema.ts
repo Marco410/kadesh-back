@@ -134,6 +134,8 @@ import PosAiScan from "./Pos/PosAiScan/PosAiScan";
 import PosBusinessSettings from "./Pos/PosBusinessSettings/PosBusinessSettings";
 import PosActivity from "./Pos/PosActivity/PosActivity";
 import PosDevice from "./Pos/PosDevice/PosDevice";
+import PosServiceAccount from "./Pos/PosServiceAccount/PosServiceAccount";
+import PosServicePayment from "./Pos/PosServicePayment/PosServicePayment";
 import SaasPaymentMethod from "./Saas/SaasPaymentMethod/SaasPaymentMethod";
 import SaasPayment from "./Saas/SaasPayment/SaasPayment";
 import SaasProject from "./Saas/Project/SaasProject";
@@ -241,6 +243,8 @@ export default withActivityHooks({
   PosBusinessSettings,
   PosActivity,
   PosDevice,
+  PosServiceAccount,
+  PosServicePayment,
   SaasPayment,
   SaasPaymentMethod,
   SaasPlan,

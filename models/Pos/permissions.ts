@@ -36,6 +36,8 @@ export const POS_PERMISSION = {
   CUSTOMERS_EDIT: "customers.edit",
   /** Reports of the branches the person works in. */
   REPORTS_VIEW: "reports.view",
+  /** Services and top-ups: the store's fee, commission and low-balance alerts. Selling them only needs sale.create. */
+  SERVICES_MANAGE: "services.manage",
   /** Staff, roles, branches, registers and settings. */
   SETTINGS_MANAGE: "settings.manage",
 } as const;
@@ -59,6 +61,7 @@ export const POS_PERMISSION_LABELS: Record<PosPermission, string> = {
   "stock.edit": "Ajustes de inventario y conteos",
   "customers.edit": "Dar de alta clientes, límites de crédito y ajustes de saldo",
   "reports.view": "Ver reportes",
+  "services.manage": "Configurar servicios y recargas (cuotas, comisión y avisos de saldo)",
   "settings.manage": "Usuarios, roles y configuración",
 };
 
@@ -98,6 +101,7 @@ export const POS_SYSTEM_ROLES: Array<{
       P.STOCK_EDIT,
       P.CUSTOMERS_EDIT,
       P.REPORTS_VIEW,
+      P.SERVICES_MANAGE,
     ],
     maxDiscountPercent: 100,
   },

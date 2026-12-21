@@ -1,0 +1,54 @@
+name: Reconcile service payments
+
+# Calls `reconcileServicePayments` every 5 minutes: the POS service payments and top-ups that the
+# provider (Red Nacional de Pagos) did not confirm in time. Each one is asked by our own id, never
+# sent again; after 30 minutes without an answer it goes to manual review. The register that made
+# the operation checks the first minutes itself (30, 30, 60, 120, 180 s); this job covers the rest.
+# See utils/servicePayments/core.ts and models/Pos/README.md.
+#
+# GitHub may run a scheduled job some minutes late; the operations do not depend on it being exact.
+#
+# Needs these repo secrets (Settings → Secrets and variables → Actions):
+#   KADESH_API_URL — GraphQL endpoint of the backend on Railway, e.g. https://<domain>/api/graphql
+#   CRON_SECRET     — same value as CRON_SECRET in the Railway env vars
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+
+jobs:
+  reconcile-service-payments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call reconcileServicePayments
+        env:
+          KADESH_API_URL: ${{ secrets.KADESH_API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${KADESH_API_URL:-}" ] || [ -z "${CRON_SECRET:-}" ]; then
+            echo "::error::Missing the KADESH_API_URL and/or CRON_SECRET secrets in this repo."
+            exit 1
+          fi
+
+          payload=$(jq -n --arg secret "$CRON_SECRET" '{
+            query: "mutation ReconcileServicePayments($secret: String!) { reconcileServicePayments(secret: $secret) { success message checked resolved review } }",
+            variables: { secret: $secret }
+          }')
+
+          http_status=$(curl -sS --max-time 240 -o response.json -w "%{http_code}" -X POST "$KADESH_API_URL" \
+            -H "Content-Type: application/json" \
+            -d "$payload")
+
+          echo "HTTP status: $http_status"
+          cat response.json | jq . 2>/dev/null || cat response.json
+
+          if [ "$http_status" -lt 200 ] || [ "$http_status" -ge 300 ]; then
+            echo "::error::KADESH_API_URL answered HTTP $http_status."
+            exit 1
+          fi
+
+          jq -e '.data.reconcileServicePayments.success == true' response.json > /dev/null

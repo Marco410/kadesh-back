@@ -347,6 +347,9 @@ export const POS_ACTIVITY = {
   CUSTOMER_PAYMENT: { key: "customer.payment", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
   CUSTOMER_BALANCE_ADJUSTED: { key: "customer.balance_adjusted", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
   LOYALTY_ADJUSTED: { key: "loyalty.adjusted", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
+  // Services and top-ups (RNP)
+  SERVICE_PAYMENT_REVIEW: { key: "services.payment_review", category: POS_ACTIVITY_CATEGORY.CASH },
+  SERVICE_SETTINGS_CHANGED: { key: "services.settings_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   // Staff and settings
   STAFF_CHANGED: { key: "staff.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   PIN_SET: { key: "staff.pin_set", category: POS_ACTIVITY_CATEGORY.SETTINGS },
@@ -361,3 +364,66 @@ export const POS_ACTIVITY = {
   ACCESS_CHANGED: { key: "billing.access_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
 } as const;
 export type PosActivityAction = (typeof POS_ACTIVITY)[keyof typeof POS_ACTIVITY];
+
+/* ---------- Services and top-ups (Red Nacional de Pagos, managed network) ---------- */
+
+/**
+ * What a store sells through the provider. Top-ups, packages and gift cards are paid from the
+ * store's top-up balance; bills from its services balance.
+ */
+export const POS_SERVICE_TYPE = {
+  RECHARGE: "recharge",
+  PACKAGE: "package",
+  BILL: "bill",
+  GIFT_CARD: "gift_card",
+} as const;
+export type PosServiceType = (typeof POS_SERVICE_TYPE)[keyof typeof POS_SERVICE_TYPE];
+
+export const POS_SERVICE_TYPE_OPTIONS = [
+  { label: "Recarga", value: POS_SERVICE_TYPE.RECHARGE },
+  { label: "Paquete", value: POS_SERVICE_TYPE.PACKAGE },
+  { label: "Pago de servicio", value: POS_SERVICE_TYPE.BILL },
+  { label: "Tarjeta de regalo", value: POS_SERVICE_TYPE.GIFT_CARD },
+];
+
+export const POS_SERVICE_STATUS = {
+  PENDING: "pending",
+  APPROVED: "approved",
+  REJECTED: "rejected",
+  /** Timeout or network error: never retried; its status is asked to the provider. */
+  UNCONFIRMED: "unconfirmed",
+} as const;
+export type PosServiceStatus = (typeof POS_SERVICE_STATUS)[keyof typeof POS_SERVICE_STATUS];
+
+export const POS_SERVICE_STATUS_OPTIONS = [
+  { label: "Pendiente", value: POS_SERVICE_STATUS.PENDING },
+  { label: "Aprobado", value: POS_SERVICE_STATUS.APPROVED },
+  { label: "Rechazado", value: POS_SERVICE_STATUS.REJECTED },
+  { label: "Por confirmar", value: POS_SERVICE_STATUS.UNCONFIRMED },
+];
+
+/** What the provider charges the store for each bill payment (it comes out of the services balance). */
+export const POS_SERVICE_BILL_PROVIDER_COST_CENTS = 700;
+/** The store's commission on top-ups: a percentage below 7 %, in basis points. */
+export const POS_SERVICE_MAX_COMMISSION_BPS = 699;
+/** The fee a store may charge for a bill payment, at most. */
+export const POS_SERVICE_MAX_FEE_CENTS = 10_000;
+/** Largest single operation. */
+export const POS_SERVICE_MAX_AMOUNT_CENTS = 2_000_000;
+/** The register waits this long for the provider in one request; then it shows "pago en proceso". */
+export const POS_SERVICE_SELL_TIMEOUT_MS = 12_000;
+export const POS_SERVICE_STATUS_TIMEOUT_MS = 3_000;
+/** When an unconfirmed operation is asked again, counted from the previous check (seconds). */
+export const POS_SERVICE_CHECK_SCHEDULE_S = [30, 30, 60, 120, 180];
+export const POS_SERVICE_CHECK_EVERY_S = 300;
+/** After this long without an answer, the operation goes to manual review. */
+export const POS_SERVICE_REVIEW_AFTER_MS = 30 * 60_000;
+/** Unconfirmed operations one run of the reconcile job checks, at most. */
+export const POS_SERVICE_RECONCILE_TAKE = 50;
+/** The provider's catalog is the same for every store: kept this long in memory. */
+export const POS_SERVICE_CATALOG_TTL_MS = 60 * 60_000;
+/** Rows of the operations report per page, and of one Excel export. */
+export const POS_SERVICE_PAGE_TAKE = 50;
+export const POS_SERVICE_EXPORT_MAX_ROWS = 5000;
+/** Debt lookups and sales per register (a script cannot drain a balance or hammer the provider). */
+export const POS_SERVICE_ATTEMPTS_PER_MINUTE = { limit: 20, windowMs: 60_000 };

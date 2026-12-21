@@ -9315,6 +9315,263 @@ input PosDeviceCreateInput {
   revokedByName: String
 }
 
+type PosServiceAccount {
+  id: ID!
+  company: SaasCompany
+  key: String
+  storeReference: String
+  isActive: Boolean
+  rechargeCommissionBps: Int
+  billFeeCents: Int
+  lowRechargesCents: Int
+  lowServicesCents: Int
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosServiceAccountWhereUniqueInput {
+  id: ID
+  key: String
+}
+
+input PosServiceAccountWhereInput {
+  AND: [PosServiceAccountWhereInput!]
+  OR: [PosServiceAccountWhereInput!]
+  NOT: [PosServiceAccountWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  storeReference: StringFilter
+  isActive: BooleanFilter
+  rechargeCommissionBps: IntFilter
+  billFeeCents: IntFilter
+  lowRechargesCents: IntFilter
+  lowServicesCents: IntFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosServiceAccountOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  storeReference: OrderDirection
+  isActive: OrderDirection
+  rechargeCommissionBps: OrderDirection
+  billFeeCents: OrderDirection
+  lowRechargesCents: OrderDirection
+  lowServicesCents: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosServiceAccountUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  storeReference: String
+  isActive: Boolean
+  rechargeCommissionBps: Int
+  billFeeCents: Int
+  lowRechargesCents: Int
+  lowServicesCents: Int
+}
+
+input PosServiceAccountUpdateArgs {
+  where: PosServiceAccountWhereUniqueInput!
+  data: PosServiceAccountUpdateInput!
+}
+
+input PosServiceAccountCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  storeReference: String
+  isActive: Boolean
+  rechargeCommissionBps: Int
+  billFeeCents: Int
+  lowRechargesCents: Int
+  lowServicesCents: Int
+}
+
+type PosServicePayment {
+  id: ID!
+  company: SaasCompany
+  account: PosServiceAccount
+  branch: PosBranch
+  register: PosRegister
+  shift: PosShift
+  staff: PosStaff
+  clientUuid: String
+  externalId: String
+  storeReference: String
+  type: String
+  productId: String
+  productName: String
+  carrier: String
+  reference: String
+  amountCents: Int
+  feeCents: Int
+  providerCostCents: Int
+  commissionCents: Int
+  status: String
+  folio: String
+  message: String
+  retryable: Boolean
+  needsManualReview: Boolean
+  checkAttempts: Int
+  nextCheckAt: DateTime
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  resolvedAt: DateTime
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosServicePaymentWhereUniqueInput {
+  id: ID
+  externalId: String
+}
+
+input PosServicePaymentWhereInput {
+  AND: [PosServicePaymentWhereInput!]
+  OR: [PosServicePaymentWhereInput!]
+  NOT: [PosServicePaymentWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  account: PosServiceAccountWhereInput
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  shift: PosShiftWhereInput
+  staff: PosStaffWhereInput
+  clientUuid: StringFilter
+  externalId: StringFilter
+  storeReference: StringFilter
+  type: StringFilter
+  productId: StringFilter
+  productName: StringFilter
+  carrier: StringFilter
+  reference: StringFilter
+  amountCents: IntFilter
+  feeCents: IntFilter
+  providerCostCents: IntFilter
+  commissionCents: IntFilter
+  status: StringFilter
+  folio: StringNullableFilter
+  message: StringNullableFilter
+  retryable: BooleanFilter
+  needsManualReview: BooleanFilter
+  checkAttempts: IntFilter
+  nextCheckAt: DateTimeNullableFilter
+  resolvedAt: DateTimeNullableFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosServicePaymentOrderByInput {
+  id: OrderDirection
+  clientUuid: OrderDirection
+  externalId: OrderDirection
+  storeReference: OrderDirection
+  type: OrderDirection
+  productId: OrderDirection
+  productName: OrderDirection
+  carrier: OrderDirection
+  reference: OrderDirection
+  amountCents: OrderDirection
+  feeCents: OrderDirection
+  providerCostCents: OrderDirection
+  commissionCents: OrderDirection
+  status: OrderDirection
+  folio: OrderDirection
+  message: OrderDirection
+  retryable: OrderDirection
+  needsManualReview: OrderDirection
+  checkAttempts: OrderDirection
+  nextCheckAt: OrderDirection
+  resolvedAt: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosServicePaymentUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  account: PosServiceAccountRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  clientUuid: String
+  externalId: String
+  storeReference: String
+  type: String
+  productId: String
+  productName: String
+  carrier: String
+  reference: String
+  amountCents: Int
+  feeCents: Int
+  providerCostCents: Int
+  commissionCents: Int
+  status: String
+  folio: String
+  message: String
+  retryable: Boolean
+  needsManualReview: Boolean
+  checkAttempts: Int
+  nextCheckAt: DateTime
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  resolvedAt: DateTime
+}
+
+input PosServiceAccountRelateToOneForUpdateInput {
+  create: PosServiceAccountCreateInput
+  connect: PosServiceAccountWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosServicePaymentUpdateArgs {
+  where: PosServicePaymentWhereUniqueInput!
+  data: PosServicePaymentUpdateInput!
+}
+
+input PosServicePaymentCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  account: PosServiceAccountRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  clientUuid: String
+  externalId: String
+  storeReference: String
+  type: String
+  productId: String
+  productName: String
+  carrier: String
+  reference: String
+  amountCents: Int
+  feeCents: Int
+  providerCostCents: Int
+  commissionCents: Int
+  status: String
+  folio: String
+  message: String
+  retryable: Boolean
+  needsManualReview: Boolean
+  checkAttempts: Int
+  nextCheckAt: DateTime
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  resolvedAt: DateTime
+}
+
+input PosServiceAccountRelateToOneForCreateInput {
+  create: PosServiceAccountCreateInput
+  connect: PosServiceAccountWhereUniqueInput
+}
+
 type SaasPayment {
   id: ID!
   user: User
@@ -16199,6 +16456,18 @@ type Mutation {
   updatePosDevices(data: [PosDeviceUpdateArgs!]!): [PosDevice]
   deletePosDevice(where: PosDeviceWhereUniqueInput!): PosDevice
   deletePosDevices(where: [PosDeviceWhereUniqueInput!]!): [PosDevice]
+  createPosServiceAccount(data: PosServiceAccountCreateInput!): PosServiceAccount
+  createPosServiceAccounts(data: [PosServiceAccountCreateInput!]!): [PosServiceAccount]
+  updatePosServiceAccount(where: PosServiceAccountWhereUniqueInput!, data: PosServiceAccountUpdateInput!): PosServiceAccount
+  updatePosServiceAccounts(data: [PosServiceAccountUpdateArgs!]!): [PosServiceAccount]
+  deletePosServiceAccount(where: PosServiceAccountWhereUniqueInput!): PosServiceAccount
+  deletePosServiceAccounts(where: [PosServiceAccountWhereUniqueInput!]!): [PosServiceAccount]
+  createPosServicePayment(data: PosServicePaymentCreateInput!): PosServicePayment
+  createPosServicePayments(data: [PosServicePaymentCreateInput!]!): [PosServicePayment]
+  updatePosServicePayment(where: PosServicePaymentWhereUniqueInput!, data: PosServicePaymentUpdateInput!): PosServicePayment
+  updatePosServicePayments(data: [PosServicePaymentUpdateArgs!]!): [PosServicePayment]
+  deletePosServicePayment(where: PosServicePaymentWhereUniqueInput!): PosServicePayment
+  deletePosServicePayments(where: [PosServicePaymentWhereUniqueInput!]!): [PosServicePayment]
   createSaasPayment(data: SaasPaymentCreateInput!): SaasPayment
   createSaasPayments(data: [SaasPaymentCreateInput!]!): [SaasPayment]
   updateSaasPayment(where: SaasPaymentWhereUniqueInput!, data: SaasPaymentUpdateInput!): SaasPayment
@@ -16678,6 +16947,19 @@ type Mutation {
   posSaveQuickKeys(branchId: ID!, variantIds: [ID!]!): PosQuickKeys!
   posRenameDevice(deviceId: ID!, name: String!): Boolean!
   posSignOutDevice(deviceId: ID!, allSessions: Boolean): Boolean!
+  posServiceQueryDebt(productId: ID!, reference: String!): PosServiceDebt!
+  posServicePay(input: PosServicePayInput!): PosServicePayResult!
+
+  """
+  Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is.
+  """
+  posServiceCheck(paymentId: ID!): PosServicePaymentView!
+  posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
+
+  """
+  Cron (GitHub Actions, every 5 minutes): unconfirmed operations whose check is due.
+  """
+  reconcileServicePayments(secret: String!): ReconcileServicePaymentsResult!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -17015,6 +17297,12 @@ type Query {
   posDevice(where: PosDeviceWhereUniqueInput!): PosDevice
   posDevices(where: PosDeviceWhereInput! = {}, orderBy: [PosDeviceOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosDeviceWhereUniqueInput): [PosDevice!]
   posDevicesCount(where: PosDeviceWhereInput! = {}): Int
+  posServiceAccount(where: PosServiceAccountWhereUniqueInput!): PosServiceAccount
+  posServiceAccounts(where: PosServiceAccountWhereInput! = {}, orderBy: [PosServiceAccountOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosServiceAccountWhereUniqueInput): [PosServiceAccount!]
+  posServiceAccountsCount(where: PosServiceAccountWhereInput! = {}): Int
+  posServicePayment(where: PosServicePaymentWhereUniqueInput!): PosServicePayment
+  posServicePayments(where: PosServicePaymentWhereInput! = {}, orderBy: [PosServicePaymentOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosServicePaymentWhereUniqueInput): [PosServicePayment!]
+  posServicePaymentsCount(where: PosServicePaymentWhereInput! = {}): Int
   saasPayment(where: SaasPaymentWhereUniqueInput!): SaasPayment
   saasPayments(where: SaasPaymentWhereInput! = {}, orderBy: [SaasPaymentOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasPaymentWhereUniqueInput): [SaasPayment!]
   saasPaymentsCount(where: SaasPaymentWhereInput! = {}): Int
@@ -17325,6 +17613,11 @@ type Query {
   posQuickKeys(branchId: ID!): PosQuickKeys!
   posActivityLog(staffId: ID, category: String, branchId: ID, deviceId: ID, days: Int, take: Int, skip: Int): PosActivityPage!
   posDeviceList: [PosDeviceInfo!]!
+  posServiceSettings: PosServiceAccountInfo!
+  posServiceBalance: PosServiceBalance!
+  posServiceCatalog: [PosServiceProduct!]!
+  posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
+  posServiceOperationsExport(filter: PosServicePaymentsFilter): [PosServicePaymentView!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -18624,6 +18917,25 @@ type PosMethodTotal {
   count: Int!
 }
 
+type PosShiftServices {
+  """Approved service payments and top-ups."""
+  count: Int!
+
+  """Cash taken for them: amounts + fees. Null in a blind cut."""
+  cashCents: Int
+
+  """Fees charged to customers."""
+  feesCents: Int!
+
+  """Still waiting for the provider: the shift cannot close until they end."""
+  pendingCount: Int!
+
+  """
+  No answer after 30 minutes: Kadesh reviews them; not in the expected cash.
+  """
+  reviewCount: Int!
+}
+
 type PosShiftSummary {
   shiftId: ID!
   status: String!
@@ -18655,6 +18967,9 @@ type PosShiftSummary {
   Abonos of customers taken in this shift, by method. In a blind cut, without the cash line.
   """
   customerPayments: [PosMethodTotal!]!
+
+  """Services and top-ups, apart from the sales."""
+  services: PosShiftServices!
 
   """Null when the role does a blind cut (no cash.viewExpected)."""
   expectedCashCents: Int
@@ -18787,6 +19102,110 @@ type PosBusinessInfo {
   ticketQrLoyalty: Boolean!
   ticketQrUrl: String
   ticketQrLabel: String
+}
+
+type PosServiceProduct {
+  id: ID!
+
+  """recharge | package | bill | gift_card"""
+  type: String!
+  company: String!
+  name: String!
+
+  """Fixed amounts; null when any amount between min and max is allowed."""
+  amountsCents: [Int!]
+  minCents: Int
+  maxCents: Int
+  supportsDebtQuery: Boolean!
+  referenceLabel: String!
+  referencePattern: String
+}
+
+type PosServiceBalance {
+  rechargesCents: Int!
+  servicesCents: Int!
+  lowRecharges: Boolean!
+  lowServices: Boolean!
+}
+
+type PosServiceAccountInfo {
+  """Services are on for this business."""
+  active: Boolean!
+
+  """The store's reference with RNP: the concept of its deposits."""
+  storeReference: String
+  rechargeCommissionBps: Int!
+  billFeeCents: Int!
+  lowRechargesCents: Int!
+  lowServicesCents: Int!
+
+  """What the provider charges the store for each bill payment."""
+  billProviderCostCents: Int!
+
+  """
+  The person may change the fee, the commission and the alerts (services.manage).
+  """
+  canManage: Boolean!
+}
+
+"""
+A service payment as the register and the panel read it. Not the generated PosServicePayment list type, which has other fields.
+"""
+type PosServicePaymentView {
+  id: ID!
+  clientUuid: String!
+  type: String!
+  productName: String
+  carrier: String
+  reference: String!
+  amountCents: Int!
+  feeCents: Int!
+
+  """What the customer pays: amount + fee."""
+  totalCents: Int!
+
+  """pending | approved | rejected | unconfirmed"""
+  status: String!
+  folio: String
+  message: String
+
+  """The provider never got it: a new attempt is safe."""
+  retryable: Boolean!
+  needsManualReview: Boolean!
+
+  """When the register may ask again (unconfirmed only)."""
+  nextCheckAt: String
+  createdAt: String!
+  resolvedAt: String
+  staffName: String
+  registerName: String
+  branchName: String
+
+  """Fee + commission − provider cost. Null without cost.view."""
+  profitCents: Int
+  commissionCents: Int
+  providerCostCents: Int
+}
+
+type PosServicePaymentPage {
+  total: Int!
+  items: [PosServicePaymentView!]!
+}
+
+type PosServiceDebt {
+  available: Boolean!
+  amountCents: Int
+  dueDate: String
+  holderName: String
+}
+
+type PosServicePayResult {
+  payment: PosServicePaymentView!
+
+  """
+  The balances after the operation (null when the provider could not be asked).
+  """
+  balance: PosServiceBalance
 }
 
 type PosActivateResult {
@@ -19109,6 +19528,32 @@ input PosBusinessSettingsInput {
   ticketQrLoyalty: Boolean!
   ticketQrUrl: String
   ticketQrLabel: String
+}
+
+input PosServicePayInput {
+  """
+  Made by the register once per operation and reused on every retry or double click.
+  """
+  clientUuid: String!
+  shiftId: ID!
+  productId: ID!
+  reference: String!
+  amountCents: Int!
+}
+
+input PosServiceSettingsInput {
+  rechargeCommissionBps: Int!
+  billFeeCents: Int!
+  lowRechargesCents: Int!
+  lowServicesCents: Int!
+}
+
+type ReconcileServicePaymentsResult {
+  success: Boolean!
+  message: String!
+  checked: Int!
+  resolved: Int!
+  review: Int!
 }
 
 input StartDonationInput {
@@ -22280,6 +22725,11 @@ type PosContext {
   Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look).
   """
   business: PosBusinessInfo
+
+  """
+  Services and top-ups (RNP) are on for this business: the register shows its button.
+  """
+  servicesActive: Boolean
 }
 
 type PosCatalogPage {
@@ -22419,6 +22869,22 @@ type PosInsightDay {
 }
 
 """
+Approved services and top-ups of the period. They are not sales: the bill or top-up amount is not income.
+"""
+type PosInsightServices {
+  count: Int!
+
+  """What customers paid for them: amounts + fees."""
+  collectedCents: Int!
+  feesCents: Int!
+
+  """
+  Only with cost.view: fees + commissions − what the provider charges ($7 per bill).
+  """
+  profitCents: Int
+}
+
+"""
 This period against the one before (same length): sales, distinct customers, units sold.
 """
 type PosInsightSummary {
@@ -22467,6 +22933,7 @@ type PosDashboardInsights {
   """Whole business, not only this branch."""
   receivableCents: Int!
   customersOwing: Int!
+  services: PosInsightServices!
 }
 
 type PosBillingPlan {
@@ -22734,6 +23201,18 @@ type PosDeviceInfo {
 
   """The device making this request."""
   isCurrent: Boolean!
+}
+
+input PosServicePaymentsFilter {
+  """YYYY-MM-DD in the business's time zone. Default: today."""
+  from: String
+  to: String
+  status: String
+  staffId: ID
+  shiftId: ID
+
+  """Only the ones Kadesh has to review by hand."""
+  needsReview: Boolean
 }
 
 type DonationWallEntry {

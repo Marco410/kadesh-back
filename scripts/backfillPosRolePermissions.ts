@@ -1,7 +1,7 @@
 /**
  * Adds to the system roles of companies that already have the POS the permission keys that
  * POS_SYSTEM_ROLES gained later (phase 2: `sale.credit` for manager and cashier,
- * `customers.edit` for manager). It only adds keys and never removes any. Run it right after
+ * `customers.edit` for manager; services and top-ups: `services.manage` for manager). It only adds keys and never removes any. Run it right after
  * deploying: run again later, it would give back a key an owner took away from a role on purpose.
  * A role that already has the keys is left as is.
  *
@@ -16,7 +16,7 @@ import { POS_PERMISSION, POS_SYSTEM_ROLES } from "../models/Pos/permissions";
 const apply = process.argv.includes("--apply");
 
 /** The keys this run adds. Older keys are left alone, so a choice the owner made stays. */
-const NEW_KEYS: string[] = [POS_PERMISSION.SALE_CREDIT, POS_PERMISSION.CUSTOMERS_EDIT];
+const NEW_KEYS: string[] = [POS_PERMISSION.SALE_CREDIT, POS_PERMISSION.CUSTOMERS_EDIT, POS_PERMISSION.SERVICES_MANAGE];
 
 const prisma = new PrismaClient({
   datasources: {

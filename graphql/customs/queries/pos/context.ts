@@ -8,6 +8,7 @@ import { getPosActor } from "../../../../utils/pos/actor";
 import { registerDeviceClaim } from "../../../../utils/pos/registerDevice";
 import { getPosAppState } from "../../../../utils/pos/app";
 import { readBusinessInfo } from "../../../../utils/pos/business";
+import { loadServiceAccount } from "../../../../utils/pos/servicePayments";
 import { posPrisma, unwrap } from "../../../../utils/pos/errors";
 
 /**
@@ -69,6 +70,8 @@ const typeDefs = `
     branches: [PosContextBranch!]!
     "Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look)."
     business: PosBusinessInfo
+    "Services and top-ups (RNP) are on for this business: the register shows its button."
+    servicesActive: Boolean
   }
 `;
 
@@ -112,7 +115,7 @@ const resolver = {
     if (lockedDevice) branchWhere.registers = { some: { id: device!.rid } };
     else if (actor?.branchIds) branchWhere.id = { in: actor.branchIds };
     const registerWhere: Record<string, unknown> = lockedDevice ? { isActive: true, id: device!.rid } : { isActive: true };
-    const [branches, openShifts, business] = await Promise.all([
+    const [branches, openShifts, business, serviceAccount] = await Promise.all([
       prisma.posBranch.findMany({
         where: branchWhere,
         orderBy: { createdAt: "asc" },
@@ -138,6 +141,8 @@ const resolver = {
         console.error("[pos] could not read the business look:", companyId, error);
         return null;
       }),
+      // Cached a minute: no query on most opens.
+      loadServiceAccount(context, companyId).catch(() => null),
     ]);
     const shiftByRegister = new Map<string, any>((unwrap(openShifts) as any[]).map((s) => [s.registerId, s]));
 
@@ -159,6 +164,7 @@ const resolver = {
       actorError: actor ? null : reason,
       registerDeviceId,
       business,
+      servicesActive: !!(serviceAccount?.isActive && serviceAccount.storeReference),
       branches: (unwrap(branches) as any[]).map((b) => ({
         ...b,
         registers: b.registers.map((r: { id: string; name: string }) => {
