@@ -3,7 +3,6 @@ import {
   POS_ACTIVITY,
   POS_SERVICE_ATTEMPTS_PER_MINUTE,
   POS_SERVICE_MAX_FEE_CENTS,
-  POS_SERVICE_RECONCILE_TAKE,
   POS_SHIFT_STATUS,
 } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
@@ -24,7 +23,6 @@ import {
 } from "../../../../utils/pos/servicePayments";
 import {
   findProduct,
-  reconcileServicePayments,
   refreshServicePayment,
   sellService,
   ServicePaymentError,
@@ -61,14 +59,6 @@ const typeDefs = `
     lowRechargesCents: Int!
     lowServicesCents: Int!
   }
-
-  type ReconcileServicePaymentsResult {
-    success: Boolean!
-    message: String!
-    checked: Int!
-    resolved: Int!
-    review: Int!
-  }
 `;
 
 const definition = `
@@ -77,8 +67,6 @@ const definition = `
   "Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is."
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
-  "Cron (GitHub Actions, every 5 minutes): unconfirmed operations whose check is due."
-  reconcileServicePayments(secret: String!): ReconcileServicePaymentsResult!
 `;
 
 const attemptsPerCompany = createRateLimiter(POS_SERVICE_ATTEMPTS_PER_MINUTE);
@@ -239,23 +227,6 @@ const resolver = {
     };
   },
 
-  reconcileServicePayments: async (_root: unknown, { secret }: { secret: string }, context: KeystoneContext) => {
-    const expected = process.env.CRON_SECRET?.trim();
-    if (!expected || secret !== expected) return { success: false, message: "No autorizado.", checked: 0, resolved: 0, review: 0 };
-    const provider = getServiceProvider();
-    if (!provider) return { success: true, message: "Sin proveedor de servicios.", checked: 0, resolved: 0, review: 0 };
-    try {
-      const result = await reconcileServicePayments(
-        { repo: prismaServicePaymentRepo(context), provider },
-        new Date(),
-        POS_SERVICE_RECONCILE_TAKE,
-      );
-      return { success: true, message: `Revisadas ${result.checked}, resueltas ${result.resolved}, a revisión ${result.review}.`, ...result };
-    } catch (error) {
-      console.error("[reconcileServicePayments]", error);
-      return { success: false, message: "No se pudieron revisar las operaciones.", checked: 0, resolved: 0, review: 0 };
-    }
-  },
 };
 
 

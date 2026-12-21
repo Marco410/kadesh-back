@@ -6,6 +6,7 @@ import { canUseBranch, requirePosActor, requirePosPermission } from "../../../..
 import { assertPosReadable } from "../../../../utils/pos/app";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { buildShiftSummary, computeShiftNumbers, loadShift } from "../../../../utils/pos/shifts";
+import { reconcileOnRead } from "../../../../utils/pos/servicePayments";
 import { loadTicket } from "../../../../utils/pos/tickets";
 import { daysBetween, isDayString, localDayRange, localToday } from "../../../../utils/pos/time";
 
@@ -103,6 +104,8 @@ const resolver = {
       throw posRuleError("Solo puedes ver el corte de tu turno.", "forbidden");
     }
     if (shift.branchId && !canUseBranch(actor, shift.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+    // Service payments of this shift still waiting for an answer are asked about before counting.
+    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id });
     const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
     return buildShiftSummary(actor, shift, numbers);
   },

@@ -16955,11 +16955,6 @@ type Mutation {
   """
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
-
-  """
-  Cron (GitHub Actions, every 5 minutes): unconfirmed operations whose check is due.
-  """
-  reconcileServicePayments(secret: String!): ReconcileServicePaymentsResult!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -19548,14 +19543,6 @@ input PosServiceSettingsInput {
   billFeeCents: Int!
   lowRechargesCents: Int!
   lowServicesCents: Int!
-}
-
-type ReconcileServicePaymentsResult {
-  success: Boolean!
-  message: String!
-  checked: Int!
-  resolved: Int!
-  review: Int!
 }
 
 input StartDonationInput {

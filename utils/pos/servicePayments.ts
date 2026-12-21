@@ -1,8 +1,15 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { POS_SERVICE_STATUS, type PosServiceStatus } from "../../models/Pos/constants";
+import { POS_SERVICE_RECONCILE_TAKE, POS_SERVICE_STATUS, type PosServiceStatus } from "../../models/Pos/constants";
 import { isUniqueViolation } from "../store/orders";
 import { posPrisma, posRuleError, unwrap } from "./errors";
-import { profitOf, ServicePaymentError, type ServiceAccount, type ServicePaymentRepo, type ServicePaymentRow } from "../servicePayments/core";
+import {
+  profitOf,
+  reconcileServicePayments,
+  ServicePaymentError,
+  type ServiceAccount,
+  type ServicePaymentRepo,
+  type ServicePaymentRow,
+} from "../servicePayments/core";
 import { MockProvider } from "../servicePayments/mockProvider";
 import { getServiceProvider } from "../servicePayments/provider";
 import type { ProviderBalance, ServiceProduct } from "../servicePayments/types";
@@ -197,6 +204,28 @@ export async function ensureServiceAccountRow(context: KeystoneContext, companyI
   return row.id;
 }
 
+/**
+ * Asks the provider about the business's operations still waiting for an answer, before a read
+ * shows them (register, cut, report) or a shift is closed. One indexed query when there are none;
+ * at most POS_SERVICE_RECONCILE_TAKE provider calls when there are. Never fails the read.
+ */
+export async function reconcileOnRead(
+  context: KeystoneContext,
+  companyId: string,
+  options: { shiftId?: string; force?: boolean } = {},
+): Promise<void> {
+  try {
+    const provider = getServiceProvider();
+    if (!provider) return;
+    const account = await loadServiceAccount(context, companyId);
+    if (!servicesAvailable(account)) return;
+    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider };
+    await reconcileServicePayments(deps, companyId, new Date(), POS_SERVICE_RECONCILE_TAKE, options);
+  } catch (error) {
+    console.error("[reconcileOnRead]", error);
+  }
+}
+
 export function toServiceError(error: unknown): never {
   if (error instanceof ServicePaymentError) throw posRuleError(error.message, error.reason, error.details);
   throw error;
@@ -322,12 +351,14 @@ export function prismaServicePaymentRepo(context: KeystoneContext, accountId: st
       const row = unwrap(await prisma.posServicePayment.findFirst({ where: { id, companyId }, select: ROW_SELECT }));
       return row ? fromDb(row) : null;
     },
-    async findDue(now, take) {
+    async findDue(companyId, now, take, options = {}) {
       const rows = unwrap(
         await prisma.posServicePayment.findMany({
           where: {
+            companyId,
+            ...(options.shiftId ? { shiftId: options.shiftId } : {}),
             OR: [
-              { status: POS_SERVICE_STATUS.UNCONFIRMED, needsManualReview: false, nextCheckAt: { lte: now } },
+              { status: POS_SERVICE_STATUS.UNCONFIRMED, needsManualReview: false, ...(options.force ? {} : { nextCheckAt: { lte: now } }) },
               { status: POS_SERVICE_STATUS.PENDING, createdAt: { lt: new Date(now.getTime() - 60_000) } },
             ],
           },

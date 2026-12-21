@@ -21442,7 +21442,7 @@ var POS_SERVICE_STATUS_TIMEOUT_MS = 3e3;
 var POS_SERVICE_CHECK_SCHEDULE_S = [30, 30, 60, 120, 180];
 var POS_SERVICE_CHECK_EVERY_S = 300;
 var POS_SERVICE_REVIEW_AFTER_MS = 30 * 6e4;
-var POS_SERVICE_RECONCILE_TAKE = 50;
+var POS_SERVICE_RECONCILE_TAKE = 10;
 var POS_SERVICE_CATALOG_TTL_MS = 60 * 6e4;
 var POS_SERVICE_PAGE_TAKE = 50;
 var POS_SERVICE_EXPORT_MAX_ROWS = 5e3;
@@ -25695,9 +25695,9 @@ async function refreshServicePayment(deps, companyId, id) {
   if (row.nextCheckAt && new Date(row.nextCheckAt).getTime() > nowOf(deps).getTime()) return row;
   return checkServicePayment(deps, row);
 }
-async function reconcileServicePayments(deps, now, take) {
+async function reconcileServicePayments(deps, companyId, now, take, options = {}) {
   const { repo } = deps;
-  const due = await repo.findDue(now, take);
+  const due = await repo.findDue(companyId, now, take, options);
   let resolved = 0;
   let review = 0;
   const queue = [...due];
@@ -25881,6 +25881,18 @@ async function ensureServiceAccountRow(context, companyId) {
   clearServiceAccountCache(companyId);
   return row.id;
 }
+async function reconcileOnRead(context, companyId, options = {}) {
+  try {
+    const provider = getServiceProvider();
+    if (!provider) return;
+    const account = await loadServiceAccount(context, companyId);
+    if (!servicesAvailable(account)) return;
+    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider };
+    await reconcileServicePayments(deps, companyId, /* @__PURE__ */ new Date(), POS_SERVICE_RECONCILE_TAKE, options);
+  } catch (error) {
+    console.error("[reconcileOnRead]", error);
+  }
+}
 function toServiceError(error) {
   if (error instanceof ServicePaymentError) throw posRuleError(error.message, error.reason, error.details);
   throw error;
@@ -25998,12 +26010,14 @@ function prismaServicePaymentRepo(context, accountId = null) {
       const row = unwrap2(await prisma.posServicePayment.findFirst({ where: { id, companyId }, select: ROW_SELECT }));
       return row ? fromDb(row) : null;
     },
-    async findDue(now, take) {
+    async findDue(companyId, now, take, options = {}) {
       const rows2 = unwrap2(
         await prisma.posServicePayment.findMany({
           where: {
+            companyId,
+            ...options.shiftId ? { shiftId: options.shiftId } : {},
             OR: [
-              { status: POS_SERVICE_STATUS.UNCONFIRMED, needsManualReview: false, nextCheckAt: { lte: now } },
+              { status: POS_SERVICE_STATUS.UNCONFIRMED, needsManualReview: false, ...options.force ? {} : { nextCheckAt: { lte: now } } },
               { status: POS_SERVICE_STATUS.PENDING, createdAt: { lt: new Date(now.getTime() - 6e4) } }
             ]
           },
@@ -46076,6 +46090,7 @@ var resolver44 = {
     if (shift.staffId !== staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
       throw posRuleError("Solo quien abri\xF3 el turno o un gerente puede cerrarlo.", "not_your_shift");
     }
+    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id, force: true });
     const closedAt = /* @__PURE__ */ new Date();
     const closed = await prisma.$transaction(
       async (tx) => {
@@ -50485,14 +50500,6 @@ var typeDefs61 = `
     lowRechargesCents: Int!
     lowServicesCents: Int!
   }
-
-  type ReconcileServicePaymentsResult {
-    success: Boolean!
-    message: String!
-    checked: Int!
-    resolved: Int!
-    review: Int!
-  }
 `;
 var definition59 = `
   posServiceQueryDebt(productId: ID!, reference: String!): PosServiceDebt!
@@ -50500,8 +50507,6 @@ var definition59 = `
   "Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is."
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
-  "Cron (GitHub Actions, every 5 minutes): unconfirmed operations whose check is due."
-  reconcileServicePayments(secret: String!): ReconcileServicePaymentsResult!
 `;
 var attemptsPerCompany = createRateLimiter(POS_SERVICE_ATTEMPTS_PER_MINUTE);
 var UUID_RE3 = /^[0-9a-zA-Z-]{8,64}$/;
@@ -50635,23 +50640,6 @@ var resolver59 = {
       billProviderCostCents: 700,
       canManage: true
     };
-  },
-  reconcileServicePayments: async (_root, { secret: secret2 }, context) => {
-    const expected = process.env.CRON_SECRET?.trim();
-    if (!expected || secret2 !== expected) return { success: false, message: "No autorizado.", checked: 0, resolved: 0, review: 0 };
-    const provider = getServiceProvider();
-    if (!provider) return { success: true, message: "Sin proveedor de servicios.", checked: 0, resolved: 0, review: 0 };
-    try {
-      const result6 = await reconcileServicePayments(
-        { repo: prismaServicePaymentRepo(context), provider },
-        /* @__PURE__ */ new Date(),
-        POS_SERVICE_RECONCILE_TAKE
-      );
-      return { success: true, message: `Revisadas ${result6.checked}, resueltas ${result6.resolved}, a revisi\xF3n ${result6.review}.`, ...result6 };
-    } catch (error) {
-      console.error("[reconcileServicePayments]", error);
-      return { success: false, message: "No se pudieron revisar las operaciones.", checked: 0, resolved: 0, review: 0 };
-    }
   }
 };
 var services_default = { typeDefs: typeDefs61, definition: definition59, resolver: resolver59 };
@@ -70498,6 +70486,7 @@ var resolver167 = {
       throw posRuleError("Solo puedes ver el corte de tu turno.", "forbidden");
     }
     if (shift.branchId && !canUseBranch(actor, shift.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id });
     const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
     return buildShiftSummary(actor, shift, numbers);
   },
@@ -71732,6 +71721,7 @@ async function rangeOf(context, actor, filter) {
 }
 async function listPayments(context, actor, filter, take, skip, withTotal) {
   const canSeeAll = actor.permissions.has(POS_PERMISSION.REPORTS_VIEW);
+  await reconcileOnRead(context, actor.companyId, filter.shiftId ? { shiftId: filter.shiftId } : {});
   const range = filter.shiftId ? null : await rangeOf(context, actor, filter);
   const where = servicePaymentsWhere({ ...actor, canSeeAll }, filter, range);
   const prisma = posPrisma(context);

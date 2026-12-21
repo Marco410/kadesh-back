@@ -418,8 +418,8 @@ export const POS_SERVICE_CHECK_SCHEDULE_S = [30, 30, 60, 120, 180];
 export const POS_SERVICE_CHECK_EVERY_S = 300;
 /** After this long without an answer, the operation goes to manual review. */
 export const POS_SERVICE_REVIEW_AFTER_MS = 30 * 60_000;
-/** Unconfirmed operations one run of the reconcile job checks, at most. */
-export const POS_SERVICE_RECONCILE_TAKE = 50;
+/** Operations asked about per read of the register, the cut or the report (each is one provider call). */
+export const POS_SERVICE_RECONCILE_TAKE = 10;
 /** The provider's catalog is the same for every store: kept this long in memory. */
 export const POS_SERVICE_CATALOG_TTL_MS = 60 * 60_000;
 /** Rows of the operations report per page, and of one Excel export. */

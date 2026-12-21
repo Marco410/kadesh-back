@@ -17,6 +17,7 @@ import {
 import { assertPosWritable } from "../../../../utils/pos/app";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { buildShiftSummary, computeShiftNumbers, loadShift } from "../../../../utils/pos/shifts";
+import { reconcileOnRead } from "../../../../utils/pos/servicePayments";
 
 /**
  * Shifts and cash.
@@ -218,6 +219,10 @@ const resolver = {
     if (shift.staffId !== staffId && !actor.permissions.has(POS_PERMISSION.SHIFT_MANAGE_ANY)) {
       throw posRuleError("Solo quien abrió el turno o un gerente puede cerrarlo.", "not_your_shift");
     }
+
+    // Every service payment of this shift still waiting for an answer is asked about now (not
+    // inside the transaction: the provider may take seconds). One still without answer blocks below.
+    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id, force: true });
 
     // The cut is counted holding the shift row (FOR UPDATE): a sale, cancellation, cash movement
     // or abono in flight finishes first and is counted; one that comes later sees the shift

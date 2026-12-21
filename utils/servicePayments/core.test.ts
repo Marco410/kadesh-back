@@ -59,11 +59,12 @@ class MemoryRepo implements ServicePaymentRepo {
     return row && row.companyId === companyId ? this.clone(row) : null;
   }
 
-  async findDue(now: Date, take: number) {
+  async findDue(companyId: string, now: Date, take: number, options: { shiftId?: string; force?: boolean } = {}) {
     return [...this.rows.values()]
+      .filter((r) => r.companyId === companyId && (!options.shiftId || r.shiftId === options.shiftId))
       .filter(
         (r) =>
-          (r.status === POS_SERVICE_STATUS.UNCONFIRMED && !r.needsManualReview && r.nextCheckAt && r.nextCheckAt <= now) ||
+          (r.status === POS_SERVICE_STATUS.UNCONFIRMED && !r.needsManualReview && (options.force || (r.nextCheckAt && r.nextCheckAt <= now))) ||
           (r.status === POS_SERVICE_STATUS.PENDING && r.createdAt.getTime() < now.getTime() - 60_000),
       )
       .slice(0, take)
@@ -230,18 +231,28 @@ describe("service payments", () => {
     assert.equal(after.nextCheckAt, null);
   });
 
-  it("the job checks only what is due, and the register and the job never both write a check", async () => {
+  it("a read checks only what is due, and two readers never both write a check", async () => {
     const { sell, deps, advance, repo } = setup();
     const row = await sell({ reference: "5512342222" });
-    assert.equal((await reconcileServicePayments(deps, deps.now!(), 50)).checked, 0, "not due yet");
+    assert.equal((await reconcileServicePayments(deps, row.companyId, deps.now!(), 10)).checked, 0, "not due yet");
+    assert.equal((await reconcileServicePayments(deps, "company-b", deps.now!(), 10, { force: true })).checked, 0, "another business's operations are never touched");
     await wait(200);
     advance(31_000);
     const stale = (await repo.findById(row.companyId, row.id))!;
-    const [job] = await Promise.all([reconcileServicePayments(deps, deps.now!(), 50), checkServicePayment(deps, stale)]);
+    const [job] = await Promise.all([reconcileServicePayments(deps, row.companyId, deps.now!(), 10), checkServicePayment(deps, stale)]);
     const final = (await repo.findById(row.companyId, row.id))!;
     assert.equal(final.status, POS_SERVICE_STATUS.APPROVED);
     assert.equal(final.checkAttempts, 1, "only one of them recorded the check");
     assert.equal(job.checked, 1);
+  });
+
+  it("closing the shift asks about every waiting operation of that shift, without the schedule", async () => {
+    const { sell, deps, repo } = setup();
+    const row = await sell({ reference: "5512342222" });
+    assert.equal((await reconcileServicePayments(deps, row.companyId, deps.now!(), 10, { shiftId: "another-shift", force: true })).checked, 0);
+    const forced = await reconcileServicePayments(deps, row.companyId, deps.now!(), 10, { shiftId: row.shiftId!, force: true });
+    assert.equal(forced.checked, 1, "asked before its scheduled time");
+    assert.equal((await repo.findById(row.companyId, row.id))!.checkAttempts, 1);
   });
 
   it("a business never sees another's operations", async () => {

@@ -17,6 +17,7 @@ import {
   paymentInfo,
   productInfo,
   requireServiceAccount,
+  reconcileOnRead,
   requireServicesOn,
   servicesAvailable,
 } from "../../../../utils/pos/servicePayments";
@@ -83,6 +84,9 @@ async function rangeOf(context: KeystoneContext, actor: PosActor, filter: Filter
 
 async function listPayments(context: KeystoneContext, actor: PosActor, filter: Filter, take: number, skip: number, withTotal: boolean) {
   const canSeeAll = actor.permissions.has(POS_PERMISSION.REPORTS_VIEW);
+  // Operations still waiting for an answer are asked about first (the register's list of its
+  // shift and the panel's report): there is no scheduled job.
+  await reconcileOnRead(context, actor.companyId, filter.shiftId ? { shiftId: filter.shiftId } : {});
   const range = filter.shiftId ? null : await rangeOf(context, actor, filter);
   const where = servicePaymentsWhere({ ...actor, canSeeAll }, filter, range);
   const prisma = posPrisma(context);

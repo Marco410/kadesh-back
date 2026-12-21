@@ -32,7 +32,7 @@ import {
  * - Our `externalId` is made and the row saved as `pending` before calling the provider.
  * - A sale is never sent twice. A timeout or network error leaves it `unconfirmed` and its status
  *   is asked by `externalId`: once inside the same request, then on the schedule
- *   (30, 30, 60, 120, 180 s, then every 300 s) by the register and the reconcile job. After 30
+ *   (30, 30, 60, 120, 180 s, then every 300 s) by the register, and on reads of the cut and the report (no scheduled job). After 30
  *   minutes without an answer it goes to manual review. Only when the provider says it never got
  *   it (`not_found`) is it rejected as `retryable`, and the cashier may start a new one.
  * - Every request and answer of the provider is kept on the row.
@@ -110,13 +110,17 @@ export interface ServicePaymentRepo {
   insert(row: NewServicePayment): Promise<{ row: ServicePaymentRow; created: boolean }>;
   /**
    * Applies `patch` only while the row is still in `from.status` (and, when given, has made
-   * `from.checkAttempts` checks). Null when someone else moved it first: the register and the job
+   * `from.checkAttempts` checks). Null when someone else moved it first: two readers
    * can check the same operation at the same time and only one of them writes.
    */
   transition(id: string, from: { status: PosServiceStatus; checkAttempts?: number }, patch: ServicePaymentPatch): Promise<ServicePaymentRow | null>;
   findById(companyId: string, id: string): Promise<ServicePaymentRow | null>;
   /** Unconfirmed rows whose next check is due, and pending rows stuck for a minute (the process died mid-call). */
-  findDue(now: Date, take: number): Promise<ServicePaymentRow[]>;
+  /**
+   * A business's operations still waiting for an answer whose check is due (all of them with
+   * `force`), optionally of one shift; plus `pending` ones older than a minute (the process died).
+   */
+  findDue(companyId: string, now: Date, take: number, options?: { shiftId?: string; force?: boolean }): Promise<ServicePaymentRow[]>;
 }
 
 export type ServiceDeps = {
@@ -397,14 +401,20 @@ export async function refreshServicePayment(deps: ServiceDeps, companyId: string
   return checkServicePayment(deps, row);
 }
 
-/** The reconcile job: every due operation, a few at a time. */
+/**
+ * Asks about a business's operations still waiting for an answer, a few at a time. There is no
+ * scheduled job: this runs when someone reads the register, the cut or the operations report, and
+ * when a shift is closed (`force`: every waiting operation of that shift, without the schedule).
+ */
 export async function reconcileServicePayments(
   deps: ServiceDeps,
+  companyId: string,
   now: Date,
   take: number,
+  options: { shiftId?: string; force?: boolean } = {},
 ): Promise<{ checked: number; resolved: number; review: number }> {
   const { repo } = deps;
-  const due = await repo.findDue(now, take);
+  const due = await repo.findDue(companyId, now, take, options);
   let resolved = 0;
   let review = 0;
   const queue = [...due];
