@@ -46,6 +46,12 @@ const WHATSAPP_TEMPLATES: Partial<Record<NotificationType, WhatsappTemplate>> = 
     audience: "admin",
     params: (v) => [v.userName],
   },
+  // Until Meta approves this template the send fails and stays in the log; email and bell still arrive.
+  [NOTIFICATION_TYPE.SERVICES_DIAGNOSIS_REQUESTED]: {
+    name: "kadesh_admin_diagnostico_servicios",
+    audience: "admin",
+    params: (v) => [v.name, v.business, v.projectType, v.whatsapp],
+  },
   // ── Kadesh Pet (opt-in en /notificaciones de la web) ─────────────────────────────────────
   [NOTIFICATION_TYPE.ANIMAL_NEARBY]: {
     name: "kadesh_pet_animal_cerca",

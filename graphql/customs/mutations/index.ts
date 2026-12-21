@@ -71,6 +71,7 @@ import markAllNotificationsRead from "./notifications/markAllNotificationsRead";
 import pushTokens from "./notifications/pushTokens";
 import deleteMyAccount from "./account/deleteMyAccount";
 import moderation from "./moderation/moderation";
+import requestServiceDiagnosis from "./services/requestServiceDiagnosis";
 
 const customMutation = {
   typeDefs: `
@@ -147,6 +148,7 @@ const customMutation = {
     ${pushTokens.typeDefs}
     ${deleteMyAccount.typeDefs}
     ${moderation.typeDefs}
+    ${requestServiceDiagnosis.typeDefs}
   `,
   definitions: `
     ${authenticateUserWithGoogle.definition}
@@ -222,6 +224,7 @@ const customMutation = {
     ${pushTokens.definition}
     ${deleteMyAccount.definition}
     ${moderation.definition}
+    ${requestServiceDiagnosis.definition}
   `,
   resolvers: {
     ...authenticateUserWithGoogle.resolver,
@@ -297,6 +300,7 @@ const customMutation = {
     ...pushTokens.resolver,
     ...deleteMyAccount.resolver,
     ...moderation.resolver,
+    ...requestServiceDiagnosis.resolver,
   },
   extraResolvers: {
     AuthenticateUserWithGoogleResult: {

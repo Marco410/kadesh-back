@@ -247,6 +247,8 @@ export const ACTIVITY_EVENT = {
   AUTH_SIGNUP: "auth.signup",
   // Formulario de contacto (landing y Negocios); sin datos personales en metadata.
   CONTACT_FORM_SUBMITTED: "contact.form_submitted",
+  // Diagnosis form on kadesh.com.mx/servicios; no personal data in metadata.
+  SERVICES_DIAGNOSIS_REQUESTED: "services.diagnosis_requested",
 
   // Seguridad (fase 6.5): límites rebasados y bloqueos de IP.
   SECURITY_RATE_LIMITED: "security.rate_limited",

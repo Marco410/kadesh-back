@@ -74,6 +74,7 @@ Además de la campana, `notify` manda el aviso por WhatsApp desde el número de 
 | `animal.created` | `kadesh_admin_animal_creado` | animal, tipo, quién lo registró |
 | `petplace.service_requested` | `kadesh_admin_servicio_solicitado` | servicio, clínica, quién lo pidió |
 | `user.bank_details_updated` | `kadesh_admin_datos_bancarios` | nombre del usuario |
+| `services.diagnosis_requested` | `kadesh_admin_diagnostico_servicios` | nombre, negocio, tipo de proyecto, WhatsApp |
 | `animal.nearby` | `kadesh_pet_animal_cerca` | estado (perdido/encontrado), animal y lugar, enlace |
 | `animal.possible_match` | `kadesh_pet_coincidencia` | resumen, enlace |
 | `animal.follow_up` | `kadesh_pet_seguimiento` | animal, tiempo sin novedades, enlace a la ficha |
@@ -92,6 +93,16 @@ Los usuarios de Pet lo activan en la web, en `/notificaciones` ("Avisos por What
 - `sendNotificationWhatsappToOptedIn` y el canal `whatsapp` de los recordatorios saltan a quien lo silenció, sin dejar línea en el log.
 - La web agrupa las respuestas a una solicitud (`animal.claim_approved` y `animal.claim_rejected`) en un solo interruptor.
 - **Campo nuevo: falta la migración** (`yarn migrate`, la corre una persona).
+
+### Plantilla de la página de servicios (texto para darla de alta en Meta)
+
+Misma regla que las de abajo: Utility, `es_MX`, solo cuerpo. **Pendiente de alta en Meta**: hasta que la aprueben, cada solicitud deja un `Graph API error` en el log y el aviso llega solo por correo y campana.
+
+**`kadesh_admin_diagnostico_servicios`**
+```
+Nueva solicitud de diagnóstico en kadesh.com.mx/servicios. Nombre: {{1}}. Negocio: {{2}}. Proyecto: {{3}}. WhatsApp: {{4}}. Los detalles están en el CRM, espacio Servicios de desarrollo.
+```
+Ejemplos: `Ana López` · `Taller El Rayo` · `Sistema a la medida` · `+52 443 123 4567`
 
 ### Plantillas de Kadesh Pet (texto para darlas de alta en Meta)
 

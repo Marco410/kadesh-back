@@ -16727,6 +16727,7 @@ type Mutation {
   adminCancelStoreOrder(orderId: ID!, reason: String!): AdminStoreActionResult!
   adminRefundStoreOrder(orderId: ID!, reason: String!, restock: Boolean!): AdminStoreActionResult!
   adminSetStoreOrderNote(orderId: ID!, note: String!): AdminStoreActionResult!
+  requestServiceDiagnosis(input: ServiceDiagnosisInput!): ServiceDiagnosisResult!
 }
 
 union UserAuthenticationWithPasswordResult = UserAuthenticationWithPasswordSuccess | UserAuthenticationWithPasswordFailure
@@ -19719,6 +19720,41 @@ type RollupDailyUsageResult {
 type DeleteMyAccountResult {
   success: Boolean!
   message: String!
+}
+
+input ServiceDiagnosisInput {
+  name: String!
+  business: String!
+
+  """10 digits for Mexico, or + and the country code."""
+  whatsapp: String!
+  email: String
+
+  """custom_system | mobile_app | website | unsure"""
+  projectType: String!
+
+  """What the person wants to solve."""
+  goal: String!
+
+  """under_10k | 10k_30k | 30k_80k | over_80k | unsure"""
+  budget: String!
+
+  """Honeypot: always empty for people."""
+  website: String
+}
+
+type ServiceDiagnosisFieldError {
+  field: String!
+  message: String!
+}
+
+type ServiceDiagnosisResult {
+  success: Boolean!
+
+  """INVALID | ERROR"""
+  code: String
+  message: String!
+  fieldErrors: [ServiceDiagnosisFieldError!]
 }
 
 type AnimalMultimediaImage {

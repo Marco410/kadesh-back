@@ -109,6 +109,8 @@ export const NOTIFICATION_TYPE = {
   STORE_ADMIN_SUBSCRIPTION_PAUSED: "store.admin_subscription_paused",
   /** «Dame una patita»: a donation was paid. Goes to platform admins. */
   DONATION_ADMIN_RECEIVED: "donation.admin_received",
+  /** Someone asked for a free diagnosis on kadesh.com.mx/servicios. Goes to platform admins. */
+  SERVICES_DIAGNOSIS_REQUESTED: "services.diagnosis_requested",
 } as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPE)[keyof typeof NOTIFICATION_TYPE];
