@@ -33,6 +33,8 @@ export const POS_STOCK_MOVEMENT_TYPE = {
   INITIAL: "initial",
   /** Stock that came in from a supplier (a purchase receipt). */
   PURCHASE: "purchase",
+  /** Stock that came back with a return (devolución) the cashier put back on the shelf. */
+  RETURN: "return",
 } as const;
 
 export const POS_STOCK_MOVEMENT_TYPE_OPTIONS = [
@@ -41,6 +43,7 @@ export const POS_STOCK_MOVEMENT_TYPE_OPTIONS = [
   { label: "Ajuste", value: POS_STOCK_MOVEMENT_TYPE.ADJUSTMENT },
   { label: "Existencia inicial", value: POS_STOCK_MOVEMENT_TYPE.INITIAL },
   { label: "Compra", value: POS_STOCK_MOVEMENT_TYPE.PURCHASE },
+  { label: "Devolución", value: POS_STOCK_MOVEMENT_TYPE.RETURN },
 ];
 
 /** Why stock was adjusted by hand. */
@@ -113,6 +116,8 @@ export const POS_CUSTOMER_MOVEMENT_TYPE = {
   CANCELLATION: "cancellation",
   /** Set by hand in the panel, with a note: the balance carried over from a notebook, a fix. */
   ADJUSTMENT: "adjustment",
+  /** Products of a credit sale came back: what they cost leaves the balance. */
+  RETURN: "return",
 } as const;
 
 export const POS_CUSTOMER_MOVEMENT_TYPE_OPTIONS = [
@@ -120,6 +125,7 @@ export const POS_CUSTOMER_MOVEMENT_TYPE_OPTIONS = [
   { label: "Abono", value: POS_CUSTOMER_MOVEMENT_TYPE.PAYMENT },
   { label: "Cancelación", value: POS_CUSTOMER_MOVEMENT_TYPE.CANCELLATION },
   { label: "Ajuste", value: POS_CUSTOMER_MOVEMENT_TYPE.ADJUSTMENT },
+  { label: "Devolución", value: POS_CUSTOMER_MOVEMENT_TYPE.RETURN },
 ];
 
 /** Highest credit limit and single abono or adjustment: $1,000,000. */
@@ -333,6 +339,8 @@ export const POS_ACTIVITY = {
   CASH_MOVED: { key: "cash.moved", category: POS_ACTIVITY_CATEGORY.CASH },
   // Sales
   SALE_CANCELLED: { key: "sale.cancelled", category: POS_ACTIVITY_CATEGORY.SALES },
+  SALE_RETURNED: { key: "sale.returned", category: POS_ACTIVITY_CATEGORY.SALES },
+  CARD_CHARGE_REVIEW: { key: "card.charge_review", category: POS_ACTIVITY_CATEGORY.SALES },
   DISCOUNT_AUTHORIZED: { key: "sale.discount_authorized", category: POS_ACTIVITY_CATEGORY.SALES },
   CREDIT_AUTHORIZED: { key: "sale.credit_authorized", category: POS_ACTIVITY_CATEGORY.SALES },
   // Catalog and stock
@@ -350,6 +358,10 @@ export const POS_ACTIVITY = {
   // Services and top-ups (RNP)
   SERVICE_PAYMENT_REVIEW: { key: "services.payment_review", category: POS_ACTIVITY_CATEGORY.CASH },
   SERVICE_SETTINGS_CHANGED: { key: "services.settings_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  // Card terminal (Mercado Pago)
+  CARD_ACCOUNT_CONNECTED: { key: "card.account_connected", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  CARD_ACCOUNT_DISCONNECTED: { key: "card.account_disconnected", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  CARD_TERMINAL_CHANGED: { key: "card.terminal_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   // Staff and settings
   STAFF_CHANGED: { key: "staff.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   PIN_SET: { key: "staff.pin_set", category: POS_ACTIVITY_CATEGORY.SETTINGS },
@@ -427,3 +439,126 @@ export const POS_SERVICE_PAGE_TAKE = 50;
 export const POS_SERVICE_EXPORT_MAX_ROWS = 5000;
 /** Debt lookups and sales per register (a script cannot drain a balance or hammer the provider). */
 export const POS_SERVICE_ATTEMPTS_PER_MINUTE = { limit: 20, windowMs: 60_000 };
+
+/* ---------- Card payments through a connected terminal (Mercado Pago Point) ---------- */
+
+/** Who processed a card payment. Empty on a payment typed by hand (another terminal). */
+export const POS_CARD_PROVIDER = { MERCADOPAGO: "mercadopago" } as const;
+export type PosCardProvider = (typeof POS_CARD_PROVIDER)[keyof typeof POS_CARD_PROVIDER];
+
+export const POS_CARD_PROVIDER_OPTIONS = [{ label: "Mercado Pago", value: POS_CARD_PROVIDER.MERCADOPAGO }];
+
+export const POS_CARD_ACCOUNT_STATUS = {
+  CONNECTED: "connected",
+  /** The owner disconnected it, or Mercado Pago stopped accepting its token: connect again. */
+  DISCONNECTED: "disconnected",
+} as const;
+
+export const POS_CARD_ACCOUNT_STATUS_OPTIONS = [
+  { label: "Conectada", value: POS_CARD_ACCOUNT_STATUS.CONNECTED },
+  { label: "Desconectada", value: POS_CARD_ACCOUNT_STATUS.DISCONNECTED },
+];
+
+/**
+ * A charge sent to a terminal. Only `paid` has a sale. `approved` is a moment: the terminal
+ * charged and the sale is being saved (if saving fails, every read tries again: the money is
+ * never left without its sale).
+ */
+export const POS_CARD_CHARGE_STATUS = {
+  /** Saved before calling the provider; the order may or may not exist yet. */
+  PENDING: "pending",
+  /** The order is at the terminal (created or at_terminal). */
+  WAITING: "waiting",
+  APPROVED: "approved",
+  PAID: "paid",
+  REJECTED: "rejected",
+  CANCELED: "canceled",
+  EXPIRED: "expired",
+  /** The provider refused to create the order (nothing was charged). */
+  ERROR: "error",
+  /** Something that needs a person: an order that was refunded before its sale existed, a sale that could not be saved. */
+  REVIEW: "review",
+} as const;
+export type PosCardChargeStatus = (typeof POS_CARD_CHARGE_STATUS)[keyof typeof POS_CARD_CHARGE_STATUS];
+
+export const POS_CARD_CHARGE_STATUS_OPTIONS = [
+  { label: "Enviando", value: POS_CARD_CHARGE_STATUS.PENDING },
+  { label: "En la terminal", value: POS_CARD_CHARGE_STATUS.WAITING },
+  { label: "Aprobado", value: POS_CARD_CHARGE_STATUS.APPROVED },
+  { label: "Pagado", value: POS_CARD_CHARGE_STATUS.PAID },
+  { label: "Rechazado", value: POS_CARD_CHARGE_STATUS.REJECTED },
+  { label: "Cancelado", value: POS_CARD_CHARGE_STATUS.CANCELED },
+  { label: "Expirado", value: POS_CARD_CHARGE_STATUS.EXPIRED },
+  { label: "No se envió", value: POS_CARD_CHARGE_STATUS.ERROR },
+  { label: "Por revisar", value: POS_CARD_CHARGE_STATUS.REVIEW },
+];
+
+/** Still open: a register has at most one, and the shift cannot close with one. */
+export const POS_CARD_CHARGE_OPEN: readonly string[] = [
+  POS_CARD_CHARGE_STATUS.PENDING,
+  POS_CARD_CHARGE_STATUS.WAITING,
+  POS_CARD_CHARGE_STATUS.APPROVED,
+];
+
+/** How long the terminal shows the charge before it expires (ISO 8601, PT30S to PT3H). */
+export const POS_CARD_ORDER_EXPIRATION = "PT2M";
+export const POS_CARD_ORDER_EXPIRATION_MS = 2 * 60_000;
+/**
+ * The register asks every few seconds while "Cobra en la terminal" is open; the back answers from
+ * the database and only asks the provider when the webhook has been quiet this long.
+ */
+export const POS_CARD_CHECK_STALE_MS = 10_000;
+/** Each call to the provider waits at most this long. */
+export const POS_CARD_HTTP_TIMEOUT_MS = 10_000;
+/** Access tokens last 180 days; they are renewed when fewer than this many remain. */
+export const POS_CARD_TOKEN_REFRESH_BEFORE_MS = 15 * 24 * 3600_000;
+/** The "Conectar" link is good for this long. */
+export const POS_CARD_OAUTH_STATE_TTL_MS = 15 * 60_000;
+/** Saving the sale of an approved charge is tried this many times before going to review. */
+export const POS_CARD_FINALIZE_MAX_ATTEMPTS = 5;
+/** Card charges report: rows per page and per Excel export. */
+export const POS_CARD_PAGE_TAKE = 50;
+export const POS_CARD_EXPORT_MAX_ROWS = 5000;
+/** Largest single card charge (Mercado Pago Point allows more; a store at the counter does not need it). */
+export const POS_CARD_MAX_AMOUNT_CENTS = 10_000_000;
+/** Charge starts per register (a script cannot flood the terminal or the provider). */
+export const POS_CARD_ATTEMPTS_PER_MINUTE = { limit: 10, windowMs: 60_000 };
+
+/* ---------- Returns (devoluciones) ---------- */
+
+/** Where the money of a return goes. */
+export const POS_RETURN_REFUND_METHOD = {
+  /** Out of this register's drawer: lowers the expected cash of the shift. */
+  CASH: "cash",
+  /** Back to the card through the provider (only for a sale charged on a connected terminal). */
+  CARD: "card",
+  /** Card or transfer returned outside the POS (another terminal, the bank app). */
+  OTHER: "other",
+  /** Lowers what the customer owes (only for a sale with fiado). */
+  CREDIT: "credit",
+} as const;
+export type PosReturnRefundMethod = (typeof POS_RETURN_REFUND_METHOD)[keyof typeof POS_RETURN_REFUND_METHOD];
+
+export const POS_RETURN_REFUND_METHOD_OPTIONS = [
+  { label: "Efectivo", value: POS_RETURN_REFUND_METHOD.CASH },
+  { label: "Tarjeta (terminal conectada)", value: POS_RETURN_REFUND_METHOD.CARD },
+  { label: "Otra forma (fuera del POS)", value: POS_RETURN_REFUND_METHOD.OTHER },
+  { label: "Saldo del cliente", value: POS_RETURN_REFUND_METHOD.CREDIT },
+];
+
+export const POS_RETURN_STATUS = {
+  DONE: "done",
+  /** Card refund sent; Mercado Pago confirms it in a moment. */
+  REFUND_PENDING: "refund_pending",
+  /** Mercado Pago refused the refund: the return was undone (stock and quantities back). */
+  FAILED: "failed",
+} as const;
+
+export const POS_RETURN_STATUS_OPTIONS = [
+  { label: "Hecha", value: POS_RETURN_STATUS.DONE },
+  { label: "Reembolso en proceso", value: POS_RETURN_STATUS.REFUND_PENDING },
+  { label: "Reembolso rechazado", value: POS_RETURN_STATUS.FAILED },
+];
+
+/** Card refunds: Mercado Pago accepts them up to 90 days after the charge. */
+export const POS_CARD_REFUND_MAX_DAYS = 90;

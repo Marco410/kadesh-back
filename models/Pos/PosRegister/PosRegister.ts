@@ -17,6 +17,12 @@ export default list({
     branch: relationship({ ref: "PosBranch.registers", many: false }),
     name: text({ validation: { isRequired: true } }),
     isActive: checkbox({ defaultValue: true }),
+    /**
+     * The card terminal this register charges on (Mercado Pago's "TYPE__SERIAL" id). Empty: card
+     * payments are typed by hand. Set only by `posSetRegisterTerminal`.
+     */
+    cardTerminalId: text({ isIndexed: true, db: { isNullable: true }, graphql: { omit: { create: true, update: true } } }),
+    cardTerminalLabel: text({ db: { isNullable: true }, graphql: { omit: { create: true, update: true } } }),
     createdAt: createdAtField(),
   },
 });
