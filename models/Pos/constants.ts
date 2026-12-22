@@ -137,6 +137,24 @@ export const POS_QTY_SCALE = 1000;
 /** Default VAT rate, in basis points (1600 = 16 %). Prices always include taxes. */
 export const POS_DEFAULT_TAX_BPS = 1600;
 
+/**
+ * How a business handles VAT (Configuración → Impuestos). Prices always include taxes.
+ * - itemized: charges VAT and the ticket shows it (IVA and IEPS apart);
+ * - included: charges VAT but the ticket does not break it down (common in RESICO);
+ * - none: does not charge VAT: every line is sold at 0 % and the ticket shows no taxes.
+ */
+export const POS_VAT_MODE = { ITEMIZED: "itemized", INCLUDED: "included", NONE: "none" } as const;
+export type PosVatMode = (typeof POS_VAT_MODE)[keyof typeof POS_VAT_MODE];
+export const POS_VAT_MODE_OPTIONS = [
+  { label: "Cobra IVA y lo desglosa", value: POS_VAT_MODE.ITEMIZED },
+  { label: "Cobra IVA sin desglosarlo", value: POS_VAT_MODE.INCLUDED },
+  { label: "No cobra IVA", value: POS_VAT_MODE.NONE },
+];
+/** Rates a business can pick for its new products: 16 % general, 8 % border region. */
+export const POS_VAT_DEFAULT_RATES = [1600, 800] as const;
+/** Rates a product can carry (plus «exento», a flag apart from 0 %). */
+export const POS_VAT_RATES = [1600, 800, 0] as const;
+
 export const POS_DEFAULT_TIME_ZONE = "America/Mexico_City";
 
 /** Rows per page in the generated API and in the custom queries. */
@@ -369,6 +387,7 @@ export const POS_ACTIVITY = {
   BRANCH_CHANGED: { key: "branch.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   REGISTER_CHANGED: { key: "register.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   BUSINESS_CHANGED: { key: "business.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  TAXES_CHANGED: { key: "taxes.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   LOYALTY_PROGRAM_CHANGED: { key: "loyalty.program_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   PLAN_CHANGED: { key: "billing.plan_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   CREDITS_PURCHASED: { key: "billing.credits_purchased", category: POS_ACTIVITY_CATEGORY.SETTINGS },

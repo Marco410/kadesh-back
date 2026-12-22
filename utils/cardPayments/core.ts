@@ -127,10 +127,10 @@ export function createErrorMessage(error: CardProviderError): string {
       return "La terminal tiene otro cobro pendiente. Cancélalo en la terminal y vuelve a intentar.";
     case "forbidden_checking_terminal_owner":
     case "terminal_not_found":
-      return "Esta terminal no pertenece a la cuenta de Mercado Pago conectada. Revísala en Panel → Cobro con tarjeta.";
+      return "Esta terminal no pertenece a la cuenta de Mercado Pago conectada. Revísala en Configuración → Cobro con tarjeta.";
     case "terminal_not_in_pdv_mode":
     case "terminal_not_integrated":
-      return "La terminal no está en modo integrado. Actívalo en Panel → Cobro con tarjeta.";
+      return "La terminal no está en modo integrado. Actívalo en Configuración → Cobro con tarjeta.";
     default:
       return `Mercado Pago no aceptó el cobro${error.message ? `: ${error.message}` : "."}`;
   }
@@ -237,7 +237,7 @@ export async function finalizeCharge(deps: ChargeDeps, charge: ChargeRow, source
       {
         finalizeAttempts: attempts,
         ...(review
-          ? { status: S.REVIEW, message: "La terminal cobró pero la venta no se pudo guardar. Revísala en Panel → Cobro con tarjeta.", resolvedAt: deps.now() }
+          ? { status: S.REVIEW, message: "La terminal cobró pero la venta no se pudo guardar. Revísala en Ventas → Cobros con tarjeta.", resolvedAt: deps.now() }
           : { message: "Cobro aprobado. Guardando la venta…" }),
         log: { at: deps.now().toISOString(), source, finalizeError: String((error as Error)?.message ?? error).slice(0, 300) },
       },

@@ -1,4 +1,5 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
+import { POS_DEFAULT_TAX_BPS, POS_VAT_MODE } from "../../models/Pos/constants";
 import { unwrap } from "./errors";
 
 /**
@@ -21,6 +22,10 @@ export const POS_BUSINESS_TYPEDEFS = `
     ticketQrLoyalty: Boolean!
     ticketQrUrl: String
     ticketQrLabel: String
+    "itemized | included | none: whether the business charges VAT and the ticket breaks it down."
+    vatMode: String!
+    "VAT of new products, in basis points (1600 or 800)."
+    defaultVatBps: Int!
   }
 `;
 
@@ -35,6 +40,8 @@ export const BUSINESS_SETTINGS_SELECT = {
   ticketQrLoyalty: true,
   ticketQrUrl: true,
   ticketQrLabel: true,
+  vatMode: true,
+  defaultVatBps: true,
 } as const;
 
 export const BRAND_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -50,6 +57,8 @@ type SettingsRow = {
   ticketQrLoyalty: boolean;
   ticketQrUrl: string;
   ticketQrLabel: string;
+  vatMode: string;
+  defaultVatBps: number;
 };
 
 export async function logoUrl(context: KeystoneContext, filename: string | null | undefined): Promise<string | null> {
@@ -79,6 +88,8 @@ export function businessInfo(
     ticketQrLoyalty: settings?.ticketQrLoyalty ?? true,
     ticketQrUrl: settings?.ticketQrUrl || null,
     ticketQrLabel: settings?.ticketQrLabel || null,
+    vatMode: settings?.vatMode || POS_VAT_MODE.ITEMIZED,
+    defaultVatBps: settings?.defaultVatBps ?? POS_DEFAULT_TAX_BPS,
   };
 }
 
@@ -89,4 +100,10 @@ export async function readBusinessInfo(context: KeystoneContext, prisma: any, co
   ]);
   const c = unwrap(company) as { name: string | null; logo_filename: string | null } | null;
   return businessInfo(c, unwrap(settings) as SettingsRow | null, await logoUrl(context, c?.logo_filename));
+}
+
+/** The VAT a new product gets when none is given (Configuración → Impuestos). Queries: 1. */
+export async function defaultVatBps(prisma: any, companyId: string): Promise<number> {
+  const row = unwrap(await prisma.posBusinessSettings.findUnique({ where: { key: companyId }, select: { defaultVatBps: true } })) as { defaultVatBps: number } | null;
+  return row?.defaultVatBps ?? POS_DEFAULT_TAX_BPS;
 }

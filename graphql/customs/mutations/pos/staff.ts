@@ -229,7 +229,7 @@ const resolver = {
       throw posRuleError("La contraseña no es correcta.", "bad_password");
     }
     const staff = unwrap(staffRow) as any;
-    if (!staff) throw posRuleError("Tu cuenta no tiene perfil en la caja. Agrégate en Panel → Personal o entra con un PIN.", "no_staff");
+    if (!staff) throw posRuleError("Tu cuenta no tiene perfil en la caja. Agrégate en Configuración → Personal y roles o entra con un PIN.", "no_staff");
     const branchIds: string[] = staff.branches.map((b: { id: string }) => b.id);
     if (branchIds.length && !branchIds.includes(register.branchId)) {
       throw posRuleError("No trabajas en la sucursal de esta caja.", "branch");

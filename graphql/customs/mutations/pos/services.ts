@@ -26,6 +26,7 @@ import {
   refreshServicePayment,
   sellService,
   ServicePaymentError,
+  storeOf,
   type ServiceDeps,
   type ServicePaymentRow,
 } from "../../../../utils/servicePayments/core";
@@ -112,9 +113,9 @@ const resolver = {
     const { actor, account, provider } = await sellerContext(context);
     rateLimit(actor.companyId);
     try {
-      const product = await findProduct(provider, productId);
+      const product = await findProduct(provider, storeOf(account), productId);
       if (!product.supportsDebtQuery) return { available: false, amountCents: null, dueDate: null, holderName: null };
-      const result = await provider.queryDebt({ reference: account.storeReference }, productId, reference.trim());
+      const result = await provider.queryDebt(storeOf(account), productId, reference.trim());
       if (!result.available) return { available: false, amountCents: null, dueDate: null, holderName: null };
       return { available: true, amountCents: result.amountCents, dueDate: result.dueDate, holderName: result.holderName };
     } catch (error) {
@@ -149,7 +150,7 @@ const resolver = {
 
     // The first operation of a business stores its row with the defaults, so payments link to it.
     const accountId = account.id ?? (await ensureServiceAccountRow(context, actor.companyId));
-    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, accountId), provider };
+    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, accountId), provider, apiKey: account.apiKey };
     let row: ServicePaymentRow;
     try {
       row = await sellService(deps, {
@@ -168,7 +169,7 @@ const resolver = {
     }
     // The balances the register shows, after the operation. Best effort: the sale already ended.
     const balance = await provider
-      .getBalance({ reference: account.storeReference })
+      .getBalance(storeOf(account))
       .then((b) => balanceInfo(b, account))
       .catch(() => null);
     return { payment: await paymentResult(context, actor, row), balance };
@@ -176,7 +177,7 @@ const resolver = {
 
   posServiceCheck: async (_root: unknown, { paymentId }: { paymentId: string }, context: KeystoneContext) => {
     const { actor, account, provider } = await sellerContext(context);
-    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, account.id), provider };
+    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, account.id), provider, apiKey: account.apiKey };
     const before = await deps.repo.findById(actor.companyId, paymentId);
     if (!before) throw posRuleError("No encontramos esa operación.", "not_found");
     const row = (await refreshServicePayment(deps, actor.companyId, paymentId)) ?? before;

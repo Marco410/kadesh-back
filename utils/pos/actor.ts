@@ -249,7 +249,7 @@ export async function authorizeAction(
     });
     throw posRuleError(
       hasKey && overCap
-        ? `Ese PIN autoriza descuentos de hasta ${cap} %. El tope se cambia en Panel → Personal.`
+        ? `Ese PIN autoriza descuentos de hasta ${cap} %. El tope se cambia en Configuración → Personal y roles.`
         : "Ese PIN no puede autorizar esta acción.",
       "bad_supervisor_pin",
     );

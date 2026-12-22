@@ -1,5 +1,5 @@
 import { list } from "@keystone-6/core";
-import { checkbox, integer, text } from "@keystone-6/core/fields";
+import { checkbox, integer, text, timestamp } from "@keystone-6/core/fields";
 import { isPlatformAdmin } from "../../../utils/access/tenant";
 import { clearServiceAccountCache } from "../../../utils/pos/servicePayments";
 import { POS_MAX_TAKE } from "../constants";
@@ -8,9 +8,14 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
 /**
  * A business's services and top-ups account with Red Nacional de Pagos (managed network). One per
  * business (`key` = company id). Services are on for every business: a business without a row
- * uses the defaults, and the row is created the first time it is saved. Kadesh's team turns it off
- * or types the store's reference with RNP and the recharge commission RNP pays the store (set by
- * its contract) from the company's Integrations tab in Negocios; the owner or a manager
+ * uses the defaults, and the row is created the first time it is saved.
+ *
+ * RNP registers each store: Kadesh sends the store's data and the commission assigned to it, and
+ * RNP answers with the store's reference and its own API key. Kadesh's team types both, the
+ * commission, and turns the service on or off from the company's Integrations tab in Negocios
+ * (`adminSavePosServiceAccount`). The API key is stored encrypted (AES-256-GCM,
+ * utils/helpers/encryption.ts): it is never returned by the API, never shown, never logged; only
+ * its last four characters are kept to tell keys apart. The owner or a manager
  * (`services.manage`) sets only the bill fee and the low-balance alerts
  * from the POS panel (`posSaveServiceSettings`). The store deposits its balance at RNP with that
  * reference: Kadesh never receives the money. Without a reference the store cannot sell with RNP
@@ -46,6 +51,22 @@ export default list({
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "El id del negocio: lo pone el servidor (uno por negocio)." },
     }),
     storeReference: text({ ui: { description: "Referencia de la tienda con RNP: con ella deposita su saldo. Vacía mientras no esté dada de alta." } }),
+    /** The store's own API key with RNP, encrypted. Written only by `adminSavePosServiceAccount`. */
+    apiKeyEnc: text({
+      db: { isNullable: true },
+      graphql: { omit: true },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } },
+    }),
+    apiKeyLast4: text({
+      db: { isNullable: true },
+      graphql: { omit: { create: true, update: true } },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "Últimos 4 caracteres de la API Key de RNP, para distinguirla." },
+    }),
+    apiKeySetAt: timestamp({
+      db: { isNullable: true },
+      graphql: { omit: { create: true, update: true } },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } },
+    }),
     isActive: checkbox({ defaultValue: true, ui: { description: "Servicios y recargas en la caja de este negocio (prendido por omisión)." } }),
     rechargeCommissionBps: integer({
       defaultValue: 0,

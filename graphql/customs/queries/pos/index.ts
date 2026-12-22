@@ -11,9 +11,10 @@ import activity from "./activity";
 import services from "./services";
 import cardPayments from "./cardPayments";
 import returns from "./returns";
+import taxes from "./taxes";
 
 /** Kadesh POS, read side. Shared types live in graphql/customs/mutations/pos/index.ts. */
-const modules = [context, catalog, sales, dashboard, billing, customers, loyalty, ai, quickKeys, activity, services, cardPayments, returns];
+const modules = [context, catalog, sales, dashboard, billing, customers, loyalty, ai, quickKeys, activity, services, cardPayments, returns, taxes];
 
 const posQueries = {
   typeDefs: modules.map((m) => m.typeDefs).join("\n"),

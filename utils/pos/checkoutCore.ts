@@ -12,6 +12,7 @@ import {
   POS_PRODUCT_TYPE,
   POS_QTY_SCALE,
   POS_SHIFT_STATUS,
+  POS_VAT_MODE,
   type PosPaymentMethod,
 } from "../../models/Pos/constants";
 import { POS_PERMISSION } from "../../models/Pos/permissions";
@@ -113,7 +114,7 @@ lines AS (
     "id" text, "variant" text, "name" text, "sku" text, "unit" text,
     "quantityMilli" int, "unitPriceCents" int, "unitCostCents" int,
     "taxBps" int, "iepsBps" int, "discountCents" int, "taxCents" int, "lineTotalCents" int,
-    "tracksStock" boolean
+    "tracksStock" boolean, "iepsCents" int, "vatExempt" boolean
   )
 ),
 pays AS (
@@ -190,11 +191,13 @@ sale AS (
   INSERT INTO "PosSale" (
     "id", "company", "folio", "clientUuid", "status",
     "subtotalCents", "taxCents", "discountCents", "totalCents", "changeCents",
-    "branch", "register", "shift", "staff", "authorizedBy", "customer", "loyaltyRedeemed"
+    "branch", "register", "shift", "staff", "authorizedBy", "customer", "loyaltyRedeemed", "iepsCents"
   )
   SELECT $6::text, $5::text, folio."folio", $7::text, 'paid',
     $8::int, $9::int, $10::int, $11::int, $12::int,
-    $4::text, $13::text, $14::text, $15::text, $16::text, $17::text, $26::boolean
+    $4::text, $13::text, $14::text, $15::text, $16::text, $17::text, $26::boolean,
+    -- Sales prepared before IEPS was kept apart (a charge waiting at the terminal) carry none.
+    (SELECT COALESCE(sum(COALESCE(l."iepsCents", 0)), 0)::int FROM lines l)
   FROM folio
   RETURNING "id", "folio", "createdAt"
 ),
@@ -202,11 +205,11 @@ items AS (
   INSERT INTO "PosSaleItem" (
     "id", "company", "sale", "variant", "name", "sku", "unit",
     "quantityMilli", "unitPriceCents", "unitCostCents", "taxBps", "iepsBps",
-    "discountCents", "taxCents", "lineTotalCents"
+    "discountCents", "taxCents", "lineTotalCents", "iepsCents", "vatExempt"
   )
   SELECT l."id", $5::text, sale."id", l."variant", l."name", l."sku", l."unit",
     l."quantityMilli", l."unitPriceCents", l."unitCostCents", l."taxBps", l."iepsBps",
-    l."discountCents", l."taxCents", l."lineTotalCents"
+    l."discountCents", l."taxCents", l."lineTotalCents", COALESCE(l."iepsCents", 0), COALESCE(l."vatExempt", false)
   FROM lines l CROSS JOIN sale
   RETURNING 1
 ),
@@ -300,7 +303,8 @@ export function validateCheckoutInput(input: CheckoutInput): void {
  * Reads and checks the sale; writes nothing. With `forCardCharge`, the caller sends the card part
  * to the terminal and saves the sale later (the open-charge check is the caller's).
  *
- * Queries: shift 1, variants + stock (+ customer, card, open card charge) in parallel; a PIN 1.
+ * Queries: shift 1, variants + stock + tax settings (+ customer, card, open card charge) in
+ * parallel; a PIN 1.
  */
 export async function prepareCheckout(
   context: KeystoneContext,
@@ -334,7 +338,7 @@ export async function prepareCheckout(
 
   const variantIds = [...new Set(input.lines.map((l) => l.variantId))];
   const customerId = input.customerId || null;
-  const [variants, stockRows, customerRow, cardRow, openCharge] = await Promise.all([
+  const [variants, stockRows, customerRow, cardRow, openCharge, taxRow] = await Promise.all([
     prisma.posVariant.findMany({
       where: { id: { in: variantIds }, companyId: actor.companyId },
       select: {
@@ -344,7 +348,7 @@ export async function prepareCheckout(
         priceCents: true,
         costCents: true,
         isActive: true,
-        product: { select: { name: true, unit: true, type: true, taxBps: true, iepsBps: true, sellWithoutStock: true, isActive: true } },
+        product: { select: { name: true, unit: true, type: true, taxBps: true, iepsBps: true, vatExempt: true, sellWithoutStock: true, isActive: true } },
       },
     }),
     prisma.posStock.findMany({
@@ -371,7 +375,10 @@ export async function prepareCheckout(
           where: { companyId: actor.companyId, clientUuid: input.clientUuid, status: { in: [...POS_CARD_CHARGE_OPEN, POS_CARD_CHARGE_STATUS.REVIEW] } },
           select: { id: true, status: true },
         }),
+    prisma.posBusinessSettings.findUnique({ where: { key: actor.companyId }, select: { vatMode: true } }),
   ]);
+  // A business that does not charge VAT sells every line at 0 % (IEPS stays as the product says).
+  const chargesVat = (unwrap(taxRow) as { vatMode: string } | null)?.vatMode !== POS_VAT_MODE.NONE;
   if (unwrap(openCharge)) {
     throw posRuleError("Esta venta tiene un cobro con tarjeta en la terminal. Espera su resultado o cancélalo antes de cobrar de otra forma.", "card_charge_open");
   }
@@ -416,11 +423,13 @@ export async function prepareCheckout(
     if (product.type !== POS_PRODUCT_TYPE.BULK && line.quantityMilli % POS_QTY_SCALE !== 0) {
       throw posRuleError(`«${product.name}» se vende por pieza: usa cantidades enteras.`, "fraction");
     }
+    const vatExempt = !!product.vatExempt;
+    const vatBps = chargesVat && !vatExempt ? (product.taxBps ?? 0) : 0;
     const priced = priceLine({
       unitPriceCents: variant.priceCents,
       quantityMilli: line.quantityMilli,
       discountCents: line.discountCents ?? 0,
-      vatBps: product.taxBps ?? 0,
+      vatBps,
       iepsBps: product.iepsBps ?? 0,
     });
     const name = variant.title ? `${product.name} ${variant.title}` : product.name;
@@ -433,10 +442,12 @@ export async function prepareCheckout(
       quantityMilli: line.quantityMilli,
       unitPriceCents: variant.priceCents,
       unitCostCents: variant.costCents ?? 0,
-      taxBps: product.taxBps ?? 0,
+      taxBps: vatBps,
       iepsBps: product.iepsBps ?? 0,
+      vatExempt,
       discountCents: priced.discountCents,
       taxCents: priced.taxCents,
+      iepsCents: priced.iepsCents,
       lineTotalCents: priced.lineTotalCents,
       tracksStock: tracksStock(product.type),
       grossCents: priced.grossCents,
@@ -506,7 +517,7 @@ export async function prepareCheckout(
         vatBps: l.taxBps,
         iepsBps: l.iepsBps,
       });
-      return { ...l, discountCents: repriced.discountCents, taxCents: repriced.taxCents, lineTotalCents: repriced.lineTotalCents };
+      return { ...l, discountCents: repriced.discountCents, taxCents: repriced.taxCents, iepsCents: repriced.iepsCents, lineTotalCents: repriced.lineTotalCents };
     });
     totals = sumSale(pricedLines.map((l) => ({ grossCents: l.grossCents, discountCents: l.discountCents, lineTotalCents: l.lineTotalCents, taxCents: l.taxCents })));
   }

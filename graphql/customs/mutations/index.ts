@@ -59,6 +59,7 @@ import toggleGoogleCalendarSelection from "./googleCalendar/toggleGoogleCalendar
 import setGoogleCalendarPushSettings from "./googleCalendar/setGoogleCalendarPushSettings";
 import trackEvents from "./activity/trackEvents";
 import adminCompanyOps from "./admin/companyOps";
+import adminPosServices from "./admin/posServices";
 import adminAccountControl from "./admin/accountControl";
 import adminAnimals from "./admin/animals";
 import adminPaws from "./admin/paws";
@@ -136,6 +137,7 @@ const customMutation = {
     ${setGoogleCalendarPushSettings.typeDefs}
     ${trackEvents.typeDefs}
     ${adminCompanyOps.typeDefs}
+    ${adminPosServices.typeDefs}
     ${adminAccountControl.typeDefs}
     ${adminAnimals.typeDefs}
     ${adminPaws.typeDefs}
@@ -212,6 +214,7 @@ const customMutation = {
     ${setGoogleCalendarPushSettings.definition}
     ${trackEvents.definition}
     ${adminCompanyOps.definition}
+    ${adminPosServices.definition}
     ${adminAccountControl.definition}
     ${adminAnimals.definition}
     ${adminPaws.definition}
@@ -288,6 +291,7 @@ const customMutation = {
     ...setGoogleCalendarPushSettings.resolver,
     ...trackEvents.resolver,
     ...adminCompanyOps.resolver,
+    ...adminPosServices.resolver,
     ...adminAccountControl.resolver,
     ...adminAnimals.resolver,
     ...adminPaws.resolver,
