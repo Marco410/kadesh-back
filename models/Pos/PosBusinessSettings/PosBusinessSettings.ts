@@ -1,5 +1,6 @@
 import { list } from "@keystone-6/core";
-import { checkbox, text } from "@keystone-6/core/fields";
+import { checkbox, integer, select, text } from "@keystone-6/core/fields";
+import { POS_DEFAULT_TAX_BPS, POS_VAT_MODE, POS_VAT_MODE_OPTIONS } from "../constants";
 import { posLedgerAccess } from "../../../utils/pos/access";
 import { createdAtField, posCompanyField, updatedAtField } from "../fields";
 
@@ -8,6 +9,7 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
  * `posSaveBusinessSettings`. `brandColor` paints the app and the on-screen ticket (null = Kadesh
  * carmine); the rest says what the printed ticket carries. The logo is `SaasCompany.logo` (the
  * same one Negocios shows), set with `posSetBusinessLogo`. Header and footer stay per branch.
+ * Taxes (`vatMode`, `defaultVatBps`) are written by `posSaveTaxSettings`.
  */
 export default list({
   access: posLedgerAccess,
@@ -31,6 +33,10 @@ export default list({
     /** QR at the foot otherwise: a link of the business (WhatsApp, Facebook, website). */
     ticketQrUrl: text(),
     ticketQrLabel: text(),
+    /** itemized | included | none: see POS_VAT_MODE. */
+    vatMode: select({ type: "string", options: POS_VAT_MODE_OPTIONS, defaultValue: POS_VAT_MODE.ITEMIZED, validation: { isRequired: true } }),
+    /** VAT of new products and imports, in basis points: 1600 or 800. */
+    defaultVatBps: integer({ defaultValue: POS_DEFAULT_TAX_BPS, validation: { isRequired: true } }),
     createdAt: createdAtField(),
     updatedAt: updatedAtField(),
   },

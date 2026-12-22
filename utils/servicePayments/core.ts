@@ -16,6 +16,7 @@ import {
   ProviderNotReadyError,
   ProviderUnreachableError,
   type ProviderBalance,
+  type ProviderStore,
   type ServicePaymentProvider,
   type ServiceProduct,
   type ServiceProductType,
@@ -44,12 +45,19 @@ export type ServiceAccount = {
   id: string | null;
   companyId: string;
   storeReference: string;
+  /** The store's own API key with the provider, decrypted in memory for the call. Null with the mock. */
+  apiKey: string | null;
   isActive: boolean;
   rechargeCommissionBps: number;
   billFeeCents: number;
   lowRechargesCents: number;
   lowServicesCents: number;
 };
+
+/** The store as the provider sees it: its reference and its own API key. */
+export function storeOf(account: Pick<ServiceAccount, "storeReference" | "apiKey">): ProviderStore {
+  return { reference: account.storeReference, apiKey: account.apiKey };
+}
 
 export type ProviderLogEntry = { at: string; kind: "sell" | "status"; request: unknown; response: unknown };
 
@@ -126,6 +134,11 @@ export interface ServicePaymentRepo {
 export type ServiceDeps = {
   repo: ServicePaymentRepo;
   provider: ServicePaymentProvider;
+  /**
+   * The business's API key with the provider (decrypted, in memory only), for the status checks
+   * of its stored operations. Null with the mock.
+   */
+  apiKey: string | null;
   now?: () => Date;
   /** Tests shorten the waits. */
   timeouts?: { sellMs?: number; statusMs?: number };
@@ -182,8 +195,8 @@ export function availableFor(type: ServiceProductType, balance: ProviderBalance)
   return balanceKindOf(type) === "services" ? balance.servicesCents : balance.rechargesCents;
 }
 
-export async function findProduct(provider: ServicePaymentProvider, productId: string): Promise<ServiceProduct> {
-  const product = (await getServiceCatalog(provider)).find((p) => p.id === productId);
+export async function findProduct(provider: ServicePaymentProvider, store: ProviderStore, productId: string): Promise<ServiceProduct> {
+  const product = (await getServiceCatalog(provider, store)).find((p) => p.id === productId);
   if (!product) throw new ServicePaymentError("Ese producto ya no está disponible. Elige otro.", "no_product");
   return product;
 }
@@ -226,9 +239,9 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
 
   // 2. Product, amount and reference, checked here (never trusting the register).
   const reference = req.reference.trim();
-  const product = await findProduct(provider, req.productId);
+  const store = storeOf(account);
+  const product = await findProduct(provider, store, req.productId);
   validateOperation(product, reference, req.amountCents);
-  const store = { reference: account.storeReference };
 
   // 3. The balance that pays it, before anything is recorded.
   let balance: ProviderBalance;
@@ -347,7 +360,7 @@ export async function checkServicePayment(
   let result: StatusResult | null = null;
   let failure: unknown = null;
   try {
-    result = await deps.provider.getStatus({ reference: row.storeReference }, row.externalId, { timeoutMs: deps.timeouts?.statusMs ?? POS_SERVICE_STATUS_TIMEOUT_MS });
+    result = await deps.provider.getStatus({ reference: row.storeReference, apiKey: deps.apiKey }, row.externalId, { timeoutMs: deps.timeouts?.statusMs ?? POS_SERVICE_STATUS_TIMEOUT_MS });
   } catch (error) {
     failure = error;
   }

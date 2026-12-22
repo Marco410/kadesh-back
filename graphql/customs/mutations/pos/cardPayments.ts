@@ -223,7 +223,7 @@ const resolver = {
     if (!shift?.registerId || !shift.branchId) throw posRuleError("No encontramos el turno de esta caja.", "no_shift");
     requireBranch(actor, shift.branchId);
     const terminalId = shift.register?.cardTerminalId;
-    if (!terminalId) throw posRuleError("Esta caja no tiene terminal asignada. Asígnala en Panel → Cobro con tarjeta.", "no_terminal");
+    if (!terminalId) throw posRuleError("Esta caja no tiene terminal asignada. Asígnala en Configuración → Cobro con tarjeta.", "no_terminal");
     const account = await loadCardAccount(context, actor.companyId);
     if (!account.connected || !account.id) throw posRuleError("La cuenta de Mercado Pago no está conectada. Cobra con tarjeta en otra terminal o conéctala en el panel.", "not_connected");
     if (!attemptsPerRegister.hit(shift.registerId).ok) throw posRuleError("Demasiados cobros seguidos. Espera un minuto.", "rate_limited");

@@ -16,8 +16,14 @@ export function balanceKindOf(type: ServiceProductType): ServiceBalanceKind {
   return type === "bill" ? "services" : "recharges";
 }
 
-/** The store as the provider knows it. */
-export type ProviderStore = { reference: string };
+/**
+ * The store as the provider knows it. RNP gives each store its own API key when it registers it
+ * (Kadesh sends the store's data and commission; RNP answers with the reference and the key), and
+ * every call goes with the key of the store it is for. `apiKey` is decrypted only in memory, for
+ * the call: it is never stored in a request log, never sent to the front and never printed. The
+ * mock needs none (null).
+ */
+export type ProviderStore = { reference: string; apiKey: string | null };
 
 export type ServiceProduct = {
   id: string;
@@ -70,7 +76,8 @@ export type SellInput = { productId: string; reference: string; amountCents: num
 export interface ServicePaymentProvider {
   readonly name: "mock" | "rnp";
   getBalance(store: ProviderStore): Promise<ProviderBalance>;
-  getCatalog(): Promise<ServiceProduct[]>;
+  /** Asked with the credentials of the store that needs it; cached for every store (provider.ts). */
+  getCatalog(store: ProviderStore): Promise<ServiceProduct[]>;
   /** Optional per product: `{ available: false }` when the biller does not support it. */
   queryDebt(store: ProviderStore, productId: string, reference: string): Promise<DebtResult>;
   /** Sends the operation. A timeout or a network error is thrown as `ProviderUnreachableError`. */

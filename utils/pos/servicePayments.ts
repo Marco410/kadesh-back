@@ -10,6 +10,7 @@ import {
   type ServicePaymentRepo,
   type ServicePaymentRow,
 } from "../servicePayments/core";
+import { decrypt } from "../helpers/encryption";
 import { MockProvider } from "../servicePayments/mockProvider";
 import { getServiceProvider } from "../servicePayments/provider";
 import type { ProviderBalance, ServiceProduct } from "../servicePayments/types";
@@ -123,9 +124,13 @@ export function clearServiceAccountCache(companyId?: string | null): void {
 /**
  * A business's services settings as stored, or the defaults when it has no row yet: services are on
  * for every business unless Kadesh's team turns them off. `id` is null until the first save, and
- * `storeReference` is null until Kadesh types the store's reference with RNP.
+ * `storeReference` and `apiKeyEnc` are null until Kadesh types what RNP gave the store. The cache
+ * keeps the API key encrypted: it is decrypted only for a call (`withCredentials`).
  */
-export type StoredServiceAccount = Omit<ServiceAccount, "storeReference"> & { storeReference: string | null };
+export type StoredServiceAccount = Omit<ServiceAccount, "storeReference" | "apiKey"> & {
+  storeReference: string | null;
+  apiKeyEnc: string | null;
+};
 
 export const DEFAULT_SERVICE_ACCOUNT = {
   isActive: true,
@@ -149,6 +154,7 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
       select: {
         id: true,
         storeReference: true,
+        apiKeyEnc: true,
         isActive: true,
         rechargeCommissionBps: true,
         billFeeCents: true,
@@ -158,8 +164,8 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
     }),
   ) as Omit<StoredServiceAccount, "companyId"> | null;
   const account: StoredServiceAccount = row
-    ? { ...row, companyId, storeReference: row.storeReference?.trim() || null }
-    : { id: null, companyId, storeReference: null, ...DEFAULT_SERVICE_ACCOUNT };
+    ? { ...row, companyId, storeReference: row.storeReference?.trim() || null, apiKeyEnc: row.apiKeyEnc || null }
+    : { id: null, companyId, storeReference: null, apiKeyEnc: null, ...DEFAULT_SERVICE_ACCOUNT };
   if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.clear();
   accountCache.set(companyId, { at: Date.now(), account });
   return account;
@@ -175,19 +181,40 @@ export async function requireServicesOn(context: KeystoneContext, companyId: str
 }
 
 /**
- * The business's account, ready to talk to the provider: on, and with the store's reference with
- * RNP. The mock needs no real reference, so outside production every business can try it.
+ * The store's reference and its own API key, ready for a call, or null when RNP has not registered
+ * it yet (no reference or no key) or the stored key cannot be read. The mock needs neither, so
+ * outside production every business can try it. The key is never logged: a failure says only
+ * which business.
+ */
+export function withCredentials(account: StoredServiceAccount): ServiceAccount | null {
+  const { apiKeyEnc, ...rest } = account;
+  if (getServiceProvider() instanceof MockProvider) {
+    return { ...rest, storeReference: account.storeReference ?? `MOCK-${account.companyId}`, apiKey: null };
+  }
+  if (!account.storeReference || !apiKeyEnc) return null;
+  let apiKey: string;
+  try {
+    apiKey = decrypt(apiKeyEnc);
+  } catch {
+    console.error("[services] the stored API key cannot be decrypted", { companyId: account.companyId });
+    return null;
+  }
+  return { ...rest, storeReference: account.storeReference, apiKey };
+}
+
+/**
+ * The business's account, ready to talk to the provider: on, and with the reference and API key
+ * RNP gave the store.
  */
 export async function requireServiceAccount(context: KeystoneContext, companyId: string): Promise<ServiceAccount> {
-  const account = await requireServicesOn(context, companyId);
-  const reference = account.storeReference ?? (getServiceProvider() instanceof MockProvider ? `MOCK-${companyId}` : null);
-  if (!reference) {
+  const account = withCredentials(await requireServicesOn(context, companyId));
+  if (!account) {
     throw posRuleError(
       "Tu tienda aún no tiene su referencia de servicios. Escríbenos a soporte para activarla.",
       "services_not_registered",
     );
   }
-  return { ...account, storeReference: reference };
+  return account;
 }
 
 /** The business's row, created with the defaults the first time it is saved. Returns its id. */
@@ -217,9 +244,11 @@ export async function reconcileOnRead(
   try {
     const provider = getServiceProvider();
     if (!provider) return;
-    const account = await loadServiceAccount(context, companyId);
-    if (!servicesAvailable(account)) return;
-    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider };
+    const stored = await loadServiceAccount(context, companyId);
+    if (!servicesAvailable(stored)) return;
+    const account = withCredentials(stored);
+    if (!account) return;
+    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider, apiKey: account.apiKey };
     await reconcileServicePayments(deps, companyId, new Date(), POS_SERVICE_RECONCILE_TAKE, options);
   } catch (error) {
     console.error("[reconcileOnRead]", error);

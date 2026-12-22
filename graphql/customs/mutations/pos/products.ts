@@ -3,7 +3,6 @@ import type { KeystoneContext } from "@keystone-6/core/types";
 import { counted, logPosActivity, mxn } from "../../../../utils/pos/activity";
 import { POS_ACTIVITY } from "../../../../models/Pos/constants";
 import {
-  POS_DEFAULT_TAX_BPS,
   POS_IMPORT_MAX_ROWS,
   POS_PRODUCT_TYPE,
   POS_PRODUCT_TYPE_OPTIONS,
@@ -15,6 +14,7 @@ import { normalizeSearchText } from "../../../../utils/helpers/normalizeSearchTe
 import { isUniqueViolation } from "../../../../utils/store/orders";
 import { authorizeAction, requireBranch, requirePosActor, requirePosPermission } from "../../../../utils/pos/actor";
 import { assertPosWritable } from "../../../../utils/pos/app";
+import { defaultVatBps } from "../../../../utils/pos/business";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { applyStockChange } from "../../../../utils/pos/stock";
 import { stockForVariants, toCatalogItem, VARIANT_CATALOG_SELECT } from "../../../../utils/pos/catalog";
@@ -61,6 +61,8 @@ const typeDefs = `
     unit: String
     taxBps: Int
     iepsBps: Int
+    "Exempt from VAT (not 0 %): taxBps is stored as 0."
+    vatExempt: Boolean
     satProductKey: String
     satUnitKey: String
     sellWithoutStock: Boolean
@@ -86,6 +88,8 @@ const typeDefs = `
     unit: String
     type: String
     taxBps: Int
+    "Exempt from VAT (the file said «exento»)."
+    vatExempt: Boolean
     "Initial stock in thousandths (only for new products)."
     stockMilli: Int
     minMilli: Int
@@ -140,6 +144,7 @@ type ProductInput = {
   unit?: string | null;
   taxBps?: number | null;
   iepsBps?: number | null;
+  vatExempt?: boolean | null;
   satProductKey?: string | null;
   satUnitKey?: string | null;
   sellWithoutStock?: boolean | null;
@@ -225,7 +230,7 @@ const resolver = {
         nameSearch: normalizeSearchText(name),
         type,
         unit: args.unit || (type === POS_PRODUCT_TYPE.BULK ? "kg" : type === POS_PRODUCT_TYPE.SERVICE ? "serv" : "pz"),
-        taxBps: POS_DEFAULT_TAX_BPS,
+        taxBps: await defaultVatBps(prisma, companyId),
         needsReview: true,
         variants: {
           create: [
@@ -304,13 +309,16 @@ const resolver = {
     if (isUpdate && !unwrap(existing)) throw posRuleError("No encontramos ese producto.", "no_product");
     const existingVariantIds = new Set<string>(((unwrap(existing) as any)?.variants ?? []).map((v: { id: string }) => v.id));
 
+    const vatExempt = !!input.vatExempt;
+    const taxBps = vatExempt ? 0 : (input.taxBps ?? (await defaultVatBps(prisma, companyId)));
     const productData: Record<string, unknown> = {
       name,
       nameSearch: normalizeSearchText(name),
       description: (input.description ?? "").slice(0, 2000),
       ...(input.type ? { type: input.type } : {}),
       ...(input.unit ? { unit: input.unit } : {}),
-      taxBps: input.taxBps ?? POS_DEFAULT_TAX_BPS,
+      taxBps,
+      vatExempt,
       iepsBps: input.iepsBps ?? 0,
       satProductKey: (input.satProductKey ?? "").slice(0, 20),
       satUnitKey: (input.satUnitKey ?? "").slice(0, 10),
@@ -423,12 +431,14 @@ const resolver = {
       unit: string;
       type: string;
       taxBps: number;
+      vatExempt: boolean;
       stockMilli: number;
       // The file gave a stock (0 included): that is a count, so the product does not stay "sin contar".
       stockGiven: boolean;
       minMilli: number;
     };
     const clean: Clean[] = [];
+    const defaultTax = await defaultVatBps(prisma, companyId);
     const seenSku = new Set<string>();
     const seenCode = new Set<string>();
     rows.forEach((r, i) => {
@@ -453,7 +463,8 @@ const resolver = {
         brand: String(r.brand ?? "").trim().slice(0, 80) || null,
         unit: r.unit && UNITS.has(r.unit) ? r.unit : type === POS_PRODUCT_TYPE.SERVICE ? "serv" : "pz",
         type,
-        taxBps: Number.isInteger(r.taxBps) && r.taxBps >= 0 && r.taxBps <= 10_000 ? r.taxBps : POS_DEFAULT_TAX_BPS,
+        taxBps: r.vatExempt ? 0 : Number.isInteger(r.taxBps) && r.taxBps >= 0 && r.taxBps <= 10_000 ? r.taxBps : defaultTax,
+        vatExempt: !!r.vatExempt,
         stockMilli: Number.isInteger(r.stockMilli) && r.stockMilli > 0 && type !== POS_PRODUCT_TYPE.SERVICE ? r.stockMilli : 0,
         stockGiven: Number.isInteger(r.stockMilli) && r.stockMilli >= 0 && type !== POS_PRODUCT_TYPE.SERVICE,
         minMilli: Number.isInteger(r.minMilli) && r.minMilli > 0 ? r.minMilli : 0,
@@ -526,6 +537,7 @@ const resolver = {
             type: c.type,
             unit: c.unit,
             taxBps: c.taxBps,
+            vatExempt: c.vatExempt,
             categoryId: c.category ? categoryIds.get(c.category) ?? null : null,
             brandId: c.brand ? brandIds.get(c.brand) ?? null : null,
           });

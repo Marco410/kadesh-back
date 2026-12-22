@@ -32,7 +32,9 @@ export default list({
     clientUuid: text({ isIndexed: "unique", validation: { isRequired: true } }),
     status: select({ type: "string", options: POS_SALE_STATUS_OPTIONS, defaultValue: POS_SALE_STATUS.PAID, validation: { isRequired: true } }),
     subtotalCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
+    /** IVA + IEPS inside the total; `iepsCents` is the IEPS part (IVA = taxCents − iepsCents). */
     taxCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
+    iepsCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
     discountCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
     totalCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
     changeCents: integer({ defaultValue: 0, validation: { isRequired: true } }),

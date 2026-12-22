@@ -46,5 +46,5 @@ export function posCardSettingsUrl(result: "connected" | "error", reason?: strin
     // keep the local default
   }
   const params = new URLSearchParams({ mp: result, ...(reason ? { reason } : {}) });
-  return `${base}/panel/tarjeta?${params.toString()}`;
+  return `${base}/panel/configuracion/tarjeta?${params.toString()}`;
 }

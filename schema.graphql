@@ -7355,6 +7355,7 @@ type PosProduct {
   unit: String
   taxBps: Int
   iepsBps: Int
+  vatExempt: Boolean
   satProductKey: String
   satUnitKey: String
   sellWithoutStock: Boolean
@@ -7386,6 +7387,7 @@ input PosProductWhereInput {
   unit: StringFilter
   taxBps: IntFilter
   iepsBps: IntFilter
+  vatExempt: BooleanFilter
   satProductKey: StringFilter
   satUnitKey: StringFilter
   sellWithoutStock: BooleanFilter
@@ -7413,6 +7415,7 @@ input PosProductOrderByInput {
   unit: OrderDirection
   taxBps: OrderDirection
   iepsBps: OrderDirection
+  vatExempt: OrderDirection
   satProductKey: OrderDirection
   satUnitKey: OrderDirection
   sellWithoutStock: OrderDirection
@@ -7430,6 +7433,7 @@ input PosProductUpdateInput {
   unit: String
   taxBps: Int
   iepsBps: Int
+  vatExempt: Boolean
   satProductKey: String
   satUnitKey: String
   sellWithoutStock: Boolean
@@ -7473,6 +7477,7 @@ input PosProductCreateInput {
   unit: String
   taxBps: Int
   iepsBps: Int
+  vatExempt: Boolean
   satProductKey: String
   satUnitKey: String
   sellWithoutStock: Boolean
@@ -8024,6 +8029,7 @@ type PosSale {
   status: String
   subtotalCents: Int
   taxCents: Int
+  iepsCents: Int
   discountCents: Int
   totalCents: Int
   changeCents: Int
@@ -8065,6 +8071,7 @@ input PosSaleWhereInput {
   status: StringFilter
   subtotalCents: IntFilter
   taxCents: IntFilter
+  iepsCents: IntFilter
   discountCents: IntFilter
   totalCents: IntFilter
   changeCents: IntFilter
@@ -8117,6 +8124,7 @@ input PosSaleOrderByInput {
   status: OrderDirection
   subtotalCents: OrderDirection
   taxCents: OrderDirection
+  iepsCents: OrderDirection
   discountCents: OrderDirection
   totalCents: OrderDirection
   changeCents: OrderDirection
@@ -8134,6 +8142,7 @@ input PosSaleUpdateInput {
   status: String
   subtotalCents: Int
   taxCents: Int
+  iepsCents: Int
   discountCents: Int
   totalCents: Int
   changeCents: Int
@@ -8199,6 +8208,7 @@ input PosSaleCreateInput {
   status: String
   subtotalCents: Int
   taxCents: Int
+  iepsCents: Int
   discountCents: Int
   totalCents: Int
   changeCents: Int
@@ -8258,6 +8268,8 @@ type PosSaleItem {
   iepsBps: Int
   discountCents: Int
   taxCents: Int
+  iepsCents: Int
+  vatExempt: Boolean
   lineTotalCents: Int
   returnedMilli: Int
 }
@@ -8284,6 +8296,8 @@ input PosSaleItemWhereInput {
   iepsBps: IntNullableFilter
   discountCents: IntNullableFilter
   taxCents: IntNullableFilter
+  iepsCents: IntFilter
+  vatExempt: BooleanFilter
   lineTotalCents: IntFilter
   returnedMilli: IntFilter
 }
@@ -8300,6 +8314,8 @@ input PosSaleItemOrderByInput {
   iepsBps: OrderDirection
   discountCents: OrderDirection
   taxCents: OrderDirection
+  iepsCents: OrderDirection
+  vatExempt: OrderDirection
   lineTotalCents: OrderDirection
   returnedMilli: OrderDirection
 }
@@ -8318,6 +8334,8 @@ input PosSaleItemUpdateInput {
   iepsBps: Int
   discountCents: Int
   taxCents: Int
+  iepsCents: Int
+  vatExempt: Boolean
   lineTotalCents: Int
 }
 
@@ -8340,6 +8358,8 @@ input PosSaleItemCreateInput {
   iepsBps: Int
   discountCents: Int
   taxCents: Int
+  iepsCents: Int
+  vatExempt: Boolean
   lineTotalCents: Int
 }
 
@@ -9078,6 +9098,8 @@ type PosBusinessSettings {
   ticketQrLoyalty: Boolean
   ticketQrUrl: String
   ticketQrLabel: String
+  vatMode: String
+  defaultVatBps: Int
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -9104,6 +9126,8 @@ input PosBusinessSettingsWhereInput {
   ticketQrLoyalty: BooleanFilter
   ticketQrUrl: StringFilter
   ticketQrLabel: StringFilter
+  vatMode: StringFilter
+  defaultVatBps: IntFilter
   createdAt: DateTimeNullableFilter
   updatedAt: DateTimeNullableFilter
 }
@@ -9121,6 +9145,8 @@ input PosBusinessSettingsOrderByInput {
   ticketQrLoyalty: OrderDirection
   ticketQrUrl: OrderDirection
   ticketQrLabel: OrderDirection
+  vatMode: OrderDirection
+  defaultVatBps: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
 }
@@ -9138,6 +9164,8 @@ input PosBusinessSettingsUpdateInput {
   ticketQrLoyalty: Boolean
   ticketQrUrl: String
   ticketQrLabel: String
+  vatMode: String
+  defaultVatBps: Int
 }
 
 input PosBusinessSettingsUpdateArgs {
@@ -9158,6 +9186,8 @@ input PosBusinessSettingsCreateInput {
   ticketQrLoyalty: Boolean
   ticketQrUrl: String
   ticketQrLabel: String
+  vatMode: String
+  defaultVatBps: Int
 }
 
 type PosActivity {
@@ -9370,6 +9400,8 @@ type PosServiceAccount {
   company: SaasCompany
   key: String
   storeReference: String
+  apiKeyLast4: String
+  apiKeySetAt: DateTime
   isActive: Boolean
   rechargeCommissionBps: Int
   billFeeCents: Int
@@ -9392,6 +9424,8 @@ input PosServiceAccountWhereInput {
   company: SaasCompanyWhereInput
   key: StringFilter
   storeReference: StringFilter
+  apiKeyLast4: StringNullableFilter
+  apiKeySetAt: DateTimeNullableFilter
   isActive: BooleanFilter
   rechargeCommissionBps: IntFilter
   billFeeCents: IntFilter
@@ -9405,6 +9439,8 @@ input PosServiceAccountOrderByInput {
   id: OrderDirection
   key: OrderDirection
   storeReference: OrderDirection
+  apiKeyLast4: OrderDirection
+  apiKeySetAt: OrderDirection
   isActive: OrderDirection
   rechargeCommissionBps: OrderDirection
   billFeeCents: OrderDirection
@@ -17318,6 +17354,7 @@ type Mutation {
   trackEvents(events: [TrackEventInput!]!): TrackEventsResult!
   adminExtendTrial(companyId: ID!, days: Int, until: String): AdminOpsActionResult!
   adminSetCompanyAccountManager(companyId: ID!, userId: ID): AdminOpsActionResult!
+  adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
   adminSetCompanySuspension(companyId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminSetUserSuspension(userId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminRevokeSessions(userId: ID, companyId: ID): AdminControlResult!
@@ -17453,6 +17490,10 @@ type Mutation {
   posCancelCardCharge(id: ID!): PosCardChargeView!
   posSimulateCardCharge(id: ID!, status: String!): PosCardChargeView!
   posReturnSale(input: PosReturnSaleInput!): PosReturnResult!
+  posSaveTaxSettings(input: PosTaxSettingsInput!): PosBusinessInfo!
+
+  """How many products changed."""
+  posApplyVatRate(input: PosApplyVatRateInput!): Int!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -18130,6 +18171,7 @@ type Query {
   posCardChargeStatus(id: ID!, withTicket: Boolean): PosCardChargeView!
   posCardChargesReport(filter: PosCardChargesFilter, take: Int, skip: Int, forExport: Boolean): PosCardChargesReport!
   posReturnsOfSale(saleId: ID!): [PosSaleReturnView!]!
+  posVatReport(from: String!, to: String!): [PosVatReportRow!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -19360,7 +19402,12 @@ type PosTicket {
   status: String!
   createdAt: String!
   subtotalCents: Int!
+
+  """IVA + IEPS inside the total."""
   taxCents: Int!
+
+  """The IEPS part of taxCents (IVA = taxCents - iepsCents)."""
+  iepsCents: Int!
   discountCents: Int!
   totalCents: Int!
   changeCents: Int!
@@ -19655,6 +19702,14 @@ type PosBusinessInfo {
   ticketQrLoyalty: Boolean!
   ticketQrUrl: String
   ticketQrLabel: String
+
+  """
+  itemized | included | none: whether the business charges VAT and the ticket breaks it down.
+  """
+  vatMode: String!
+
+  """VAT of new products, in basis points (1600 or 800)."""
+  defaultVatBps: Int!
 }
 
 type PosServiceProduct {
@@ -19973,6 +20028,9 @@ input PosProductInput {
   unit: String
   taxBps: Int
   iepsBps: Int
+
+  """Exempt from VAT (not 0 %): taxBps is stored as 0."""
+  vatExempt: Boolean
   satProductKey: String
   satUnitKey: String
   sellWithoutStock: Boolean
@@ -19998,6 +20056,9 @@ input PosImportRowInput {
   unit: String
   type: String
   taxBps: Int
+
+  """Exempt from VAT (the file said «exento»)."""
+  vatExempt: Boolean
 
   """Initial stock in thousandths (only for new products)."""
   stockMilli: Int
@@ -20242,6 +20303,23 @@ type PosReturnResult {
   status: String!
   totalCents: Int!
   message: String
+}
+
+input PosTaxSettingsInput {
+  """itemized | included | none"""
+  vatMode: String!
+
+  """1600 or 800"""
+  defaultVatBps: Int!
+}
+
+input PosApplyVatRateInput {
+  """1600, 800 or 0. Ignored when exempt."""
+  taxBps: Int!
+  exempt: Boolean!
+
+  """Only this category's products; null for all."""
+  categoryId: ID
 }
 
 input StartDonationInput {
@@ -20791,6 +20869,38 @@ type TrackEventsResult {
 type AdminOpsActionResult {
   success: Boolean!
   message: String!
+}
+
+"""
+A store's services account as Kadesh's team sees it. Never carries the API key.
+"""
+type AdminPosServiceAccount {
+  id: ID!
+  isActive: Boolean!
+  storeReference: String
+  rechargeCommissionBps: Int!
+  billFeeCents: Int!
+  hasApiKey: Boolean!
+  apiKeyLast4: String
+  apiKeySetAt: String
+  updatedAt: String
+}
+
+input AdminPosServiceAccountInput {
+  companyId: ID!
+  isActive: Boolean!
+
+  """The reference RNP gave the store. Empty while it is not registered."""
+  storeReference: String
+
+  """Commission RNP pays the store on top-ups, in basis points (500 = 5 %)."""
+  rechargeCommissionBps: Int!
+
+  """A new API key from RNP. Leave it out to keep the stored one."""
+  apiKey: String
+
+  """Removes the stored API key (the store stops selling with RNP)."""
+  removeApiKey: Boolean
 }
 
 type AdminControlResult {
@@ -23989,6 +24099,22 @@ type PosSaleReturnView {
   staffName: String
   authorizedByName: String
   items: [PosReturnItem!]!
+}
+
+type PosVatReportRow {
+  """YYYY-MM"""
+  month: String!
+
+  """Basis points of VAT: 1600, 800 or 0."""
+  taxBps: Int!
+
+  """Exempt, as opposed to 0 %."""
+  exempt: Boolean!
+  salesCount: Int!
+  baseCents: Int!
+  iepsCents: Int!
+  vatCents: Int!
+  totalCents: Int!
 }
 
 type DonationWallEntry {

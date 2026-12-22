@@ -294,7 +294,7 @@ const resolver = {
     await assertPosWritable(context, actor.companyId);
     const prisma = posPrisma(context);
     const program = await loadLoyaltyProgram(prisma, actor.companyId);
-    if (!program?.isActive) throw posRuleError("Primero activa la tarjeta de lealtad en Panel → Lealtad.", "no_program");
+    if (!program?.isActive) throw posRuleError("Primero activa la tarjeta de lealtad en Configuración → Tarjeta de lealtad.", "no_program");
     const card = await enroll(prisma, actor.companyId, program, args);
     return toCardInfo(card, program, await rewardVariantName(prisma, program));
   },
