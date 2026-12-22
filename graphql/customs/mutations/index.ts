@@ -11,6 +11,7 @@ import remainingCredits from "./subcription/remainingCredits";
 import purchaseCredits from "./credits/purchaseCredits";
 import grantAdminCredits from "./credits/grantAdminCredits";
 import updatePlanFeatureCatalog from "./saas/updatePlanFeatureCatalog";
+import companyBilling from "./saas/companyBilling";
 import sendTestEmail from "./sendTestEmail";
 import sendAdminBroadcastEmail from "./sendAdminBroadcastEmail";
 import updateCompanyAiSettings from "./ai/updateCompanyAiSettings";
@@ -28,6 +29,7 @@ import closeAnimalReport from "./pet/closeAnimalReport";
 import animalSightings from "./pet/animalSightings";
 import petPaws from "./pet/paws";
 import storeMutations from "./store";
+import posMutations from "./pos";
 import startDonation from "./donations/startDonation";
 import settleDonation from "./donations/settleDonation";
 import sendAnimalFollowUps from "./pet/sendAnimalFollowUps";
@@ -69,6 +71,7 @@ import markAllNotificationsRead from "./notifications/markAllNotificationsRead";
 import pushTokens from "./notifications/pushTokens";
 import deleteMyAccount from "./account/deleteMyAccount";
 import moderation from "./moderation/moderation";
+import requestServiceDiagnosis from "./services/requestServiceDiagnosis";
 
 const customMutation = {
   typeDefs: `
@@ -85,6 +88,7 @@ const customMutation = {
     ${purchaseCredits.typeDefs}
     ${grantAdminCredits.typeDefs}
     ${updatePlanFeatureCatalog.typeDefs}
+    ${companyBilling.typeDefs}
     ${sendTestEmail.typeDefs}
     ${sendAdminBroadcastEmail.typeDefs}
     ${updateCompanyAiSettings.typeDefs}
@@ -102,6 +106,7 @@ const customMutation = {
     ${animalSightings.typeDefs}
     ${petPaws.typeDefs}
     ${storeMutations.typeDefs}
+    ${posMutations.typeDefs}
     ${startDonation.typeDefs}
     ${settleDonation.typeDefs}
     ${sendAnimalFollowUps.typeDefs}
@@ -143,6 +148,7 @@ const customMutation = {
     ${pushTokens.typeDefs}
     ${deleteMyAccount.typeDefs}
     ${moderation.typeDefs}
+    ${requestServiceDiagnosis.typeDefs}
   `,
   definitions: `
     ${authenticateUserWithGoogle.definition}
@@ -158,6 +164,7 @@ const customMutation = {
     ${purchaseCredits.definition}
     ${grantAdminCredits.definition}
     ${updatePlanFeatureCatalog.definition}
+    ${companyBilling.definition}
     ${sendTestEmail.definition}
     ${sendAdminBroadcastEmail.definition}
     ${updateCompanyAiSettings.definition}
@@ -175,6 +182,7 @@ const customMutation = {
     ${animalSightings.definition}
     ${petPaws.definition}
     ${storeMutations.definition}
+    ${posMutations.definition}
     ${startDonation.definition}
     ${settleDonation.definition}
     ${sendAnimalFollowUps.definition}
@@ -216,6 +224,7 @@ const customMutation = {
     ${pushTokens.definition}
     ${deleteMyAccount.definition}
     ${moderation.definition}
+    ${requestServiceDiagnosis.definition}
   `,
   resolvers: {
     ...authenticateUserWithGoogle.resolver,
@@ -231,6 +240,7 @@ const customMutation = {
     ...purchaseCredits.resolver,
     ...grantAdminCredits.resolver,
     ...updatePlanFeatureCatalog.resolver,
+    ...companyBilling.resolver,
     ...sendTestEmail.resolver,
     ...sendAdminBroadcastEmail.resolver,
     ...updateCompanyAiSettings.resolver,
@@ -248,6 +258,7 @@ const customMutation = {
     ...animalSightings.resolver,
     ...petPaws.resolver,
     ...storeMutations.resolver,
+    ...posMutations.resolver,
     ...startDonation.resolver,
     ...settleDonation.resolver,
     ...sendAnimalFollowUps.resolver,
@@ -289,6 +300,7 @@ const customMutation = {
     ...pushTokens.resolver,
     ...deleteMyAccount.resolver,
     ...moderation.resolver,
+    ...requestServiceDiagnosis.resolver,
   },
   extraResolvers: {
     AuthenticateUserWithGoogleResult: {

@@ -34,6 +34,16 @@ export const EMAIL_BRANDS = {
       process.env.SAAS_FRONTEND_URL?.trim() ||
       "https://kadesh.com.mx/auth/login",
   },
+  pos: {
+    name: "Kadesh POS",
+    tagline: "Vende, cobra y controla tu inventario",
+    color: "#D7263D",
+    dark: "#B81F33",
+    soft: "#FBE4E7",
+    appUrl: () =>
+      process.env.POS_FRONTEND_URL?.trim() ||
+      "https://pos.kadesh.com.mx/auth/login",
+  },
 } as const;
 
 export type EmailBrand = keyof typeof EMAIL_BRANDS;

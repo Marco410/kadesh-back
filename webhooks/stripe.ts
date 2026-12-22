@@ -22,15 +22,22 @@ import {
   handleDonationPaymentIntentFailed,
   handleDonationPaymentIntentSucceeded,
 } from "./stripeDonation";
+import { handlePosInvoice, handlePosSubscriptionChange } from "./stripePos";
+import { activateNegociosSubscription } from "../utils/saas/negociosBilling";
+import { invoicePaymentRef as sharedInvoicePaymentRef } from "../utils/saas/stripeBilling";
+import { settlePosCreditPurchase } from "../utils/pos/aiCredits";
 
 /**
  * Webhook de Stripe: lo que pasa con el cobro después del checkout.
- * - `invoice.paid` (renovación) → `SaasPayment` + fin de periodo + `billing.renewed`.
+ * - `invoice.paid` (renewal) → `SaasPayment` + period end + `billing.renewed`. On the first charge
+ *   or a plan change, it activates the plan if the browser did not (`activateNegociosSubscription`).
  * - `invoice.payment_failed` → `SaasPayment` fallido + `billing.payment_failed`.
  * - `customer.subscription.updated` / `.deleted` → estado local (+ `billing.status_changed` / `billing.cancelled`).
  * - `charge.refunded` → el `SaasPayment` queda `refunded` + `billing.refunded`.
  * - `payment_intent.succeeded` / `.payment_failed` y los `charge.refunded` de la tienda de Kadesh Pet
  *   (PaymentIntent con `metadata.kind = "store_order"`) → `webhooks/stripeStore.ts`.
+ * - Kadesh POS subscriptions (their id is on a `SaasCompanyApp`) → `webhooks/stripePos.ts`,
+ *   before anything for Negocios.
  * - Lo mismo para las donaciones «Dame una patita» (`metadata.kind = "donation"`) → `webhooks/stripeDonation.ts`.
  *
  * Firma obligatoria con `STRIPE_WEBHOOK_SECRET`; sin esa variable no procesa nada.
@@ -71,15 +78,8 @@ function invoicePeriodEnd(invoice: AnyObject): number | null {
 }
 
 /** Referencia del cobro para no duplicarlo: cargo, PaymentIntent o, si no hay, la factura. */
-function invoicePaymentRef(invoice: AnyObject): string {
-  return (
-    str(invoice.charge) ??
-    str(invoice.payment_intent) ??
-    str(invoice.payments?.data?.[0]?.payment?.payment_intent) ??
-    str(invoice.payments?.data?.[0]?.payment?.charge) ??
-    invoice.id
-  );
-}
+// Same reference the plan activation uses (`utils/saas/negociosBilling.ts`).
+const invoicePaymentRef = sharedInvoicePaymentRef;
 
 function toAmount(cents: unknown): number {
   return typeof cents === "number" ? cents / 100 : 0;
@@ -143,8 +143,19 @@ async function paymentExists(context: KeystoneContext, ref: string): Promise<boo
 
 async function handleInvoicePaid(context: KeystoneContext, event: AnyObject) {
   const invoice = event.data?.object as AnyObject;
-  // El primer cobro ya lo registra createCompanySubscription.
-  if (!invoice || invoice.billing_reason === "subscription_create") return;
+  if (!invoice) return;
+  if (await handlePosInvoice(context, event, subscriptionIdFromInvoice(invoice))) return;
+  // First charge or plan change in Negocios: if the browser did not confirm it (the tab closed
+  // after 3D Secure), the plan is activated here. If it was already active, nothing happens.
+  if (invoice.billing_reason === "subscription_create" || invoice.billing_reason === "subscription_update") {
+    const subscriptionId = subscriptionIdFromInvoice(invoice);
+    const activated = subscriptionId
+      ? await activateNegociosSubscription(context, subscriptionId, { source: ACTIVITY_SOURCE.WEBHOOK })
+      : null;
+    if (activated?.created) return; // the charge was recorded with the plan
+    // The activation records the first charge; a plan change continues below (no duplicate charge).
+    if (invoice.billing_reason === "subscription_create") return;
+  }
   const sub = await findLocalSubscription(context, subscriptionIdFromInvoice(invoice));
   if (!sub) return;
 
@@ -203,6 +214,7 @@ async function handleInvoicePaid(context: KeystoneContext, event: AnyObject) {
 async function handleInvoicePaymentFailed(context: KeystoneContext, event: AnyObject) {
   const invoice = event.data?.object as AnyObject;
   if (!invoice) return;
+  if (await handlePosInvoice(context, event, subscriptionIdFromInvoice(invoice))) return;
   const sub = await findLocalSubscription(context, subscriptionIdFromInvoice(invoice));
   if (!sub) return;
 
@@ -251,6 +263,7 @@ async function handleInvoicePaymentFailed(context: KeystoneContext, event: AnyOb
 async function handleSubscriptionChange(context: KeystoneContext, event: AnyObject) {
   const subscription = event.data?.object as AnyObject;
   if (!subscription?.id) return;
+  if (await handlePosSubscriptionChange(context, event)) return;
   const sub = await findLocalSubscription(context, subscription.id);
   if (!sub) return;
 
@@ -343,14 +356,16 @@ const HANDLERS: Record<string, (context: KeystoneContext, event: AnyObject) => P
   "customer.subscription.updated": handleSubscriptionChange,
   "customer.subscription.deleted": handleSubscriptionChange,
   "charge.refunded": handleChargeRefunded,
-  // Each handler only acts on its own `metadata.kind` (store order or donation).
+  // Each handler only acts on its own `metadata.kind` (store order, donation, POS AI credits).
   "payment_intent.succeeded": async (context, event) => {
     await handleStorePaymentIntentSucceeded(context, event);
     await handleDonationPaymentIntentSucceeded(context, event);
+    await settlePosCreditPurchase(context, event?.data?.object, ACTIVITY_SOURCE.WEBHOOK);
   },
   "payment_intent.payment_failed": async (context, event) => {
     await handleStorePaymentIntentFailed(context, event);
     await handleDonationPaymentIntentFailed(context, event);
+    await settlePosCreditPurchase(context, event?.data?.object, ACTIVITY_SOURCE.WEBHOOK);
   },
 };
 

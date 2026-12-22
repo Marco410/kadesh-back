@@ -4,6 +4,7 @@ import nearbyPetPlaces from "./nearbyPetPlaces";
 import stripePaymentMethods from "./saas/stripePaymentMethods";
 import stripePlanCheck from "./saas/stripePlanCheck";
 import subscriptionStatus from "./saas/subscriptionStatus";
+import companyPayments from "./saas/companyPayments";
 import dailyDigest from "../ai/dailyDigest";
 import companyBrief from "../ai/companyBrief";
 import generateMarketInsight from "../ai/generateMarketInsight";
@@ -50,6 +51,7 @@ import pawLeaderboard from "./pawLeaderboard";
 import myPaws from "./myPaws";
 import publicProfile from "./publicProfile";
 import storeQueries from "./store";
+import posQueries from "./pos";
 import donationQueries from "./donations";
 import adminStore from "./admin/adminStore";
 import adminStoreOrders from "./admin/adminStoreOrders";
@@ -65,6 +67,7 @@ const customQuery = {
     ${stripePaymentMethods.typeDefs}
     ${stripePlanCheck.typeDefs}
     ${subscriptionStatus.typeDefs}
+    ${companyPayments.typeDefs}
     ${previewWhatsAppChatExport.typeDefs}
     ${companyWhatsappWebhookInfo.typeDefs}
     ${whatsappConversations.typeDefs}
@@ -107,6 +110,7 @@ const customQuery = {
     ${myPaws.typeDefs}
     ${publicProfile.typeDefs}
     ${storeQueries.typeDefs}
+    ${posQueries.typeDefs}
     ${donationQueries.typeDefs}
     ${adminStore.typeDefs}
     ${adminStoreOrders.typeDefs}
@@ -121,6 +125,7 @@ const customQuery = {
     ${stripePaymentMethods.definition}
     ${stripePlanCheck.definition}
     ${subscriptionStatus.definition}
+    ${companyPayments.definition}
     ${dailyDigest.queryDefinition}
     ${companyBrief.queryDefinition}
     ${generateMarketInsight.queryDefinition}
@@ -166,6 +171,7 @@ const customQuery = {
     ${myPaws.definition}
     ${publicProfile.definition}
     ${storeQueries.definition}
+    ${posQueries.definition}
     ${donationQueries.definition}
     ${adminStore.definition}
     ${adminStoreOrders.definition}
@@ -180,6 +186,7 @@ const customQuery = {
     ...stripePaymentMethods.resolver,
     ...stripePlanCheck.resolver,
     ...subscriptionStatus.resolver,
+    ...companyPayments.resolver,
     ...dailyDigest.queryResolver,
     ...companyBrief.queryResolver,
     ...generateMarketInsight.queryResolver,
@@ -225,6 +232,7 @@ const customQuery = {
     ...myPaws.resolver,
     ...publicProfile.resolver,
     ...storeQueries.resolver,
+    ...posQueries.resolver,
     ...donationQueries.resolver,
     ...adminStore.resolver,
     ...adminStoreOrders.resolver,

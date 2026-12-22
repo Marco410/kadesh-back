@@ -4,6 +4,7 @@ import { config } from "@keystone-6/core";
 import { withAuth, session } from "./auth/auth";
 import { sessionEndedNoticePlugin, withSessionGuards } from "./auth/sessionGuards";
 import { impersonationReadOnlyPlugin } from "./auth/impersonation";
+import { posRegisterDevicePlugin } from "./utils/pos/registerDevice";
 import { appErrorsPlugin } from "./utils/activity/appErrorsPlugin";
 import { rateLimitPlugin } from "./utils/security/rateLimitPlugin";
 import { registerIpBlocklist } from "./utils/security/blockedIps";
@@ -106,6 +107,11 @@ const storage: Record<string, any> = {
           type: "image",
           pathPrefix: prefix("store/"),
         },
+        s3_pos: {
+          ...s3Common,
+          type: "image",
+          pathPrefix: prefix("pos/"),
+        },
         s3_tech_files: {
           ...s3Common,
           type: "file",
@@ -178,6 +184,12 @@ const storage: Record<string, any> = {
           serverRoute: { path: "/images" },
           storagePath: "public/images",
         },
+        s3_pos: {
+          kind: "local",
+          type: "image",
+          serverRoute: { path: "/images" },
+          storagePath: "public/images",
+        },
         s3_tech_files: {
           kind: "local",
           type: "file",
@@ -230,9 +242,13 @@ export default withSessionGuards(withAuth(
       // mandado como variable de la mutación importWhatsAppChatExport.
       bodyParser: { limit: "15mb" },
       apolloConfig: {
+        // Never send the server's stack to the browser, whatever NODE_ENV says.
+        includeStacktraceInErrorResponses: false,
         plugins: [
           // Con un token de "entrar como" no pasa ninguna mutación (solo lectura).
           impersonationReadOnlyPlugin,
+          // Un equipo de caja (Kadesh POS) solo corre operaciones del POS: nada de la cuenta.
+          posRegisterDevicePlugin,
           // Token que ya no vale (sesiones cerradas, suspensión, vencido): se avisa al front.
           sessionEndedNoticePlugin,
           // Errores que ve alguien con sesión: quedan en Actividad → Errores (sin variables).

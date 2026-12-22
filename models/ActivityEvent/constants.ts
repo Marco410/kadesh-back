@@ -128,6 +128,8 @@ export const ACTIVITY_EVENT = {
 
   // Créditos
   CREDITS_EXHAUSTED: "credits.exhausted",
+  /** Kadesh AI credits bought from Kadesh POS. */
+  CREDITS_PURCHASED: "credits.purchased",
 
   // Plan y pagos (Stripe)
   BILLING_STATUS_CHANGED: "billing.status_changed",
@@ -201,6 +203,20 @@ export const ACTIVITY_EVENT = {
   ADMIN_STORE_SHIPMENT_UPDATED: "admin.store_shipment_updated",
   ADMIN_STORE_ORDER_CANCELLED: "admin.store_order_cancelled",
   ADMIN_STORE_ORDER_REFUNDED: "admin.store_order_refunded",
+  // Kadesh POS: only sensitive actions (a sale is already its own record in PosSale).
+  POS_ACTIVATED: "pos.activated",
+  POS_DISCOUNT_AUTHORIZED: "pos.discount_authorized",
+  POS_SALE_CANCELLED: "pos.sale_cancelled",
+  POS_CASH_MOVED: "pos.cash_moved",
+  POS_SHIFT_CLOSED: "pos.shift_closed",
+  POS_STOCK_ADJUSTED: "pos.stock_adjusted",
+  POS_PIN_SET: "pos.pin_set",
+  POS_CREDIT_AUTHORIZED: "pos.credit_authorized",
+  /** A photo read by Kadesh AI (shelf or purchase receipt). */
+  POS_AI_SCANNED: "pos.ai_scanned",
+  /** Reviewed AI scan applied to the catalog and stock. */
+  POS_AI_SCAN_APPLIED: "pos.ai_scan_applied",
+  POS_CUSTOMER_BALANCE_ADJUSTED: "pos.customer_balance_adjusted",
   // Eventos (campañas, jornadas): publicar, editar, revisar (admin) y cancelar.
   PET_EVENT_SUBMITTED: "pet.event_submitted",
   PET_EVENT_UPDATED: "pet.event_updated",
@@ -231,6 +247,8 @@ export const ACTIVITY_EVENT = {
   AUTH_SIGNUP: "auth.signup",
   // Formulario de contacto (landing y Negocios); sin datos personales en metadata.
   CONTACT_FORM_SUBMITTED: "contact.form_submitted",
+  // Diagnosis form on kadesh.com.mx/servicios; no personal data in metadata.
+  SERVICES_DIAGNOSIS_REQUESTED: "services.diagnosis_requested",
 
   // Seguridad (fase 6.5): límites rebasados y bloqueos de IP.
   SECURITY_RATE_LIMITED: "security.rate_limited",
@@ -289,6 +307,7 @@ export const ACTIVITY_APP = {
   PET_WEB: "pet-web",
   BUSINESS_WEB: "business-web",
   PET_MOBILE: "pet-mobile",
+  POS_WEB: "pos-web",
 } as const;
 
 export type ActivityApp = (typeof ACTIVITY_APP)[keyof typeof ACTIVITY_APP];

@@ -39,6 +39,10 @@ export const AI_FEATURE = {
   PROFILE_PLAYBOOK: "profile_playbook",
   COMPANY_BRIEF: "company_brief",
   MARKET_ANALYSIS: "market_analysis",
+  /** Kadesh POS: a shelf photo read into products and counts. */
+  POS_SHELF_SCAN: "pos_shelf_scan",
+  /** Kadesh POS: a supplier receipt read into stock entries. */
+  POS_RECEIPT_SCAN: "pos_receipt_scan",
 } as const;
 
 export const AI_RATE_LIMIT = {

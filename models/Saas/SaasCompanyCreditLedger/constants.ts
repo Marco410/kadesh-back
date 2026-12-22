@@ -17,6 +17,8 @@ export const COMPANY_CREDIT_LEDGER_REFERENCE_TYPE = {
   ADMIN: "admin",
   SYNC: "sync",
   AI: "ai",
+  /** Monthly AI credits included with Kadesh POS. */
+  POS: "pos",
 } as const;
 
 export const COMPANY_CREDIT_LEDGER_TYPE_OPTIONS = [

@@ -94,7 +94,7 @@ export default list({
     app: text({
       db: { isNullable: true },
       isIndexed: true,
-      ui: { description: "App que hizo la petición: pet-web, business-web o pet-mobile (ACTIVITY_APP)" },
+      ui: { description: "App que hizo la petición: pet-web, business-web, pet-mobile o pos-web (ACTIVITY_APP)" },
     }),
     page: text({
       db: { isNullable: true },

@@ -60,6 +60,7 @@ export function requestUserAgent(req?: IncomingMessage | null): string | null {
 
 const ORIGIN_APPS: Array<[RegExp, ActivityApp]> = [
   [/^https?:\/\/pet\.kadesh\.com\.mx$/i, ACTIVITY_APP.PET_WEB],
+  [/^https?:\/\/pos\.kadesh\.com\.mx$/i, ACTIVITY_APP.POS_WEB],
   [/^https?:\/\/(www\.)?kadesh\.com\.mx$/i, ACTIVITY_APP.BUSINESS_WEB],
 ];
 

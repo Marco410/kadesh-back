@@ -223,7 +223,7 @@ const resolver = {
         creditPeriods: {
           where: { year, month },
           take: 1,
-          select: { planAllowance: true, bonusAllowance: true, used: true },
+          select: { planAllowance: true, posAllowance: true, bonusAllowance: true, used: true },
         },
         users: {
           orderBy: { createdAt: "asc" },

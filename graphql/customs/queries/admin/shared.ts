@@ -250,11 +250,12 @@ export type CompanyCredits = {
 
 /** Mismo cálculo que el panel del cliente: cupo del plan + extra − gastado en el mes. */
 export function companyCredits(params: {
-  period?: { planAllowance: number | null; bonusAllowance: number | null; used: number | null } | null;
+  period?: { planAllowance: number | null; posAllowance?: number | null; bonusAllowance: number | null; used: number | null } | null;
   planLeadLimit?: number | null;
   purchasedBonusCredits?: number | null;
 }): CompanyCredits {
-  const plan = params.period?.planAllowance ?? params.planLeadLimit ?? 0;
+  // The plan's monthly credits include the ones Kadesh POS gives.
+  const plan = (params.period?.planAllowance ?? params.planLeadLimit ?? 0) + (params.period?.posAllowance ?? 0);
   const bonus = params.period?.bonusAllowance ?? params.purchasedBonusCredits ?? 0;
   const used = params.period?.used ?? 0;
   return { plan, bonus, used, remaining: Math.max(0, plan + bonus - used) };

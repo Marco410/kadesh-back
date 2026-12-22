@@ -256,6 +256,15 @@ export const RATE_LIMIT_RULES: readonly RateLimitRule[] = [
     windowMs: HOUR,
   },
   {
+    // Public diagnosis form on kadesh.com.mx/servicios (each one creates a CRM lead and an email).
+    key: "services_diagnosis_ip",
+    label: "Solicitudes de diagnóstico (página de servicios) por IP",
+    fields: ["requestServiceDiagnosis"],
+    scope: "ip",
+    limit: 5,
+    windowMs: HOUR,
+  },
+  {
     key: "pet_place_ip",
     label: "Veterinarias registradas por IP",
     fields: ["createPetPlace"],

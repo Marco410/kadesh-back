@@ -7,6 +7,7 @@ import {
 } from "../../../../models/User/UserAuthLog/constants";
 import { SUSPENDED_MESSAGE, loginBlockedReason } from "../../../../auth/sessionGuards";
 import { requestIp } from "../../../../utils/activity/requestMeta";
+import { recordPosLogin } from "../../../../utils/pos/accessLog";
 import { LOGIN_FAILED_RULES, rateLimitedMessage } from "../../../../utils/security/constants";
 import { createRateLimiter } from "../../../../utils/security/rateLimit";
 import { maskedEmail, onRateLimitExceeded } from "../../../../utils/security/securityAlerts";
@@ -183,6 +184,9 @@ export function passwordLoginAuditResolvers(
     if (success && userId) {
       await touchLastLogin(context, userId);
     }
+    // Kadesh POS: the owner sees who signed in and on which device (no-op for other apps). Awaited:
+    // a sign-in lets a signed-out device back in, and the app asks for its context right after.
+    await recordPosLogin(context, userId, success);
 
     await writeUserAuthLog(context, {
       startedAt,

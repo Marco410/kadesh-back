@@ -8,7 +8,7 @@ import {
   checkbox,
 } from "@keystone-6/core/fields";
 import { saasCreditAccess } from "./SaasCredit.access";
-import { PLAN_FREQUENCY_OPTIONS } from "../SaasPlan/constants";
+import { PLAN_APP, PLAN_FREQUENCY_OPTIONS } from "../SaasPlan/constants";
 
 export default list({
   access: saasCreditAccess,
@@ -16,6 +16,7 @@ export default list({
     listView: {
       initialColumns: [
         "slug",
+        "app",
         "name",
         "cost",
         "creditsToAdd",
@@ -32,6 +33,18 @@ export default list({
       validation: { isRequired: true },
       isIndexed: "unique",
       ui: { description: "Internal package key (e.g. Recarga Básica)" },
+    }),
+    /** App that sells this package: Negocios lists its own, Kadesh POS its own. */
+    app: select({
+      type: "string",
+      options: [
+        { label: "Kadesh Negocios", value: PLAN_APP.NEGOCIOS },
+        { label: "Kadesh POS", value: PLAN_APP.POS },
+      ],
+      defaultValue: PLAN_APP.NEGOCIOS,
+      validation: { isRequired: true },
+      isIndexed: true,
+      ui: { description: "App that sells this package" },
     }),
     /** Package display name shown in the app */
     name: text({

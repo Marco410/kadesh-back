@@ -224,8 +224,8 @@ const resolver = {
 
       const creditPackage = (await context.sudo().query.SaasCredit.findOne({
         where: { id: input.creditPackageId },
-        query: "id name cost currency creditsToAdd active stripePriceId",
-      })) as CreditPackageRecord | null;
+        query: "id name cost currency creditsToAdd active stripePriceId app",
+      })) as (CreditPackageRecord & { app?: string | null }) | null;
 
       if (!creditPackage?.id) {
         return await finish(SAAS_SUBSCRIPTION_LOG_STEP.NO_CREDIT_PACKAGE, {
@@ -238,7 +238,8 @@ const resolver = {
         });
       }
 
-      if (!creditPackage.active) {
+      // Kadesh POS packages are bought from the POS (posBuyAiCredits).
+      if (!creditPackage.active || (creditPackage.app && creditPackage.app !== "negocios")) {
         return await finish(SAAS_SUBSCRIPTION_LOG_STEP.CREDIT_PACKAGE_INACTIVE, {
           success: false,
           message: "Este paquete de créditos no está disponible para compra",

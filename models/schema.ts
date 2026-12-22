@@ -108,6 +108,34 @@ import SaasCompanyCreditLedger from "./Saas/SaasCompanyCreditLedger/SaasCompanyC
 import SaasCompanyNote from "./Saas/SaasCompanyNote/SaasCompanyNote";
 import SaasCompanyDailyUsage from "./Saas/SaasCompanyDailyUsage/SaasCompanyDailyUsage";
 import SaasCompanySubscription from "./Saas/SaasCompanySubscription/SaasCompanySubscription";
+import SaasCompanyApp from "./Saas/SaasCompanyApp/SaasCompanyApp";
+import PosBranch from "./Pos/PosBranch/PosBranch";
+import PosRegister from "./Pos/PosRegister/PosRegister";
+import PosRole from "./Pos/PosRole/PosRole";
+import PosStaff from "./Pos/PosStaff/PosStaff";
+import PosCategory from "./Pos/PosCategory/PosCategory";
+import PosBrand from "./Pos/PosBrand/PosBrand";
+import PosProduct from "./Pos/PosProduct/PosProduct";
+import PosVariant from "./Pos/PosVariant/PosVariant";
+import PosBarcode from "./Pos/PosBarcode/PosBarcode";
+import PosStock from "./Pos/PosStock/PosStock";
+import PosStockMovement from "./Pos/PosStockMovement/PosStockMovement";
+import PosShift from "./Pos/PosShift/PosShift";
+import PosCashMovement from "./Pos/PosCashMovement/PosCashMovement";
+import PosSale from "./Pos/PosSale/PosSale";
+import PosSaleItem from "./Pos/PosSaleItem/PosSaleItem";
+import PosPayment from "./Pos/PosPayment/PosPayment";
+import PosCustomer from "./Pos/PosCustomer/PosCustomer";
+import PosCustomerMovement from "./Pos/PosCustomerMovement/PosCustomerMovement";
+import PosLoyaltyProgram from "./Pos/PosLoyaltyProgram/PosLoyaltyProgram";
+import PosLoyaltyCard from "./Pos/PosLoyaltyCard/PosLoyaltyCard";
+import PosLoyaltyEvent from "./Pos/PosLoyaltyEvent/PosLoyaltyEvent";
+import PosAiScan from "./Pos/PosAiScan/PosAiScan";
+import PosBusinessSettings from "./Pos/PosBusinessSettings/PosBusinessSettings";
+import PosActivity from "./Pos/PosActivity/PosActivity";
+import PosDevice from "./Pos/PosDevice/PosDevice";
+import PosServiceAccount from "./Pos/PosServiceAccount/PosServiceAccount";
+import PosServicePayment from "./Pos/PosServicePayment/PosServicePayment";
 import SaasPaymentMethod from "./Saas/SaasPaymentMethod/SaasPaymentMethod";
 import SaasPayment from "./Saas/SaasPayment/SaasPayment";
 import SaasProject from "./Saas/Project/SaasProject";
@@ -188,6 +216,35 @@ export default withActivityHooks({
   SaasCompanyDailyUsage,
   SaasCompanyNote,
   SaasCompanySubscription,
+  SaasCompanyApp,
+  // Kadesh POS (models/Pos/README.md)
+  PosBranch,
+  PosRegister,
+  PosRole,
+  PosStaff,
+  PosCategory,
+  PosBrand,
+  PosProduct,
+  PosVariant,
+  PosBarcode,
+  PosStock,
+  PosStockMovement,
+  PosShift,
+  PosCashMovement,
+  PosSale,
+  PosSaleItem,
+  PosPayment,
+  PosCustomer,
+  PosCustomerMovement,
+  PosLoyaltyProgram,
+  PosLoyaltyCard,
+  PosLoyaltyEvent,
+  PosAiScan,
+  PosBusinessSettings,
+  PosActivity,
+  PosDevice,
+  PosServiceAccount,
+  PosServicePayment,
   SaasPayment,
   SaasPaymentMethod,
   SaasPlan,

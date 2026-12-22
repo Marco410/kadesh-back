@@ -4,6 +4,10 @@ export type StripeSubscriptionInfo = {
   status: string | null;
   currentPeriodEnd: number | null; // Unix timestamp
   active: boolean; // true if status is "active" or "trialing"
+  /** Cancellation scheduled for the end of the period (`cancel_at_period_end` or a `cancel_at`). */
+  cancelAtPeriodEnd: boolean;
+  /** The card the subscription charges (its default payment method), when Stripe has one. */
+  card: { brand: string | null; last4: string | null; expMonth: number | null; expYear: number | null } | null;
   /**
    * No se pudo saber el estado (Stripe caído, límite de peticiones, llave faltante).
    * En ese caso NO se debe tocar la suscripción local: antes un error se leía como "cancelada".
@@ -15,6 +19,8 @@ const UNAVAILABLE: StripeSubscriptionInfo = {
   status: null,
   currentPeriodEnd: null,
   active: false,
+  cancelAtPeriodEnd: false,
+  card: null,
   unavailable: true,
 };
 
@@ -41,7 +47,7 @@ export async function getStripeSubscription(
   if (!STRIPE_SECRET) return UNAVAILABLE;
   try {
     const res = await fetch(
-      `https://api.stripe.com/v1/subscriptions/${subscriptionId}`,
+      `https://api.stripe.com/v1/subscriptions/${subscriptionId}?expand[]=default_payment_method`,
       {
         headers: {
           Authorization: `Bearer ${STRIPE_SECRET}`,
@@ -50,14 +56,29 @@ export async function getStripeSubscription(
       },
     );
     if (res.status === 404) {
-      return { status: null, currentPeriodEnd: null, active: false, unavailable: false };
+      return { status: null, currentPeriodEnd: null, active: false, cancelAtPeriodEnd: false, card: null, unavailable: false };
     }
     if (!res.ok) return UNAVAILABLE;
     const data = (await res.json()) as {
       status?: string;
       current_period_end?: number;
+      cancel_at_period_end?: boolean;
+      cancel_at?: number | null;
+      default_payment_method?: {
+        card?: { brand?: string; last4?: string; exp_month?: number; exp_year?: number };
+      } | string | null;
       items?: { data?: Array<{ current_period_end?: number }> };
     };
+    const pm = data.default_payment_method;
+    const card =
+      pm && typeof pm === "object" && pm.card
+        ? {
+            brand: pm.card.brand ?? null,
+            last4: pm.card.last4 ?? null,
+            expMonth: pm.card.exp_month ?? null,
+            expYear: pm.card.exp_year ?? null,
+          }
+        : null;
     const status = data.status ?? null;
     const active =
       status === "active" || status === "trialing";
@@ -65,6 +86,8 @@ export async function getStripeSubscription(
       status,
       currentPeriodEnd: stripePeriodEnd(data),
       active,
+      cancelAtPeriodEnd: Boolean(data.cancel_at_period_end || data.cancel_at),
+      card,
       unavailable: false,
     };
   } catch {

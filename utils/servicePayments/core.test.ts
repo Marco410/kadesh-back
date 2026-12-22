@@ -1,0 +1,273 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { describe, it } from "node:test";
+import { POS_SERVICE_REVIEW_AFTER_MS, POS_SERVICE_STATUS } from "../../models/Pos/constants";
+import {
+  checkServicePayment,
+  reconcileServicePayments,
+  refreshServicePayment,
+  sellService,
+  ServicePaymentError,
+  type NewServicePayment,
+  type ServiceAccount,
+  type ServiceDeps,
+  type ServicePaymentRepo,
+  type ServicePaymentRow,
+} from "./core";
+import { MockProvider } from "./mockProvider";
+import { servicePaymentsWhere } from "./where";
+
+/**
+ * Services and top-ups with the mock provider and an in-memory repository that behaves like the
+ * table: unique (company, clientUuid), conditional transitions, scoped by company.
+ *
+ *   pnpm test:service-payments
+ */
+
+class MemoryRepo implements ServicePaymentRepo {
+  rows = new Map<string, ServicePaymentRow>();
+
+  private clone(row: ServicePaymentRow): ServicePaymentRow {
+    return { ...row, providerLog: [...row.providerLog] };
+  }
+
+  async findByClientUuid(companyId: string, clientUuid: string) {
+    for (const row of this.rows.values()) if (row.companyId === companyId && row.clientUuid === clientUuid) return this.clone(row);
+    return null;
+  }
+
+  async insert(input: NewServicePayment) {
+    // Same check as the unique index, with no await in between (like the database does it).
+    for (const row of this.rows.values()) {
+      if (row.companyId === input.companyId && row.clientUuid === input.clientUuid) return { row: this.clone(row), created: false };
+    }
+    const row: ServicePaymentRow = { ...input, id: randomUUID(), createdAt: new Date() };
+    this.rows.set(row.id, row);
+    return { row: this.clone(row), created: true };
+  }
+
+  async transition(id: string, from: { status: ServicePaymentRow["status"]; checkAttempts?: number }, patch: Partial<ServicePaymentRow>) {
+    const row = this.rows.get(id);
+    if (!row || row.status !== from.status) return null;
+    if (from.checkAttempts !== undefined && row.checkAttempts !== from.checkAttempts) return null;
+    Object.assign(row, patch);
+    return this.clone(row);
+  }
+
+  async findById(companyId: string, id: string) {
+    const row = this.rows.get(id);
+    return row && row.companyId === companyId ? this.clone(row) : null;
+  }
+
+  async findDue(companyId: string, now: Date, take: number, options: { shiftId?: string; force?: boolean } = {}) {
+    return [...this.rows.values()]
+      .filter((r) => r.companyId === companyId && (!options.shiftId || r.shiftId === options.shiftId))
+      .filter(
+        (r) =>
+          (r.status === POS_SERVICE_STATUS.UNCONFIRMED && !r.needsManualReview && (options.force || (r.nextCheckAt && r.nextCheckAt <= now))) ||
+          (r.status === POS_SERVICE_STATUS.PENDING && r.createdAt.getTime() < now.getTime() - 60_000),
+      )
+      .slice(0, take)
+      .map((r) => this.clone(r));
+  }
+}
+
+const account = (companyId = "company-a", storeReference = "STORE-A"): ServiceAccount => ({
+  id: `account-${companyId}`,
+  companyId,
+  storeReference,
+  isActive: true,
+  rechargeCommissionBps: 500,
+  billFeeCents: 1200,
+  lowRechargesCents: 50_000,
+  lowServicesCents: 100_000,
+});
+
+function setup(options: { lateMs?: number } = {}) {
+  const provider = new MockProvider({ latencyMs: 5, lateMs: options.lateMs ?? 150 });
+  const repo = new MemoryRepo();
+  let clock = Date.now();
+  const deps: ServiceDeps = { repo, provider, now: () => new Date(clock), timeouts: { sellMs: 60, statusMs: 60 } };
+  const advance = (ms: number) => {
+    clock += ms;
+  };
+  const sell = (overrides: Partial<{ reference: string; productId: string; amountCents: number; clientUuid: string; account: ServiceAccount }> = {}) =>
+    sellService(deps, {
+      account: overrides.account ?? account(),
+      clientUuid: overrides.clientUuid ?? randomUUID(),
+      productId: overrides.productId ?? "recharge-telcel",
+      reference: overrides.reference ?? "5512345678",
+      amountCents: overrides.amountCents ?? 5000,
+      shiftId: "shift-1",
+      registerId: "register-1",
+      branchId: "branch-1",
+      staffId: "staff-1",
+    });
+  return { provider, repo, deps, sell, advance };
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe("service payments", () => {
+  it("approves a top-up, keeps the provider's request and answer, and the store's commission", async () => {
+    const { sell, provider } = setup();
+    const row = await sell();
+    assert.equal(row.status, POS_SERVICE_STATUS.APPROVED);
+    assert.match(row.folio ?? "", /^MOCK-/);
+    assert.equal(row.commissionCents, 250);
+    assert.equal(row.feeCents, 0);
+    assert.equal(row.providerLog.length, 1);
+    assert.ok(row.providerRequest);
+    assert.equal(provider.sellCalls, 1);
+  });
+
+  it("charges the bill fee and the provider's $7 on a bill", async () => {
+    const { sell } = setup();
+    const row = await sell({ productId: "bill-cfe", reference: "123456789012", amountCents: 45_000 });
+    assert.equal(row.status, POS_SERVICE_STATUS.APPROVED);
+    assert.equal(row.feeCents, 1200);
+    assert.equal(row.providerCostCents, 700);
+    assert.equal(row.commissionCents, 0);
+  });
+
+  it("records a rejection and says nothing was charged", async () => {
+    const { sell } = setup();
+    const row = await sell({ reference: "5512341111" });
+    assert.equal(row.status, POS_SERVICE_STATUS.REJECTED);
+    assert.equal(row.retryable, false);
+    assert.match(row.message ?? "", /rechazó/);
+  });
+
+  it("refuses before sending when the balance does not cover it (a bill needs its $7 too)", async () => {
+    const { sell, provider, repo } = setup();
+    provider.setBalance({ reference: "STORE-A" }, { rechargesCents: 1000, servicesCents: 45_600 });
+    await assert.rejects(sell(), (e: unknown) => e instanceof ServicePaymentError && e.reason === "insufficient_balance");
+    await assert.rejects(
+      sell({ productId: "bill-cfe", reference: "123456789012", amountCents: 45_000 }),
+      (e: unknown) => e instanceof ServicePaymentError && e.reason === "insufficient_balance",
+    );
+    assert.equal(repo.rows.size, 0);
+    assert.equal(provider.sellCalls, 0);
+  });
+
+  it("a timeout that ends approved: never resent, confirmed on the schedule", async () => {
+    const { sell, provider, deps, advance } = setup();
+    const row = await sell({ reference: "5512342222" });
+    assert.equal(row.status, POS_SERVICE_STATUS.UNCONFIRMED);
+    assert.equal(row.checkAttempts, 0);
+    assert.equal(provider.statusCalls, 1, "one check inside the same request");
+    const statusCalls = provider.statusCalls;
+
+    // Asking before the schedule says so does not reach the provider.
+    const early = await refreshServicePayment(deps, row.companyId, row.id);
+    assert.equal(early?.status, POS_SERVICE_STATUS.UNCONFIRMED);
+    assert.equal(provider.statusCalls, statusCalls);
+
+    await wait(200);
+    advance(31_000);
+    const done = await refreshServicePayment(deps, row.companyId, row.id);
+    assert.equal(done?.status, POS_SERVICE_STATUS.APPROVED);
+    assert.match(done?.folio ?? "", /^MOCK-/);
+    assert.equal(provider.sellCalls, 1, "the sale went out once");
+  });
+
+  it("a timeout that ends rejected tells the cashier to give the money back", async () => {
+    const { sell, deps, advance } = setup();
+    const row = await sell({ reference: "5512343333" });
+    assert.equal(row.status, POS_SERVICE_STATUS.UNCONFIRMED);
+    await wait(200);
+    advance(31_000);
+    const done = await refreshServicePayment(deps, row.companyId, row.id);
+    assert.equal(done?.status, POS_SERVICE_STATUS.REJECTED);
+    assert.equal(done?.retryable, false);
+    assert.match(done?.message ?? "", /rechazó/);
+  });
+
+  it("only allows a new attempt when the provider never got it", async () => {
+    const { sell, provider } = setup();
+    const row = await sell({ reference: "5512344444" });
+    assert.equal(row.status, POS_SERVICE_STATUS.REJECTED);
+    assert.equal(row.retryable, true);
+    assert.equal(provider.sellCalls, 0);
+  });
+
+  it("a double click on Cobrar does not charge twice", async () => {
+    const { sell, provider, repo } = setup();
+    const clientUuid = randomUUID();
+    const [a, b] = await Promise.all([sell({ clientUuid }), sell({ clientUuid })]);
+    assert.equal(a.id, b.id);
+    assert.equal(repo.rows.size, 1);
+    assert.equal(provider.sellCalls, 1);
+    const again = await sell({ clientUuid });
+    assert.equal(again.id, a.id);
+    assert.equal(provider.sellCalls, 1);
+  });
+
+  it("two registers at once cannot spend the same balance", async () => {
+    const { sell, provider, repo } = setup();
+    provider.setBalance({ reference: "STORE-A" }, { rechargesCents: 8000, servicesCents: 0 });
+    const results = await Promise.allSettled([sell({ amountCents: 5000 }), sell({ amountCents: 5000 })]);
+    const approved = results.filter((r) => r.status === "fulfilled" && r.value.status === POS_SERVICE_STATUS.APPROVED);
+    assert.equal(approved.length, 1, "only one of them goes through");
+    // The other is refused before sending (it saw the balance already spent) or by the provider.
+    const other = results.find((r) => !(r.status === "fulfilled" && r.value.status === POS_SERVICE_STATUS.APPROVED))!;
+    if (other.status === "rejected") {
+      assert.ok(other.reason instanceof ServicePaymentError && other.reason.reason === "insufficient_balance");
+    } else {
+      assert.equal(other.value.status, POS_SERVICE_STATUS.REJECTED);
+      assert.match(other.value.message ?? "", /saldo no alcanza/);
+    }
+    assert.ok(repo.rows.size <= 2);
+    assert.equal((await provider.getBalance({ reference: "STORE-A" })).rechargesCents, 3000);
+  });
+
+  it("goes to manual review after 30 minutes without an answer", async () => {
+    const { sell, deps, advance } = setup({ lateMs: 10 * 60_000 });
+    const row = await sell({ reference: "5512342222" });
+    advance(POS_SERVICE_REVIEW_AFTER_MS + 1000);
+    const after = await checkServicePayment(deps, (await deps.repo.findById(row.companyId, row.id))!);
+    assert.equal(after.status, POS_SERVICE_STATUS.UNCONFIRMED);
+    assert.equal(after.needsManualReview, true);
+    assert.equal(after.nextCheckAt, null);
+  });
+
+  it("a read checks only what is due, and two readers never both write a check", async () => {
+    const { sell, deps, advance, repo } = setup();
+    const row = await sell({ reference: "5512342222" });
+    assert.equal((await reconcileServicePayments(deps, row.companyId, deps.now!(), 10)).checked, 0, "not due yet");
+    assert.equal((await reconcileServicePayments(deps, "company-b", deps.now!(), 10, { force: true })).checked, 0, "another business's operations are never touched");
+    await wait(200);
+    advance(31_000);
+    const stale = (await repo.findById(row.companyId, row.id))!;
+    const [job] = await Promise.all([reconcileServicePayments(deps, row.companyId, deps.now!(), 10), checkServicePayment(deps, stale)]);
+    const final = (await repo.findById(row.companyId, row.id))!;
+    assert.equal(final.status, POS_SERVICE_STATUS.APPROVED);
+    assert.equal(final.checkAttempts, 1, "only one of them recorded the check");
+    assert.equal(job.checked, 1);
+  });
+
+  it("closing the shift asks about every waiting operation of that shift, without the schedule", async () => {
+    const { sell, deps, repo } = setup();
+    const row = await sell({ reference: "5512342222" });
+    assert.equal((await reconcileServicePayments(deps, row.companyId, deps.now!(), 10, { shiftId: "another-shift", force: true })).checked, 0);
+    const forced = await reconcileServicePayments(deps, row.companyId, deps.now!(), 10, { shiftId: row.shiftId!, force: true });
+    assert.equal(forced.checked, 1, "asked before its scheduled time");
+    assert.equal((await repo.findById(row.companyId, row.id))!.checkAttempts, 1);
+  });
+
+  it("a business never sees another's operations", async () => {
+    const { sell, deps } = setup();
+    const mine = await sell({ account: account("company-a", "STORE-A") });
+    assert.equal(await deps.repo.findById("company-b", mine.id), null);
+    assert.equal(await refreshServicePayment(deps, "company-b", mine.id), null);
+    // The same clientUuid in another business is another operation.
+    const other = await sell({ account: account("company-b", "STORE-B"), clientUuid: mine.clientUuid });
+    assert.notEqual(other.id, mine.id);
+
+    const where = servicePaymentsWhere({ companyId: "company-b", staffId: "s", branchIds: null, canSeeAll: true }, { staffId: "x", status: "approved" }, null);
+    assert.equal(where.companyId, "company-b");
+    const cashier = servicePaymentsWhere({ companyId: "company-b", staffId: "s", branchIds: ["b1"], canSeeAll: false }, { staffId: "x" }, null);
+    assert.equal(cashier.companyId, "company-b");
+    assert.equal(cashier.staffId, "s", "a cashier only sees what they charged");
+  });
+});
