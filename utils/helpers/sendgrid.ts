@@ -41,18 +41,23 @@ const SECTION_LABEL_STYLE = `font-family:-apple-system,BlinkMacSystemFont,'Segoe
 
 function buildWelcomeEmailHtml(displayName: string, brand: EmailBrand): string {
   const { name: brandName, color, soft } = EMAIL_BRANDS[brand];
-  const steps =
-    brand === "saas"
-      ? [
-          "Configura los datos de tu negocio",
-          "Agrega a tu equipo y tus servicios",
-          "Empieza a gestionar clientes y agenda",
-        ]
-      : [
-          "Registra a tu mascota",
-          "Explora clínicas y servicios cerca de ti",
-          "Agenda citas y guarda su historial",
-        ];
+  const steps = {
+    saas: [
+      "Configura los datos de tu negocio",
+      "Agrega a tu equipo y tus servicios",
+      "Empieza a gestionar clientes y agenda",
+    ],
+    pos: [
+      "Da de alta tus productos o impórtalos desde un archivo CSV",
+      "Agrega a tu personal con su PIN de caja",
+      "Abre tu caja y haz tu primera venta",
+    ],
+    pet: [
+      "Registra a tu mascota",
+      "Explora clínicas y servicios cerca de ti",
+      "Agenda citas y guarda su historial",
+    ],
+  }[brand];
 
   const stepsHtml = steps
     .map(

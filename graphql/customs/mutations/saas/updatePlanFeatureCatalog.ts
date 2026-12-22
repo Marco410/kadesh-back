@@ -2,6 +2,7 @@ import { KeystoneContext } from "@keystone-6/core/types";
 import { isPlatformAdmin } from "../../../../utils/access/tenant";
 import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { logActivity } from "../../../../utils/activity/logActivity";
+import { PLAN_APP } from "../../../../models/Saas/SaasPlan/constants";
 
 const typeDefs = `
   input PlanFeatureCatalogItemInput {
@@ -125,7 +126,9 @@ const resolver = {
 
     const sudo = context.sudo();
 
+    // The module catalog is Negocios'; Kadesh POS plans keep their own feature list.
     const plans = await sudo.query.SaasPlan.findMany({
+      where: { app: { equals: PLAN_APP.NEGOCIOS } },
       query: "id planFeatures",
     });
 

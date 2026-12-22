@@ -19,11 +19,11 @@ const STRIPE_PLANS_BY_ENV: Record<AppEnvironment, StripePlansByEnv> = {
   dev: {
     starter: {
       monthly: {
-        stripePriceId: "price_1TBQ0zQB4ei9YzRV6UzktPtz",
+        stripePriceId: "price_1UnmtHQB4ei9YzRVX1fkqxKR",
         stripeProductId: "prod_U7AkUsHqLHpNrL",
       },
       annual: {
-        stripePriceId: "price_1TJJW4QB4ei9YzRVzb83K81Q",
+        stripePriceId: "price_1UnmtHQB4ei9YzRVHQhqn0kr",
         stripeProductId: "prod_U7AkUsHqLHpNrL",
       },
     },

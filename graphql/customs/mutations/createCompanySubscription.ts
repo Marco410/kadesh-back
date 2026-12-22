@@ -1,11 +1,64 @@
 import { KeystoneContext } from "@keystone-6/core/types";
 import Stripe from "../../../utils/intregrations/stripe";
-import { SUBSCRIPTION_STATUS } from "../../../models/Saas/SaasCompanySubscription/constants";
-import { PLAN_FREQUENCY } from "../../../models/Saas/SaasPlan/constants";
+import { PLAN_APP } from "../../../models/Saas/SaasPlan/constants";
+import { ACTIVITY_SOURCE } from "../../../models/ActivityEvent/constants";
 import { SAAS_SUBSCRIPTION_LOG_STEP } from "../../../models/Saas/SaasSubscriptionLog/constants";
 import { writeSaasSubscriptionLog } from "../../../utils/saas/saasSubscriptionLogWrite";
-import { grantPlanCreditsOnSubscription } from "../../../utils/saas/companyCredits";
-import { canActForEmail } from "../../../utils/access/tenant";
+import { createRateLimiter } from "../../../utils/security/rateLimit";
+import { canActForEmail, getSessionUserId, isPlatformAdmin } from "../../../utils/access/tenant";
+import {
+  activateNegociosSubscription,
+  findRunningStripeSubscription,
+  isSettled,
+  subscriptionItemId,
+  subscriptionPriceId,
+} from "../../../utils/saas/negociosBilling";
+import {
+  assertStripePriceMatchesPlan,
+  chargeFirstInvoice,
+  pendingConfirmation,
+  retrieveSubscription,
+  str,
+  stripeErrorMessage,
+  unsettledReason,
+} from "../../../utils/saas/stripeBilling";
+
+type AnyObject = Record<string, any>;
+
+/** Confirmations after 3D Secure: a person does a few; more is a script. */
+/** The log asks for the checkout input; a confirmation only carries the Stripe subscription id. */
+const CONFIRM_LOG_INPUT = { planId: "", email: "", total: "", paymentMethodId: "", paymentType: "confirm_3ds" };
+
+const confirmAttempts = createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000 });
+
+/**
+ * A plan change the bank declined: the current plan keeps running (`pending_if_incomplete`), so only
+ * the leftovers go: the open invoice for the new price (so Stripe does not retry it) and the declined
+ * card as the default, which goes back to the card that was paying.
+ */
+async function undoDeclinedPlanChange(
+  subscription: AnyObject,
+  customerId: string,
+  previousPaymentMethodId: string | null,
+): Promise<void> {
+  const invoiceId = str(subscription.latest_invoice);
+  if (invoiceId) await Stripe.invoices.voidInvoice(invoiceId).catch(() => null);
+  if (previousPaymentMethodId) {
+    await Stripe.subscriptions
+      .update(subscription.id, { default_payment_method: previousPaymentMethodId })
+      .catch(() => null);
+    await Stripe.customers
+      .update(customerId, { invoice_settings: { default_payment_method: previousPaymentMethodId } })
+      .catch(() => null);
+  }
+}
+
+/** Card declines come written for people; our own errors too; the rest is a generic line. */
+function stripeAwareMessage(e: unknown): string {
+  const err = e as AnyObject;
+  if (err?.type && String(err.type).startsWith("Stripe")) return stripeErrorMessage(e);
+  return e instanceof Error ? e.message : "Error de comunicación con el servidor. Intenta de nuevo.";
+}
 
 const typeDefs = `
   input CreateCompanySubscriptionInput {
@@ -19,20 +72,31 @@ const typeDefs = `
     noDuplicatePaymentMethod: Boolean
   }
 
+  """
+  requiresAction: the bank asks to confirm the charge (3D Secure). The browser confirms
+  clientSecret with Stripe.js (intent "payment": confirmCardPayment, "setup": confirmCardSetup) and
+  then calls confirmCompanySubscription(stripeSubscriptionId). Nothing changes until then.
+  """
   type CreateCompanySubscriptionResult {
     success: Boolean!
     message: String!
     subscriptionId: String
     paymentId: String
+    requiresAction: Boolean
+    clientSecret: String
+    intent: String
+    stripeSubscriptionId: String
   }
 
   type Mutation {
     createCompanySubscription(input: CreateCompanySubscriptionInput!): CreateCompanySubscriptionResult!
+    confirmCompanySubscription(stripeSubscriptionId: String!): CreateCompanySubscriptionResult!
   }
 `;
 
 const definition = `
   createCompanySubscription(input: CreateCompanySubscriptionInput!): CreateCompanySubscriptionResult!
+  confirmCompanySubscription(stripeSubscriptionId: String!): CreateCompanySubscriptionResult!
 `;
 
 type PlanRecord = {
@@ -45,54 +109,8 @@ type PlanRecord = {
   planFeatures?: unknown;
   stripePriceId?: string | null;
   stripeProductId?: string | null;
+  app?: string | null;
 };
-
-/** Creates a Stripe Subscription using the plan's stripePriceId (recurring). */
-async function createStripeSubscription(params: {
-  customerId: string;
-  priceId: string;
-  defaultPaymentMethodId: string;
-  metadata: { companyId: string; planId: string };
-}) {
-  const subscription = await Stripe.subscriptions.create({
-    customer: params.customerId,
-    items: [{ price: params.priceId }],
-    default_payment_method: params.defaultPaymentMethodId,
-    payment_behavior: "error_if_incomplete",
-    metadata: params.metadata,
-    expand: ["latest_invoice"],
-  });
-  return subscription;
-}
-
-function getProcessorStripeIdFromSubscription(subscription: {
-  id: string;
-  latest_invoice?:
-    | string
-    | {
-        id?: string;
-        payment_intent?: string | { id: string };
-        charge?: string | { id: string };
-      }
-    | null;
-}): string {
-  const latestInvoice = subscription.latest_invoice;
-  if (!latestInvoice || typeof latestInvoice !== "object") {
-    return subscription.id;
-  }
-  const invoice = latestInvoice;
-  if (invoice.payment_intent) {
-    return typeof invoice.payment_intent === "string"
-      ? invoice.payment_intent
-      : invoice.payment_intent.id;
-  }
-  if (invoice.charge) {
-    return typeof invoice.charge === "string"
-      ? invoice.charge
-      : invoice.charge.id;
-  }
-  return invoice.id ?? subscription.id;
-}
 
 const resolver = {
   createCompanySubscription: async (
@@ -114,6 +132,7 @@ const resolver = {
     context: KeystoneContext
   ) => {
     let stripeSubscriptionId: string | undefined;
+    let createdStripeSubscription = false;
 
     const startedAt = Date.now();
     const logInput = {
@@ -135,6 +154,10 @@ const resolver = {
         message: string;
         subscriptionId: string | null;
         paymentId: string | null;
+        requiresAction?: boolean;
+        clientSecret?: string | null;
+        intent?: string | null;
+        stripeSubscriptionId?: string | null;
       },
       opts?: {
         createdSubscriptionId?: string | null;
@@ -185,7 +208,7 @@ const resolver = {
       const user = (await context.sudo().query.User.findOne({
         where: { email: input.email.trim() },
         query:
-          "id name email stripeCustomerId referredBy { id } company { id plan { id name cost frequency leadLimit currency planFeatures stripePriceId stripeProductId referralUpfrontCommissionPct referralRecurringCommissionPct } }",
+          "id name email stripeCustomerId referredBy { id } company { id plan { id name cost frequency leadLimit currency planFeatures stripePriceId stripeProductId app referralUpfrontCommissionPct referralRecurringCommissionPct } }",
       })) as {
         id: string;
         name?: string | null;
@@ -247,7 +270,7 @@ const resolver = {
         const planRecord = await context.sudo().query.SaasPlan.findOne({
           where: { id: input.planId },
           query:
-            "id name cost frequency leadLimit currency planFeatures stripePriceId stripeProductId referralUpfrontCommissionPct referralRecurringCommissionPct",
+            "id name cost frequency leadLimit currency planFeatures stripePriceId stripeProductId app referralUpfrontCommissionPct referralRecurringCommissionPct",
         });
         plan = planRecord as typeof plan;
       }
@@ -261,6 +284,16 @@ const resolver = {
       }
 
       logPlanId = plan.id;
+
+      // Kadesh POS plans are billed by `posSubscribe`; here they would cancel the Negocios plan.
+      if (plan.app && plan.app !== PLAN_APP.NEGOCIOS) {
+        return await finish(SAAS_SUBSCRIPTION_LOG_STEP.NO_PLAN_RESOLVED, {
+          success: false,
+          message: "Ese plan no es de Kadesh Negocios.",
+          subscriptionId: null,
+          paymentId: null,
+        });
+      }
 
       const stripePriceId = plan.stripePriceId ?? null;
       if (!stripePriceId || typeof stripePriceId !== "string") {
@@ -295,6 +328,9 @@ const resolver = {
         );
       }
 
+      // Stripe must charge what the plan shows; a mismatched price stops here, before any charge.
+      await assertStripePriceMatchesPlan(plan);
+
       // 4. Get SaasPaymentMethod
       const paymentMethod = (await context.sudo().query.SaasPaymentMethod.findOne({
         where: { id: input.paymentMethodId },
@@ -326,254 +362,112 @@ const resolver = {
         },
       });
 
-      // 6. Cancel any existing active or trialing subscription for this company (change of plan)
-      const existingSubs = await context.sudo().query.SaasCompanySubscription.findMany({
-        where: {
-          company: { id: { equals: company.id } },
-          status: { in: [SUBSCRIPTION_STATUS.ACTIVE, SUBSCRIPTION_STATUS.TRIALING] },
-        },
-        query: "id stripeSubscriptionId planCost",
-      }) as { id: string; stripeSubscriptionId: string | null; planCost: number | null }[];
-
-      // Consider as "previous subscription" only those with cost > 0 (ignore free / trial-only plans)
-      const hadPreviousActiveSubscription = existingSubs.some(
-        (sub) => sub.planCost != null && sub.planCost > 0,
-      );
-      for (const prev of existingSubs) {
-        if (prev.stripeSubscriptionId) {
-          await Stripe.subscriptions.cancel(prev.stripeSubscriptionId);
+      // 6. Charge first, replace after. A paid plan Stripe is charging today changes price in place
+      // (`pending_if_incomplete`): if the bank declines or asks for 3D Secure, the change waits and the
+      // current plan keeps running. Without one, a new subscription waits for the first charge
+      // (`default_incomplete`). Nothing local changes until Stripe confirms the charge.
+      const running = await findRunningStripeSubscription(context, company.id);
+      let stripeSubscription: AnyObject;
+      let previousPaymentMethodId: string | null = null;
+      if (running) {
+        if (subscriptionPriceId(running.stripe) === stripePriceId) {
+          return await finish(SAAS_SUBSCRIPTION_LOG_STEP.ALREADY_ON_PLAN, {
+            success: false,
+            message: "Tu negocio ya tiene este plan.",
+            subscriptionId: null,
+            paymentId: null,
+          });
         }
-        await context.sudo().query.SaasCompanySubscription.updateOne({
-          where: { id: prev.id },
-          data: { status: SUBSCRIPTION_STATUS.CANCELLED },
+        const itemId = subscriptionItemId(running.stripe);
+        if (!itemId) throw new Error("La suscripción actual no tiene un concepto que cambiar.");
+        previousPaymentMethodId = str(running.stripe.default_payment_method);
+        await Stripe.subscriptions.update(running.local.stripeSubscriptionId, {
+          default_payment_method: paymentMethod.stripePaymentMethodId,
         });
-
-
-        // Cancel all pending referral commissions tied to the previous subscription.
-        // This is required for "change of plan" flows because subscriptionStatus only checks the latest ACTIVE/TRIALING subscription.
-        const pendingCommissions =
-          await context.sudo().query.SaasReferralCommission.findMany({
-            where: {
-              subscription: { id: { equals: prev.id } },
-              status: { equals: "PENDING" },
-            },
-            query: "id",
-          });
-
-
-        for (const commission of pendingCommissions as { id: string }[]) {
-          await context.sudo().query.SaasReferralCommission.updateOne({
-            where: { id: commission.id },
-            data: {
-              status: "CANCELLED",
-              notes:
-                "Comisión cancelada por cambio de plan: la suscripción fue cancelada.",
-            },
-          });
-        }
-      }
-
-      // 7. Create Stripe Subscription (uses plan.stripePriceId — recurring; first invoice charged now)
-      const stripeSubscription = await createStripeSubscription({
-        customerId: user.stripeCustomerId!,
-        priceId: stripePriceId,
-        defaultPaymentMethodId: paymentMethod.stripePaymentMethodId,
-        metadata: { companyId: company.id, planId: plan.id },
-      });
-
-      stripeSubscriptionId = stripeSubscription.id;
-      const subStatus = (stripeSubscription.status as string) ?? "active";
-      const today = new Date().toISOString().slice(0, 10);
-
-      let periodEnd: string;
-      let periodEndSource: "stripe" | "today_missing_end" = "today_missing_end";
-      if (stripeSubscription.current_period_end && typeof stripeSubscription.current_period_end === "number") {
-        periodEnd = new Date(stripeSubscription.current_period_end * 1000).toISOString().slice(0, 10);
-        periodEndSource = "stripe";
+        stripeSubscription = await Stripe.subscriptions.update(running.local.stripeSubscriptionId, {
+          items: [{ id: itemId, price: stripePriceId }],
+          proration_behavior: "always_invoice",
+          payment_behavior: "pending_if_incomplete",
+          expand: ["latest_invoice.confirmation_secret"],
+        });
+        stripeSubscriptionId = running.local.stripeSubscriptionId;
       } else {
-        periodEnd = today;
+        stripeSubscription = await Stripe.subscriptions.create({
+          customer: user.stripeCustomerId!,
+          items: [{ price: stripePriceId }],
+          default_payment_method: paymentMethod.stripePaymentMethodId,
+          payment_behavior: "default_incomplete",
+          payment_settings: { save_default_payment_method: "on_subscription" },
+          metadata: { companyId: company.id, planId: plan.id, userId: user.id, app: PLAN_APP.NEGOCIOS },
+          expand: ["latest_invoice.confirmation_secret", "pending_setup_intent"],
+        });
+        stripeSubscriptionId = stripeSubscription.id;
+        createdStripeSubscription = true;
+        // Stripe waits with `default_incomplete`; the charge is tried here so most cards finish in
+        // this call and only 3D Secure goes back to the browser.
+        stripeSubscription = await chargeFirstInvoice(stripeSubscription, paymentMethod.stripePaymentMethodId);
       }
-      let fallbackBranch: "annual" | "weekly" | "monthly_default" | null = null;
-      if (periodEnd <= today) {
-        const [y, m, day] = today.split("-").map(Number);
-        const d = new Date(y, m - 1, day);
-        const freq = (plan.frequency ?? "").toLowerCase();
-        if (freq === PLAN_FREQUENCY.ANNUAL) {
-          d.setFullYear(d.getFullYear() + 1);
-          fallbackBranch = "annual";
-        } else if (freq === PLAN_FREQUENCY.WEEKLY) {
-          d.setDate(d.getDate() + 7);
-          fallbackBranch = "weekly";
-        } else {
-          d.setMonth(d.getMonth() + 1);
-          fallbackBranch = "monthly_default";
+
+      if (!isSettled(stripeSubscription)) {
+        const { reason, message: declineMessage } = await unsettledReason(stripeSubscription);
+        if (reason === "declined") {
+          const message = declineMessage ?? "El banco rechazó la tarjeta. Intenta con otra.";
+          // A new subscription is withdrawn by the catch below.
+          if (!running) throw new Error(message);
+          await undoDeclinedPlanChange(stripeSubscription, user.stripeCustomerId!, previousPaymentMethodId);
+          return await finish(
+            SAAS_SUBSCRIPTION_LOG_STEP.STRIPE_OR_SERVER_ERROR,
+            { success: false, message, subscriptionId: null, paymentId: null },
+            { stripeCustomerId: user.stripeCustomerId ?? null, stripeSubscriptionId: stripeSubscriptionId ?? null },
+          );
         }
-        periodEnd = d.toISOString().slice(0, 10);
-      }
-
-
-      // 8. Create SaasCompanySubscription (snapshot + stripeSubscriptionId to check if still active)
-      const subscription = await context.sudo().query.SaasCompanySubscription.createOne({
-        data: {
-          company: { connect: { id: company.id } },
-          planName: plan.name ?? "",
-          planCost: planCost,
-          planFrequency: plan.frequency ?? "",
-          planLeadLimit: plan.leadLimit ?? 0,
-          planCurrency: plan.currency ?? "",
-          planStripePriceId: stripePriceId,
-          planFeatures: plan.planFeatures ?? undefined,
-          status:
-            subStatus === "active" || subStatus === "trialing"
-              ? SUBSCRIPTION_STATUS.ACTIVE
-              : subStatus,
-          activatedAt: today,
-          currentPeriodEnd: periodEnd,
-          stripeCustomerId: user.stripeCustomerId ?? null,
-          stripeSubscriptionId: stripeSubscription.id,
-        },
-        query: "id",
-      });
-      const subscriptionId = (subscription as { id: string } | null)?.id;
-
-      let paymentId: string | null = null;
-      if (subscriptionId) {
-        const payment = await context.sudo().query.SaasPayment.createOne({
-          data: {
-            user: { connect: { id: user.id } },
-            paymentMethod: { connect: { id: paymentMethod.id } },
-            amount: String(planCost),
-            status: "succeeded",
-            processorStripeChargeId:
-              getProcessorStripeIdFromSubscription(stripeSubscription),
-            plan: { connect: { id: plan.id } },
-            subscription: { connect: { id: subscriptionId } },
-            notes:
-              input.notes ??
-              `Suscripción: ${plan.name ?? plan.id}`,
+        const pending = pendingConfirmation(stripeSubscription);
+        if (!pending) throw new Error("El banco no aceptó el cobro. Intenta con otra tarjeta.");
+        return await finish(
+          SAAS_SUBSCRIPTION_LOG_STEP.REQUIRES_ACTION,
+          {
+            success: false,
+            message: "Tu banco pide confirmar el pago.",
+            subscriptionId: null,
+            paymentId: null,
+            requiresAction: true,
+            clientSecret: pending.clientSecret,
+            intent: pending.intent,
+            stripeSubscriptionId: stripeSubscriptionId ?? null,
           },
-          query: "id",
-        });
-        paymentId = (payment as { id: string }).id;
+          { stripeCustomerId: user.stripeCustomerId ?? null, stripeSubscriptionId: stripeSubscriptionId ?? null },
+        );
       }
 
-      if (subscriptionId) {
-        await grantPlanCreditsOnSubscription(context, {
-          companyId: company.id,
-          subscriptionId,
-          planLeadLimit: plan.leadLimit ?? 0,
-        });
-      }
-
-      // 9.1. Generate referral commissions only for the first subscription (no previous active/trialing)
-      const referrer = user.referredBy;
-      const upfrontPct = plan.referralUpfrontCommissionPct ?? 0;
-      const recurringPct = plan.referralRecurringCommissionPct ?? 0;
-
-      if (
-        !hadPreviousActiveSubscription &&
-        referrer &&
-        (upfrontPct > 0 || recurringPct > 0) &&
-        subscriptionId
-      ) {
-        const baseCost = planCost;
-        const currency = plan.currency ?? "mxn";
-        const [actYear, actMonth, actDay] = today.split("-").map(Number);
-        const activationDate = new Date(actYear, actMonth - 1, actDay);
-
-        const addMonths = (date: Date, months: number) => {
-          const d = new Date(date);
-          d.setMonth(d.getMonth() + months);
-          return d;
-        };
-
-        // Upfront commission (periodIndex = 0)
-        if (upfrontPct > 0) {
-          const upfrontAmount = Math.round(baseCost * (upfrontPct / 100));
-          await context.sudo().query.SaasReferralCommission.createOne({
-            data: {
-              referrer: { connect: { id: referrer.id } },
-              referredUser: { connect: { id: user.id } },
-              company: { connect: { id: company.id } },
-              subscription: { connect: { id: subscriptionId } },
-              plan: { connect: { id: plan.id } },
-              type: "UPFRONT",
-              percentage: upfrontPct,
-              amount: upfrontAmount,
-              currency,
-              periodIndex: 0,
-              periodStart: today,
-              periodEnd: today,
-              status: "PENDING",
-            },
-          });
-        }
-
-        // Recurring commissions (e.g., 12 months) as pending
-        if (recurringPct > 0) {
-          const recurringAmount = Math.round(baseCost * (recurringPct / 100));
-          const monthsToGenerate = 12;
-
-          for (let i = 1; i <= monthsToGenerate; i++) {
-            const periodStartDate = addMonths(activationDate, i - 1);
-            const periodEndDate = addMonths(activationDate, i);
-            const periodStartStr = periodStartDate
-              .toISOString()
-              .slice(0, 10);
-            const periodEndPlus5 = new Date(periodEndDate);
-            periodEndPlus5.setDate(periodEndPlus5.getDate() + 5);
-            const periodEndStr = periodEndPlus5.toISOString().slice(0, 10);
-
-            await context.sudo().query.SaasReferralCommission.createOne({
-              data: {
-                referrer: { connect: { id: referrer.id } },
-                referredUser: { connect: { id: user.id } },
-                company: { connect: { id: company.id } },
-                subscription: { connect: { id: subscriptionId } },
-                plan: { connect: { id: plan.id } },
-                type: "RECURRING",
-                percentage: recurringPct,
-                amount: recurringAmount,
-                currency,
-                periodIndex: i,
-                periodStart: periodStartStr,
-                periodEnd: periodEndStr,
-                status: "PENDING",
-              },
-            });
-          }
-        }
-      }
-
-      // 9. Update company.plan to the new plan
-      await context.sudo().query.SaasCompany.updateOne({
-        where: { id: company.id },
-        data: { plan: { connect: { id: plan.id } } },
+      // 7. Paid: write the plan (subscription, charge, credits, commissions, company.plan).
+      const activated = await activateNegociosSubscription(context, stripeSubscriptionId!, {
+        source: ACTIVITY_SOURCE.WEB,
+        notes: input.notes ?? null,
       });
+      if (!activated) throw new Error("Stripe cobró, pero no pudimos activar el plan. Escríbenos y lo revisamos.");
 
       return await finish(
         SAAS_SUBSCRIPTION_LOG_STEP.SUCCESS,
         {
           success: true,
-          message:
-            "Suscripción creada correctamente. El cobro recurrente usará el método de pago guardado.",
-          subscriptionId: subscriptionId ?? null,
-          paymentId,
+          message: "Suscripción creada correctamente. El cobro recurrente usará el método de pago guardado.",
+          subscriptionId: activated.subscriptionId,
+          paymentId: activated.paymentId,
         },
         {
-          createdSubscriptionId: subscriptionId ?? null,
+          createdSubscriptionId: activated.subscriptionId,
           stripeCustomerId: user.stripeCustomerId ?? null,
           stripeSubscriptionId: stripeSubscriptionId ?? null,
         },
       );
     } catch (e: unknown) {
-      if (stripeSubscriptionId) {
+      // Only a subscription this call opened is withdrawn; an existing plan is never touched.
+      if (createdStripeSubscription && stripeSubscriptionId) {
         try {
           await Stripe.subscriptions.cancel(stripeSubscriptionId);
         } catch (_) {}
       }
-      const message =
-        e instanceof Error ? e.message : "Error de comunicación con el servidor. Intenta de nuevo.";
+      const message = stripeAwareMessage(e);
       await writeSaasSubscriptionLog(context, {
         startedAt,
         input: logInput,
@@ -596,6 +490,93 @@ const resolver = {
         subscriptionId: null,
         paymentId: null,
       };
+    }
+  },
+
+  /**
+   * After the browser confirms 3D Secure: asks Stripe and, once the charge went through, writes
+   * the plan. Safe to call twice (and the webhook does the same if the tab was closed).
+   */
+  confirmCompanySubscription: async (
+    _root: unknown,
+    { stripeSubscriptionId }: { stripeSubscriptionId: string },
+    context: KeystoneContext,
+  ) => {
+    const empty = { subscriptionId: null, paymentId: null };
+    const userId = getSessionUserId(context.session);
+    if (!userId) return { success: false, message: "Inicia sesión de nuevo.", ...empty };
+    if (!/^sub_[A-Za-z0-9]+$/.test(stripeSubscriptionId ?? "")) {
+      return { success: false, message: "Suscripción no válida.", ...empty };
+    }
+    if (!confirmAttempts.hit(userId).ok) {
+      return { success: false, message: "Demasiados intentos. Espera unos minutos.", ...empty };
+    }
+    try {
+      const subscription = await retrieveSubscription(stripeSubscriptionId);
+
+      // Only the paying account (or the platform team) can settle its subscription.
+      if (!isPlatformAdmin(context.session)) {
+        const payer = (await context.sudo().query.User.findOne({
+          where: { id: userId },
+          query: "stripeCustomerId",
+        })) as { stripeCustomerId: string | null } | null;
+        if (!payer?.stripeCustomerId || payer.stripeCustomerId !== str(subscription.customer)) {
+          return { success: false, message: "Esa suscripción no es de tu cuenta.", ...empty };
+        }
+      }
+
+      if (!isSettled(subscription)) {
+        const pending = pendingConfirmation(subscription);
+        await writeSaasSubscriptionLog(context, {
+          startedAt: Date.now(),
+          input: CONFIRM_LOG_INPUT,
+          step: SAAS_SUBSCRIPTION_LOG_STEP.NOT_CONFIRMED,
+          success: false,
+          message: "El banco aún no confirma el cobro",
+          subscriptionId: null,
+          paymentId: null,
+          userId,
+          companyId: null,
+          planId: null,
+          stripeSubscriptionId,
+        });
+        return {
+          success: false,
+          message: "El banco no confirmó el pago. Tu plan no cambió; intenta de nuevo o usa otra tarjeta.",
+          ...empty,
+          requiresAction: Boolean(pending),
+          clientSecret: pending?.clientSecret ?? null,
+          intent: pending?.intent ?? null,
+          stripeSubscriptionId,
+        };
+      }
+
+      const activated = await activateNegociosSubscription(context, stripeSubscriptionId, { source: ACTIVITY_SOURCE.WEB });
+      if (!activated) {
+        return { success: false, message: "Stripe cobró, pero no pudimos activar el plan. Escríbenos y lo revisamos.", ...empty };
+      }
+      await writeSaasSubscriptionLog(context, {
+        startedAt: Date.now(),
+        input: CONFIRM_LOG_INPUT,
+        step: SAAS_SUBSCRIPTION_LOG_STEP.SUCCESS,
+        success: true,
+        message: "Plan activado después de confirmar con el banco",
+        subscriptionId: activated.subscriptionId,
+        paymentId: activated.paymentId,
+        userId,
+        companyId: null,
+        planId: null,
+        createdSubscriptionId: activated.created ? activated.subscriptionId : null,
+        stripeSubscriptionId,
+      });
+      return {
+        success: true,
+        message: `Listo, tu plan ${activated.planName} está activo.`,
+        subscriptionId: activated.subscriptionId,
+        paymentId: activated.paymentId,
+      };
+    } catch (e) {
+      return { success: false, message: stripeAwareMessage(e), ...empty };
     }
   },
 };

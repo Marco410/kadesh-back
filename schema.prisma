@@ -1262,6 +1262,34 @@ model SaasCompany {
   from_ActivityEvent_company          ActivityEvent[]              @relation("ActivityEvent_company")
   from_SaasCompanyDailyUsage_company  SaasCompanyDailyUsage[]      @relation("SaasCompanyDailyUsage_company")
   from_SaasCompanyNote_company        SaasCompanyNote[]            @relation("SaasCompanyNote_company")
+  from_SaasCompanyApp_company         SaasCompanyApp[]             @relation("SaasCompanyApp_company")
+  from_PosBranch_company              PosBranch[]                  @relation("PosBranch_company")
+  from_PosRegister_company            PosRegister[]                @relation("PosRegister_company")
+  from_PosRole_company                PosRole[]                    @relation("PosRole_company")
+  from_PosStaff_company               PosStaff[]                   @relation("PosStaff_company")
+  from_PosCategory_company            PosCategory[]                @relation("PosCategory_company")
+  from_PosBrand_company               PosBrand[]                   @relation("PosBrand_company")
+  from_PosProduct_company             PosProduct[]                 @relation("PosProduct_company")
+  from_PosVariant_company             PosVariant[]                 @relation("PosVariant_company")
+  from_PosBarcode_company             PosBarcode[]                 @relation("PosBarcode_company")
+  from_PosStock_company               PosStock[]                   @relation("PosStock_company")
+  from_PosStockMovement_company       PosStockMovement[]           @relation("PosStockMovement_company")
+  from_PosShift_company               PosShift[]                   @relation("PosShift_company")
+  from_PosCashMovement_company        PosCashMovement[]            @relation("PosCashMovement_company")
+  from_PosSale_company                PosSale[]                    @relation("PosSale_company")
+  from_PosSaleItem_company            PosSaleItem[]                @relation("PosSaleItem_company")
+  from_PosPayment_company             PosPayment[]                 @relation("PosPayment_company")
+  from_PosCustomer_company            PosCustomer[]                @relation("PosCustomer_company")
+  from_PosCustomerMovement_company    PosCustomerMovement[]        @relation("PosCustomerMovement_company")
+  from_PosLoyaltyProgram_company      PosLoyaltyProgram[]          @relation("PosLoyaltyProgram_company")
+  from_PosLoyaltyCard_company         PosLoyaltyCard[]             @relation("PosLoyaltyCard_company")
+  from_PosLoyaltyEvent_company        PosLoyaltyEvent[]            @relation("PosLoyaltyEvent_company")
+  from_PosAiScan_company              PosAiScan[]                  @relation("PosAiScan_company")
+  from_PosBusinessSettings_company    PosBusinessSettings[]        @relation("PosBusinessSettings_company")
+  from_PosActivity_company            PosActivity[]                @relation("PosActivity_company")
+  from_PosDevice_company              PosDevice[]                  @relation("PosDevice_company")
+  from_PosServiceAccount_company      PosServiceAccount[]          @relation("PosServiceAccount_company")
+  from_PosServicePayment_company      PosServicePayment[]          @relation("PosServicePayment_company")
   from_SaasReferralCommission_company SaasReferralCommission[]     @relation("SaasReferralCommission_company")
   from_TechLeadStageChange_company    TechLeadStageChange[]        @relation("TechLeadStageChange_company")
   from_UserActivityDay_company        UserActivityDay[]            @relation("UserActivityDay_company")
@@ -1287,20 +1315,23 @@ model SaasCompanyMonthlyLeadSync {
 }
 
 model SaasCompanyCreditPeriod {
-  id             String                    @id @default(cuid())
-  company        SaasCompany?              @relation("SaasCompanyCreditPeriod_company", fields: [companyId], references: [id])
-  companyId      String?                   @map("company")
-  subscription   SaasCompanySubscription?  @relation("SaasCompanyCreditPeriod_subscription", fields: [subscriptionId], references: [id])
-  subscriptionId String?                   @map("subscription")
-  periodKey      String                    @unique @default("")
-  year           Int
-  month          Int
-  planAllowance  Int?                      @default(0)
-  bonusAllowance Int?                      @default(0)
-  used           Int?                      @default(0)
-  ledgerEntries  SaasCompanyCreditLedger[] @relation("SaasCompanyCreditLedger_period")
-  createdAt      DateTime?                 @default(now())
-  updatedAt      DateTime?                 @updatedAt
+  id              String                    @id @default(cuid())
+  company         SaasCompany?              @relation("SaasCompanyCreditPeriod_company", fields: [companyId], references: [id])
+  companyId       String?                   @map("company")
+  subscription    SaasCompanySubscription?  @relation("SaasCompanyCreditPeriod_subscription", fields: [subscriptionId], references: [id])
+  subscriptionId  String?                   @map("subscription")
+  periodKey       String                    @unique @default("")
+  year            Int
+  month           Int
+  planAllowance   Int?                      @default(0)
+  posAllowance    Int?                      @default(0)
+  posCycleStart   DateTime?
+  posCycleCredits Int?                      @default(0)
+  bonusAllowance  Int?                      @default(0)
+  used            Int?                      @default(0)
+  ledgerEntries   SaasCompanyCreditLedger[] @relation("SaasCompanyCreditLedger_period")
+  createdAt       DateTime?                 @default(now())
+  updatedAt       DateTime?                 @updatedAt
 
   @@index([companyId])
   @@index([subscriptionId])
@@ -1401,6 +1432,783 @@ model SaasCompanySubscription {
   @@index([planId])
 }
 
+model SaasCompanyApp {
+  id                   String             @id @default(cuid())
+  company              SaasCompany?       @relation("SaasCompanyApp_company", fields: [companyId], references: [id])
+  companyId            String?            @map("company")
+  app                  String
+  status               String             @default("trial")
+  trialEndsAt          DateTime?
+  graceEndsAt          DateTime?
+  planName             String             @default("")
+  plan                 SaasPlan?          @relation("SaasCompanyApp_plan", fields: [planId], references: [id])
+  planId               String?            @map("plan")
+  planCost             Float?
+  planFrequency        String             @default("")
+  planCurrency         String             @default("")
+  planStripePriceId    String             @default("")
+  billingUser          User?              @relation("SaasCompanyApp_billingUser", fields: [billingUserId], references: [id])
+  billingUserId        String?            @map("billingUser")
+  paymentMethod        SaasPaymentMethod? @relation("SaasCompanyApp_paymentMethod", fields: [paymentMethodId], references: [id])
+  paymentMethodId      String?            @map("paymentMethod")
+  stripeCustomerId     String?
+  stripeSubscriptionId String?            @unique
+  currentPeriodEnd     DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  activatedAt          DateTime?          @default(now())
+  creditsAnchorAt      DateTime?
+  createdAt            DateTime?          @default(now())
+
+  @@unique([companyId, app])
+  @@index([companyId])
+  @@index([planId])
+  @@index([billingUserId])
+  @@index([paymentMethodId])
+}
+
+model PosBranch {
+  id                              String                @id @default(cuid())
+  company                         SaasCompany?          @relation("PosBranch_company", fields: [companyId], references: [id])
+  companyId                       String?               @map("company")
+  name                            String                @default("")
+  address                         String                @default("")
+  phone                           String                @default("")
+  timeZone                        String                @default("America/Mexico_City")
+  folioSeries                     String                @default("A")
+  nextFolio                       Int                   @default(1)
+  ticketHeader                    String                @default("")
+  ticketFooter                    String                @default("")
+  isActive                        Boolean               @default(true)
+  quickKeys                       Json?                 @default("[]")
+  registers                       PosRegister[]         @relation("PosRegister_branch")
+  createdAt                       DateTime?             @default(now())
+  from_PosStaff_branches          PosStaff[]            @relation("PosStaff_branches")
+  from_PosStock_branch            PosStock[]            @relation("PosStock_branch")
+  from_PosStockMovement_branch    PosStockMovement[]    @relation("PosStockMovement_branch")
+  from_PosShift_branch            PosShift[]            @relation("PosShift_branch")
+  from_PosSale_branch             PosSale[]             @relation("PosSale_branch")
+  from_PosCustomerMovement_branch PosCustomerMovement[] @relation("PosCustomerMovement_branch")
+  from_PosLoyaltyEvent_branch     PosLoyaltyEvent[]     @relation("PosLoyaltyEvent_branch")
+  from_PosAiScan_branch           PosAiScan[]           @relation("PosAiScan_branch")
+  from_PosActivity_branch         PosActivity[]         @relation("PosActivity_branch")
+  from_PosDevice_lastBranch       PosDevice[]           @relation("PosDevice_lastBranch")
+  from_PosServicePayment_branch   PosServicePayment[]   @relation("PosServicePayment_branch")
+
+  @@index([companyId])
+}
+
+model PosRegister {
+  id                              String              @id @default(cuid())
+  company                         SaasCompany?        @relation("PosRegister_company", fields: [companyId], references: [id])
+  companyId                       String?             @map("company")
+  branch                          PosBranch?          @relation("PosRegister_branch", fields: [branchId], references: [id])
+  branchId                        String?             @map("branch")
+  name                            String              @default("")
+  isActive                        Boolean             @default(true)
+  createdAt                       DateTime?           @default(now())
+  from_PosShift_register          PosShift[]          @relation("PosShift_register")
+  from_PosSale_register           PosSale[]           @relation("PosSale_register")
+  from_PosActivity_register       PosActivity[]       @relation("PosActivity_register")
+  from_PosServicePayment_register PosServicePayment[] @relation("PosServicePayment_register")
+
+  @@index([companyId])
+  @@index([branchId])
+}
+
+model PosRole {
+  id                 String       @id @default(cuid())
+  company            SaasCompany? @relation("PosRole_company", fields: [companyId], references: [id])
+  companyId          String?      @map("company")
+  name               String       @default("")
+  key                String?
+  permissions        Json?        @default("[]")
+  isSystem           Boolean      @default(false)
+  createdAt          DateTime?    @default(now())
+  from_PosStaff_role PosStaff[]   @relation("PosStaff_role")
+
+  @@unique([companyId, key])
+  @@index([companyId])
+}
+
+model PosStaff {
+  id                                    String                @id @default(cuid())
+  company                               SaasCompany?          @relation("PosStaff_company", fields: [companyId], references: [id])
+  companyId                             String?               @map("company")
+  displayName                           String                @default("")
+  role                                  PosRole?              @relation("PosStaff_role", fields: [roleId], references: [id])
+  roleId                                String?               @map("role")
+  user                                  User?                 @relation("PosStaff_user", fields: [userId], references: [id])
+  userId                                String?               @map("user")
+  pinLookup                             String?
+  pinSetAt                              DateTime?
+  branches                              PosBranch[]           @relation("PosStaff_branches")
+  maxDiscountPercent                    Int?                  @default(0)
+  isActive                              Boolean               @default(true)
+  createdAt                             DateTime?             @default(now())
+  from_PosStockMovement_staff           PosStockMovement[]    @relation("PosStockMovement_staff")
+  from_PosStockMovement_authorizedBy    PosStockMovement[]    @relation("PosStockMovement_authorizedBy")
+  from_PosShift_staff                   PosShift[]            @relation("PosShift_staff")
+  from_PosShift_closedBy                PosShift[]            @relation("PosShift_closedBy")
+  from_PosCashMovement_staff            PosCashMovement[]     @relation("PosCashMovement_staff")
+  from_PosCashMovement_authorizedBy     PosCashMovement[]     @relation("PosCashMovement_authorizedBy")
+  from_PosSale_staff                    PosSale[]             @relation("PosSale_staff")
+  from_PosSale_authorizedBy             PosSale[]             @relation("PosSale_authorizedBy")
+  from_PosSale_cancelledBy              PosSale[]             @relation("PosSale_cancelledBy")
+  from_PosCustomerMovement_staff        PosCustomerMovement[] @relation("PosCustomerMovement_staff")
+  from_PosCustomerMovement_authorizedBy PosCustomerMovement[] @relation("PosCustomerMovement_authorizedBy")
+  from_PosLoyaltyEvent_staff            PosLoyaltyEvent[]     @relation("PosLoyaltyEvent_staff")
+  from_PosAiScan_staff                  PosAiScan[]           @relation("PosAiScan_staff")
+  from_PosAiScan_appliedBy              PosAiScan[]           @relation("PosAiScan_appliedBy")
+  from_PosActivity_staff                PosActivity[]         @relation("PosActivity_staff")
+  from_PosDevice_lastStaff              PosDevice[]           @relation("PosDevice_lastStaff")
+  from_PosServicePayment_staff          PosServicePayment[]   @relation("PosServicePayment_staff")
+
+  @@unique([companyId, pinLookup])
+  @@unique([companyId, userId])
+  @@index([companyId])
+  @@index([roleId])
+  @@index([userId])
+}
+
+model PosCategory {
+  id                       String       @id @default(cuid())
+  company                  SaasCompany? @relation("PosCategory_company", fields: [companyId], references: [id])
+  companyId                String?      @map("company")
+  name                     String       @default("")
+  color                    String       @default("")
+  isActive                 Boolean      @default(true)
+  createdAt                DateTime?    @default(now())
+  from_PosProduct_category PosProduct[] @relation("PosProduct_category")
+
+  @@index([companyId])
+}
+
+model PosBrand {
+  id                    String       @id @default(cuid())
+  company               SaasCompany? @relation("PosBrand_company", fields: [companyId], references: [id])
+  companyId             String?      @map("company")
+  name                  String       @default("")
+  color                 String       @default("")
+  isActive              Boolean      @default(true)
+  createdAt             DateTime?    @default(now())
+  from_PosProduct_brand PosProduct[] @relation("PosProduct_brand")
+
+  @@index([companyId])
+}
+
+model PosProduct {
+  id               String       @id @default(cuid())
+  company          SaasCompany? @relation("PosProduct_company", fields: [companyId], references: [id])
+  companyId        String?      @map("company")
+  name             String       @default("")
+  nameSearch       String       @default("")
+  description      String       @default("")
+  type             String       @default("piece")
+  unit             String       @default("pz")
+  taxBps           Int          @default(1600)
+  iepsBps          Int          @default(0)
+  satProductKey    String       @default("")
+  satUnitKey       String       @default("")
+  sellWithoutStock Boolean      @default(false)
+  image_id         String?
+  image_filesize   Int?
+  image_width      Int?
+  image_height     Int?
+  image_extension  String?
+  category         PosCategory? @relation("PosProduct_category", fields: [categoryId], references: [id])
+  categoryId       String?      @map("category")
+  brand            PosBrand?    @relation("PosProduct_brand", fields: [brandId], references: [id])
+  brandId          String?      @map("brand")
+  variants         PosVariant[] @relation("PosVariant_product")
+  needsReview      Boolean      @default(false)
+  isActive         Boolean      @default(true)
+  createdAt        DateTime?    @default(now())
+  updatedAt        DateTime?    @updatedAt
+
+  @@index([companyId])
+  @@index([categoryId])
+  @@index([brandId])
+  @@index([companyId, nameSearch])
+}
+
+model PosVariant {
+  id                                   String              @id @default(cuid())
+  company                              SaasCompany?        @relation("PosVariant_company", fields: [companyId], references: [id])
+  companyId                            String?             @map("company")
+  product                              PosProduct?         @relation("PosVariant_product", fields: [productId], references: [id])
+  productId                            String?             @map("product")
+  title                                String              @default("")
+  options                              Json?
+  sku                                  String?
+  priceCents                           Int                 @default(0)
+  costCents                            Int?                @default(0)
+  barcodes                             PosBarcode[]        @relation("PosBarcode_variant")
+  order                                Int?                @default(1)
+  isActive                             Boolean             @default(true)
+  createdAt                            DateTime?           @default(now())
+  updatedAt                            DateTime?           @updatedAt
+  from_PosStock_variant                PosStock[]          @relation("PosStock_variant")
+  from_PosStockMovement_variant        PosStockMovement[]  @relation("PosStockMovement_variant")
+  from_PosSaleItem_variant             PosSaleItem[]       @relation("PosSaleItem_variant")
+  from_PosLoyaltyProgram_rewardVariant PosLoyaltyProgram[] @relation("PosLoyaltyProgram_rewardVariant")
+
+  @@unique([companyId, sku])
+  @@index([companyId])
+  @@index([productId])
+}
+
+model PosBarcode {
+  id        String       @id @default(cuid())
+  company   SaasCompany? @relation("PosBarcode_company", fields: [companyId], references: [id])
+  companyId String?      @map("company")
+  code      String       @default("")
+  variant   PosVariant?  @relation("PosBarcode_variant", fields: [variantId], references: [id])
+  variantId String?      @map("variant")
+  createdAt DateTime?    @default(now())
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@index([variantId])
+}
+
+model PosStock {
+  id            String       @id @default(cuid())
+  company       SaasCompany? @relation("PosStock_company", fields: [companyId], references: [id])
+  companyId     String?      @map("company")
+  variant       PosVariant?  @relation("PosStock_variant", fields: [variantId], references: [id])
+  variantId     String?      @map("variant")
+  branch        PosBranch?   @relation("PosStock_branch", fields: [branchId], references: [id])
+  branchId      String?      @map("branch")
+  quantityMilli Int          @default(0)
+  minMilli      Int?         @default(0)
+  maxMilli      Int?
+  countedAt     DateTime?
+  updatedAt     DateTime?    @updatedAt
+
+  @@unique([variantId, branchId])
+  @@index([companyId])
+  @@index([variantId])
+  @@index([branchId])
+  @@index([branchId, companyId])
+}
+
+model PosStockMovement {
+  id             String       @id @default(cuid())
+  company        SaasCompany? @relation("PosStockMovement_company", fields: [companyId], references: [id])
+  companyId      String?      @map("company")
+  type           String
+  quantityMilli  Int
+  resultingMilli Int
+  unitCostCents  Int?         @default(0)
+  reason         String       @default("")
+  note           String       @default("")
+  needsReview    Boolean      @default(false)
+  variant        PosVariant?  @relation("PosStockMovement_variant", fields: [variantId], references: [id])
+  variantId      String?      @map("variant")
+  branch         PosBranch?   @relation("PosStockMovement_branch", fields: [branchId], references: [id])
+  branchId       String?      @map("branch")
+  staff          PosStaff?    @relation("PosStockMovement_staff", fields: [staffId], references: [id])
+  staffId        String?      @map("staff")
+  authorizedBy   PosStaff?    @relation("PosStockMovement_authorizedBy", fields: [authorizedById], references: [id])
+  authorizedById String?      @map("authorizedBy")
+  sale           PosSale?     @relation("PosStockMovement_sale", fields: [saleId], references: [id])
+  saleId         String?      @map("sale")
+  createdAt      DateTime?    @default(now())
+
+  @@index([companyId])
+  @@index([variantId])
+  @@index([branchId])
+  @@index([staffId])
+  @@index([authorizedById])
+  @@index([saleId])
+  @@index([variantId, branchId, createdAt])
+  @@index([companyId, createdAt])
+}
+
+model PosShift {
+  id                             String                @id @default(cuid())
+  company                        SaasCompany?          @relation("PosShift_company", fields: [companyId], references: [id])
+  companyId                      String?               @map("company")
+  branch                         PosBranch?            @relation("PosShift_branch", fields: [branchId], references: [id])
+  branchId                       String?               @map("branch")
+  register                       PosRegister?          @relation("PosShift_register", fields: [registerId], references: [id])
+  registerId                     String?               @map("register")
+  staff                          PosStaff?             @relation("PosShift_staff", fields: [staffId], references: [id])
+  staffId                        String?               @map("staff")
+  closedBy                       PosStaff?             @relation("PosShift_closedBy", fields: [closedById], references: [id])
+  closedById                     String?               @map("closedBy")
+  status                         String                @default("open")
+  openKey                        String?
+  openedAt                       DateTime?             @default(now())
+  closedAt                       DateTime?
+  openingCashCents               Int                   @default(0)
+  expectedCashCents              Int?
+  countedCashCents               Int?
+  differenceCents                Int?
+  closingNote                    String                @default("")
+  from_PosCashMovement_shift     PosCashMovement[]     @relation("PosCashMovement_shift")
+  from_PosSale_shift             PosSale[]             @relation("PosSale_shift")
+  from_PosPayment_shift          PosPayment[]          @relation("PosPayment_shift")
+  from_PosCustomerMovement_shift PosCustomerMovement[] @relation("PosCustomerMovement_shift")
+  from_PosServicePayment_shift   PosServicePayment[]   @relation("PosServicePayment_shift")
+
+  @@unique([openKey])
+  @@index([companyId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([staffId])
+  @@index([closedById])
+  @@index([registerId, status])
+  @@index([companyId, openedAt])
+}
+
+model PosCashMovement {
+  id             String       @id @default(cuid())
+  company        SaasCompany? @relation("PosCashMovement_company", fields: [companyId], references: [id])
+  companyId      String?      @map("company")
+  shift          PosShift?    @relation("PosCashMovement_shift", fields: [shiftId], references: [id])
+  shiftId        String?      @map("shift")
+  type           String
+  amountCents    Int
+  reason         String       @default("")
+  staff          PosStaff?    @relation("PosCashMovement_staff", fields: [staffId], references: [id])
+  staffId        String?      @map("staff")
+  authorizedBy   PosStaff?    @relation("PosCashMovement_authorizedBy", fields: [authorizedById], references: [id])
+  authorizedById String?      @map("authorizedBy")
+  createdAt      DateTime?    @default(now())
+
+  @@index([companyId])
+  @@index([shiftId])
+  @@index([staffId])
+  @@index([authorizedById])
+}
+
+model PosSale {
+  id                         String                @id @default(cuid())
+  company                    SaasCompany?          @relation("PosSale_company", fields: [companyId], references: [id])
+  companyId                  String?               @map("company")
+  folio                      String                @default("")
+  clientUuid                 String                @unique @default("")
+  status                     String                @default("paid")
+  subtotalCents              Int                   @default(0)
+  taxCents                   Int                   @default(0)
+  discountCents              Int                   @default(0)
+  totalCents                 Int                   @default(0)
+  changeCents                Int                   @default(0)
+  branch                     PosBranch?            @relation("PosSale_branch", fields: [branchId], references: [id])
+  branchId                   String?               @map("branch")
+  register                   PosRegister?          @relation("PosSale_register", fields: [registerId], references: [id])
+  registerId                 String?               @map("register")
+  shift                      PosShift?             @relation("PosSale_shift", fields: [shiftId], references: [id])
+  shiftId                    String?               @map("shift")
+  staff                      PosStaff?             @relation("PosSale_staff", fields: [staffId], references: [id])
+  staffId                    String?               @map("staff")
+  authorizedBy               PosStaff?             @relation("PosSale_authorizedBy", fields: [authorizedById], references: [id])
+  authorizedById             String?               @map("authorizedBy")
+  customer                   PosCustomer?          @relation("PosSale_customer", fields: [customerId], references: [id])
+  customerId                 String?               @map("customer")
+  customerMovements          PosCustomerMovement[] @relation("PosCustomerMovement_sale")
+  loyaltyEvents              PosLoyaltyEvent[]     @relation("PosLoyaltyEvent_sale")
+  loyaltyRedeemed            Boolean               @default(false)
+  items                      PosSaleItem[]         @relation("PosSaleItem_sale")
+  payments                   PosPayment[]          @relation("PosPayment_sale")
+  cancelledAt                DateTime?
+  cancelReason               String                @default("")
+  cancelledBy                PosStaff?             @relation("PosSale_cancelledBy", fields: [cancelledById], references: [id])
+  cancelledById              String?               @map("cancelledBy")
+  createdAt                  DateTime?             @default(now())
+  from_PosStockMovement_sale PosStockMovement[]    @relation("PosStockMovement_sale")
+
+  @@unique([branchId, folio])
+  @@index([companyId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([shiftId])
+  @@index([staffId])
+  @@index([authorizedById])
+  @@index([customerId])
+  @@index([cancelledById])
+  @@index([branchId, createdAt])
+  @@index([companyId, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model PosSaleItem {
+  id             String       @id @default(cuid())
+  company        SaasCompany? @relation("PosSaleItem_company", fields: [companyId], references: [id])
+  companyId      String?      @map("company")
+  sale           PosSale?     @relation("PosSaleItem_sale", fields: [saleId], references: [id])
+  saleId         String?      @map("sale")
+  variant        PosVariant?  @relation("PosSaleItem_variant", fields: [variantId], references: [id])
+  variantId      String?      @map("variant")
+  name           String       @default("")
+  sku            String       @default("")
+  unit           String       @default("")
+  quantityMilli  Int
+  unitPriceCents Int
+  unitCostCents  Int?         @default(0)
+  taxBps         Int?         @default(0)
+  iepsBps        Int?         @default(0)
+  discountCents  Int?         @default(0)
+  taxCents       Int?         @default(0)
+  lineTotalCents Int
+
+  @@index([companyId])
+  @@index([saleId])
+  @@index([variantId])
+}
+
+model PosPayment {
+  id          String       @id @default(cuid())
+  company     SaasCompany? @relation("PosPayment_company", fields: [companyId], references: [id])
+  companyId   String?      @map("company")
+  sale        PosSale?     @relation("PosPayment_sale", fields: [saleId], references: [id])
+  saleId      String?      @map("sale")
+  shift       PosShift?    @relation("PosPayment_shift", fields: [shiftId], references: [id])
+  shiftId     String?      @map("shift")
+  method      String
+  amountCents Int
+  changeCents Int          @default(0)
+  reference   String       @default("")
+  createdAt   DateTime?    @default(now())
+
+  @@index([companyId])
+  @@index([saleId])
+  @@index([shiftId])
+  @@index([shiftId, method])
+}
+
+model PosCustomer {
+  id                    String                @id @default(cuid())
+  company               SaasCompany?          @relation("PosCustomer_company", fields: [companyId], references: [id])
+  companyId             String?               @map("company")
+  name                  String                @default("")
+  nameSearch            String                @default("")
+  phone                 String                @default("")
+  email                 String                @default("")
+  rfc                   String                @default("")
+  legalName             String                @default("")
+  taxRegime             String                @default("")
+  taxZipCode            String                @default("")
+  notes                 String                @default("")
+  creditLimitCents      Int                   @default(0)
+  balanceCents          Int                   @default(0)
+  isActive              Boolean               @default(true)
+  movements             PosCustomerMovement[] @relation("PosCustomerMovement_customer")
+  loyaltyCard           PosLoyaltyCard?       @relation("PosLoyaltyCard_customer")
+  createdAt             DateTime?             @default(now())
+  updatedAt             DateTime?             @updatedAt
+  from_PosSale_customer PosSale[]             @relation("PosSale_customer")
+
+  @@index([companyId])
+  @@index([companyId, nameSearch])
+  @@index([companyId, phone])
+  @@index([companyId, balanceCents])
+}
+
+model PosCustomerMovement {
+  id                    String       @id @default(cuid())
+  company               SaasCompany? @relation("PosCustomerMovement_company", fields: [companyId], references: [id])
+  companyId             String?      @map("company")
+  customer              PosCustomer? @relation("PosCustomerMovement_customer", fields: [customerId], references: [id])
+  customerId            String?      @map("customer")
+  type                  String
+  amountCents           Int
+  resultingBalanceCents Int
+  method                String?
+  reference             String       @default("")
+  note                  String       @default("")
+  clientUuid            String?      @unique
+  sale                  PosSale?     @relation("PosCustomerMovement_sale", fields: [saleId], references: [id])
+  saleId                String?      @map("sale")
+  shift                 PosShift?    @relation("PosCustomerMovement_shift", fields: [shiftId], references: [id])
+  shiftId               String?      @map("shift")
+  branch                PosBranch?   @relation("PosCustomerMovement_branch", fields: [branchId], references: [id])
+  branchId              String?      @map("branch")
+  staff                 PosStaff?    @relation("PosCustomerMovement_staff", fields: [staffId], references: [id])
+  staffId               String?      @map("staff")
+  authorizedBy          PosStaff?    @relation("PosCustomerMovement_authorizedBy", fields: [authorizedById], references: [id])
+  authorizedById        String?      @map("authorizedBy")
+  createdAt             DateTime?    @default(now())
+
+  @@index([companyId])
+  @@index([customerId])
+  @@index([saleId])
+  @@index([shiftId])
+  @@index([branchId])
+  @@index([staffId])
+  @@index([authorizedById])
+  @@index([customerId, createdAt])
+  @@index([shiftId, type])
+}
+
+model PosLoyaltyProgram {
+  id                          String           @id @default(cuid())
+  company                     SaasCompany?     @relation("PosLoyaltyProgram_company", fields: [companyId], references: [id])
+  companyId                   String?          @map("company")
+  key                         String           @unique @default("")
+  isActive                    Boolean          @default(true)
+  cardTitle                   String           @default("Tarjeta de cliente frecuente")
+  stampsRequired              Int              @default(10)
+  minPurchaseCents            Int              @default(0)
+  rewardType                  String           @default("product")
+  rewardVariant               PosVariant?      @relation("PosLoyaltyProgram_rewardVariant", fields: [rewardVariantId], references: [id])
+  rewardVariantId             String?          @map("rewardVariant")
+  rewardPercent               Int?             @default(0)
+  rewardAmountCents           Int?             @default(0)
+  rewardLabel                 String           @default("")
+  brandColor                  String           @default("#D7263D")
+  terms                       String           @default("")
+  joinSlug                    String           @unique @default("")
+  createdAt                   DateTime?        @default(now())
+  updatedAt                   DateTime?        @updatedAt
+  from_PosLoyaltyCard_program PosLoyaltyCard[] @relation("PosLoyaltyCard_program")
+
+  @@index([companyId])
+  @@index([rewardVariantId])
+}
+
+model PosLoyaltyCard {
+  id               String             @id @default(cuid())
+  company          SaasCompany?       @relation("PosLoyaltyCard_company", fields: [companyId], references: [id])
+  companyId        String?            @map("company")
+  customer         PosCustomer?       @relation("PosLoyaltyCard_customer", fields: [customerId], references: [id])
+  customerId       String?            @unique @map("customer")
+  program          PosLoyaltyProgram? @relation("PosLoyaltyCard_program", fields: [programId], references: [id])
+  programId        String?            @map("program")
+  serial           String             @unique @default("")
+  stamps           Int                @default(0)
+  rewardsAvailable Int                @default(0)
+  lifetimeStamps   Int                @default(0)
+  rewardsRedeemed  Int                @default(0)
+  lastStampDay     String?
+  lastStampSale    String?
+  isActive         Boolean            @default(true)
+  events           PosLoyaltyEvent[]  @relation("PosLoyaltyEvent_card")
+  createdAt        DateTime?          @default(now())
+  updatedAt        DateTime?          @updatedAt
+
+  @@index([companyId])
+  @@index([programId])
+  @@index([companyId, updatedAt])
+}
+
+model PosLoyaltyEvent {
+  id               String          @id @default(cuid())
+  company          SaasCompany?    @relation("PosLoyaltyEvent_company", fields: [companyId], references: [id])
+  companyId        String?         @map("company")
+  card             PosLoyaltyCard? @relation("PosLoyaltyEvent_card", fields: [cardId], references: [id])
+  cardId           String?         @map("card")
+  type             String
+  stampsDelta      Int             @default(0)
+  rewardsDelta     Int             @default(0)
+  resultingStamps  Int             @default(0)
+  resultingRewards Int             @default(0)
+  sale             PosSale?        @relation("PosLoyaltyEvent_sale", fields: [saleId], references: [id])
+  saleId           String?         @map("sale")
+  branch           PosBranch?      @relation("PosLoyaltyEvent_branch", fields: [branchId], references: [id])
+  branchId         String?         @map("branch")
+  staff            PosStaff?       @relation("PosLoyaltyEvent_staff", fields: [staffId], references: [id])
+  staffId          String?         @map("staff")
+  note             String          @default("")
+  createdAt        DateTime?       @default(now())
+
+  @@index([companyId])
+  @@index([cardId])
+  @@index([saleId])
+  @@index([branchId])
+  @@index([staffId])
+  @@index([cardId, createdAt])
+}
+
+model PosAiScan {
+  id                String       @id @default(cuid())
+  company           SaasCompany? @relation("PosAiScan_company", fields: [companyId], references: [id])
+  companyId         String?      @map("company")
+  branch            PosBranch?   @relation("PosAiScan_branch", fields: [branchId], references: [id])
+  branchId          String?      @map("branch")
+  staff             PosStaff?    @relation("PosAiScan_staff", fields: [staffId], references: [id])
+  staffId           String?      @map("staff")
+  kind              String
+  status            String       @default("review")
+  lines             Json?
+  lineCount         Int?         @default(0)
+  supplier          String       @default("")
+  folio             String       @default("")
+  receiptDate       String       @default("")
+  receiptTotalCents Int?
+  aiNote            String       @default("")
+  creditsCharged    Int?         @default(0)
+  appliedAt         DateTime?
+  appliedBy         PosStaff?    @relation("PosAiScan_appliedBy", fields: [appliedById], references: [id])
+  appliedById       String?      @map("appliedBy")
+  createdAt         DateTime?    @default(now())
+  updatedAt         DateTime?    @updatedAt
+
+  @@index([companyId])
+  @@index([branchId])
+  @@index([staffId])
+  @@index([appliedById])
+  @@index([companyId, createdAt])
+}
+
+model PosBusinessSettings {
+  id                String       @id @default(cuid())
+  company           SaasCompany? @relation("PosBusinessSettings_company", fields: [companyId], references: [id])
+  companyId         String?      @map("company")
+  key               String       @unique @default("")
+  brandColor        String?
+  legalName         String       @default("")
+  taxId             String       @default("")
+  ticketShowLogo    Boolean      @default(true)
+  ticketShowLegal   Boolean      @default(false)
+  ticketShowAddress Boolean      @default(true)
+  ticketShowPhone   Boolean      @default(true)
+  ticketQrLoyalty   Boolean      @default(true)
+  ticketQrUrl       String       @default("")
+  ticketQrLabel     String       @default("")
+  createdAt         DateTime?    @default(now())
+  updatedAt         DateTime?    @updatedAt
+
+  @@index([companyId])
+}
+
+model PosActivity {
+  id          String       @id @default(cuid())
+  company     SaasCompany? @relation("PosActivity_company", fields: [companyId], references: [id])
+  companyId   String?      @map("company")
+  branch      PosBranch?   @relation("PosActivity_branch", fields: [branchId], references: [id])
+  branchId    String?      @map("branch")
+  register    PosRegister? @relation("PosActivity_register", fields: [registerId], references: [id])
+  registerId  String?      @map("register")
+  staff       PosStaff?    @relation("PosActivity_staff", fields: [staffId], references: [id])
+  staffId     String?      @map("staff")
+  staffName   String       @default("")
+  user        User?        @relation("PosActivity_user", fields: [userId], references: [id])
+  userId      String?      @map("user")
+  device      PosDevice?   @relation("PosActivity_device", fields: [deviceId], references: [id])
+  deviceId    String?      @map("device")
+  action      String       @default("")
+  category    String       @default("")
+  summary     String       @default("")
+  entityType  String       @default("")
+  entityId    String       @default("")
+  amountCents Int?
+  metadata    Json?
+  ip          String       @default("")
+  createdAt   DateTime?    @default(now())
+
+  @@index([companyId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([staffId])
+  @@index([userId])
+  @@index([deviceId])
+  @@index([companyId, createdAt])
+  @@index([companyId, staffId, createdAt])
+  @@index([companyId, category, createdAt])
+  @@index([deviceId, createdAt])
+}
+
+model PosDevice {
+  id                      String        @id @default(cuid())
+  company                 SaasCompany?  @relation("PosDevice_company", fields: [companyId], references: [id])
+  companyId               String?       @map("company")
+  key                     String        @default("")
+  name                    String        @default("")
+  label                   String        @default("")
+  userAgent               String        @default("")
+  lastIp                  String        @default("")
+  lastUser                User?         @relation("PosDevice_lastUser", fields: [lastUserId], references: [id])
+  lastUserId              String?       @map("lastUser")
+  lastStaff               PosStaff?     @relation("PosDevice_lastStaff", fields: [lastStaffId], references: [id])
+  lastStaffId             String?       @map("lastStaff")
+  lastStaffName           String        @default("")
+  lastBranch              PosBranch?    @relation("PosDevice_lastBranch", fields: [lastBranchId], references: [id])
+  lastBranchId            String?       @map("lastBranch")
+  lastSeenAt              DateTime?     @default(now())
+  revokedAt               DateTime?
+  revokedByName           String        @default("")
+  createdAt               DateTime?     @default(now())
+  from_PosActivity_device PosActivity[] @relation("PosActivity_device")
+
+  @@unique([companyId, key])
+  @@index([companyId])
+  @@index([lastUserId])
+  @@index([lastStaffId])
+  @@index([lastBranchId])
+  @@index([companyId, lastSeenAt])
+}
+
+model PosServiceAccount {
+  id                             String              @id @default(cuid())
+  company                        SaasCompany?        @relation("PosServiceAccount_company", fields: [companyId], references: [id])
+  companyId                      String?             @map("company")
+  key                            String              @unique @default("")
+  storeReference                 String              @default("")
+  isActive                       Boolean             @default(true)
+  rechargeCommissionBps          Int                 @default(0)
+  billFeeCents                   Int                 @default(1000)
+  lowRechargesCents              Int                 @default(50000)
+  lowServicesCents               Int                 @default(100000)
+  createdAt                      DateTime?           @default(now())
+  updatedAt                      DateTime?           @updatedAt
+  from_PosServicePayment_account PosServicePayment[] @relation("PosServicePayment_account")
+
+  @@index([companyId])
+}
+
+model PosServicePayment {
+  id                String             @id @default(cuid())
+  company           SaasCompany?       @relation("PosServicePayment_company", fields: [companyId], references: [id])
+  companyId         String?            @map("company")
+  account           PosServiceAccount? @relation("PosServicePayment_account", fields: [accountId], references: [id])
+  accountId         String?            @map("account")
+  branch            PosBranch?         @relation("PosServicePayment_branch", fields: [branchId], references: [id])
+  branchId          String?            @map("branch")
+  register          PosRegister?       @relation("PosServicePayment_register", fields: [registerId], references: [id])
+  registerId        String?            @map("register")
+  shift             PosShift?          @relation("PosServicePayment_shift", fields: [shiftId], references: [id])
+  shiftId           String?            @map("shift")
+  staff             PosStaff?          @relation("PosServicePayment_staff", fields: [staffId], references: [id])
+  staffId           String?            @map("staff")
+  clientUuid        String             @default("")
+  externalId        String             @unique @default("")
+  storeReference    String             @default("")
+  type              String
+  productId         String             @default("")
+  productName       String             @default("")
+  carrier           String             @default("")
+  reference         String             @default("")
+  amountCents       Int
+  feeCents          Int                @default(0)
+  providerCostCents Int                @default(0)
+  commissionCents   Int                @default(0)
+  status            String             @default("pending")
+  folio             String?
+  message           String?
+  retryable         Boolean            @default(false)
+  needsManualReview Boolean            @default(false)
+  checkAttempts     Int                @default(0)
+  nextCheckAt       DateTime?
+  providerRequest   Json?
+  providerResponse  Json?
+  providerLog       Json?
+  resolvedAt        DateTime?
+  createdAt         DateTime?          @default(now())
+  updatedAt         DateTime?          @updatedAt
+
+  @@unique([companyId, clientUuid])
+  @@index([companyId])
+  @@index([accountId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([shiftId])
+  @@index([staffId])
+  @@index([companyId, createdAt])
+  @@index([status, nextCheckAt])
+}
+
 model SaasPayment {
   id                      String                   @id @default(cuid())
   user                    User?                    @relation("SaasPayment_user", fields: [userId], references: [id])
@@ -1427,22 +2235,23 @@ model SaasPayment {
 }
 
 model SaasPaymentMethod {
-  id                    String        @id @default(cuid())
-  user                  User?         @relation("SaasPaymentMethod_user", fields: [userId], references: [id])
-  userId                String?       @map("user")
-  cardType              String        @default("")
-  lastFourDigits        String        @default("")
-  expMonth              String        @default("")
-  expYear               String        @default("")
-  stripeProcessorId     String        @default("")
-  stripePaymentMethodId String        @unique @default("")
-  address               String?
-  postalCode            String?
-  ownerName             String        @default("")
-  country               String?
-  saasPayments          SaasPayment[] @relation("SaasPayment_paymentMethod")
-  createdAt             DateTime?     @default(now())
-  updatedAt             DateTime?     @updatedAt
+  id                                String           @id @default(cuid())
+  user                              User?            @relation("SaasPaymentMethod_user", fields: [userId], references: [id])
+  userId                            String?          @map("user")
+  cardType                          String           @default("")
+  lastFourDigits                    String           @default("")
+  expMonth                          String           @default("")
+  expYear                           String           @default("")
+  stripeProcessorId                 String           @default("")
+  stripePaymentMethodId             String           @unique @default("")
+  address                           String?
+  postalCode                        String?
+  ownerName                         String           @default("")
+  country                           String?
+  saasPayments                      SaasPayment[]    @relation("SaasPayment_paymentMethod")
+  createdAt                         DateTime?        @default(now())
+  updatedAt                         DateTime?        @updatedAt
+  from_SaasCompanyApp_paymentMethod SaasCompanyApp[] @relation("SaasCompanyApp_paymentMethod")
 
   @@index([userId])
 }
@@ -1450,6 +2259,8 @@ model SaasPaymentMethod {
 model SaasPlan {
   id                               String                    @id @default(cuid())
   name                             String                    @default("")
+  app                              String                    @default("negocios")
+  posTier                          String?
   cost                             Float?
   costOld                          Float?
   referralUpfrontCommissionPct     Float?
@@ -1468,14 +2279,17 @@ model SaasPlan {
   saasSubscriptionLogs             SaasSubscriptionLog[]     @relation("SaasSubscriptionLog_plan")
   createdAt                        DateTime?                 @default(now())
   updatedAt                        DateTime?                 @updatedAt
+  from_SaasCompanyApp_plan         SaasCompanyApp[]          @relation("SaasCompanyApp_plan")
   from_SaasReferralCommission_plan SaasReferralCommission[]  @relation("SaasReferralCommission_plan")
 
   @@index([name])
+  @@index([app])
 }
 
 model SaasCredit {
   id              String    @id @default(cuid())
   slug            String    @unique @default("")
+  app             String    @default("negocios")
   name            String    @default("")
   cost            Float?
   costOld         Float?
@@ -1488,6 +2302,8 @@ model SaasCredit {
   stripeProductId String?
   createdAt       DateTime? @default(now())
   updatedAt       DateTime? @updatedAt
+
+  @@index([app])
 }
 
 model SaasProject {
@@ -2940,6 +3756,10 @@ model User {
   from_Review_user                         Review[]                   @relation("Review_user")
   from_SaasCompany_accountManager          SaasCompany[]              @relation("SaasCompany_accountManager")
   from_SaasCompanyNote_author              SaasCompanyNote[]          @relation("SaasCompanyNote_author")
+  from_SaasCompanyApp_billingUser          SaasCompanyApp[]           @relation("SaasCompanyApp_billingUser")
+  from_PosStaff_user                       PosStaff[]                 @relation("PosStaff_user")
+  from_PosActivity_user                    PosActivity[]              @relation("PosActivity_user")
+  from_PosDevice_lastUser                  PosDevice[]                @relation("PosDevice_lastUser")
   from_SaasReferralCommission_referrer     SaasReferralCommission[]   @relation("SaasReferralCommission_referrer")
   from_SaasReferralCommission_referredUser SaasReferralCommission[]   @relation("SaasReferralCommission_referredUser")
   from_StoreAddress_user                   StoreAddress[]             @relation("StoreAddress_user")

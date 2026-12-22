@@ -20,7 +20,28 @@ export type RateLimiter = {
   /** Consulta sin sumar (p. ej. intentos fallidos de login antes de autenticar). */
   peek(key: string, now?: number): RateLimitResult;
   reset(key: string): void;
+  /** Takes back one attempt counted with `hit(key, at)` (a reserved slot that was not needed). */
+  release(key: string, at: number): void;
 };
+
+/**
+ * Counts one attempt in every limiter BEFORE the work is done, so requests sent at the same time
+ * cannot all pass a `peek` first. When any limiter is full, nothing stays counted and it returns
+ * `{ ok: false }`. On `ok`, `release()` gives the slots back (e.g. the PIN was right).
+ */
+export function reserveAttempts(
+  entries: ReadonlyArray<readonly [RateLimiter, string]>,
+): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
+  const at = Date.now();
+  const results = entries.map(([limiter, key]) => limiter.hit(key, at));
+  const release = () => entries.forEach(([limiter, key]) => limiter.release(key, at));
+  const blocked = results.filter((r) => !r.ok);
+  if (blocked.length) {
+    release();
+    return { ok: false, retryAfterSec: Math.max(...blocked.map((r) => r.retryAfterSec)) };
+  }
+  return { ok: true, release };
+}
 
 const SWEEP_EVERY = 500;
 
@@ -64,6 +85,13 @@ export function createRateLimiter({ limit, windowMs }: { limit: number; windowMs
     reset: (key) => {
       hits.delete(key);
       exceeded.delete(key);
+    },
+    release: (key, at) => {
+      const times = hits.get(key);
+      if (!times) return;
+      const index = times.lastIndexOf(at);
+      if (index >= 0) times.splice(index, 1);
+      if (!times.length) hits.delete(key);
     },
   };
 }

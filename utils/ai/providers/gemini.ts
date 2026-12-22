@@ -28,13 +28,19 @@ async function complete(params: AiCompletionParams): Promise<AiCompletionResult>
       contents: [
         {
           role: "user",
-          parts: [{ text: userPrompt }],
+          parts: [
+            ...(params.images ?? []).map((image) => ({
+              inline_data: { mime_type: image.mediaType, data: image.base64 },
+            })),
+            { text: userPrompt },
+          ],
         },
       ],
       generationConfig: {
         maxOutputTokens: params.maxTokens ?? 1024,
       },
     }),
+    signal: AbortSignal.timeout(params.timeoutMs ?? 120_000),
   });
 
   const payload = (await response.json().catch(() => null)) as {

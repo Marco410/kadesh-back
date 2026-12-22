@@ -8,6 +8,19 @@ export const PLAN_FREQUENCY = {
 
 export type PlanFrequencyValue = (typeof PLAN_FREQUENCY)[keyof typeof PLAN_FREQUENCY];
 
+/** Which Kadesh product a plan is sold for. Negocios lists only its own plans. */
+export const PLAN_APP = {
+  NEGOCIOS: "negocios",
+  POS: "pos",
+} as const;
+
+export type PlanAppValue = (typeof PLAN_APP)[keyof typeof PLAN_APP];
+
+export const PLAN_APP_OPTIONS = [
+  { label: "Kadesh Negocios", value: PLAN_APP.NEGOCIOS },
+  { label: "Kadesh POS", value: PLAN_APP.POS },
+] as const;
+
 export const PLAN_FREQUENCY_OPTIONS = [
   { label: "Weekly", value: PLAN_FREQUENCY.WEEKLY },
   { label: "Monthly", value: PLAN_FREQUENCY.MONTHLY },

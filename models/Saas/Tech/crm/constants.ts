@@ -67,6 +67,8 @@ export const LEAD_SOURCE = {
   EMAIL: "Email",
   CALL: "Llamada",
   WHATSAPP: "WhatsApp",
+  /** Diagnosis form on kadesh.com.mx/servicios (`requestServiceDiagnosis`). */
+  SERVICES_PAGE: "Página de servicios",
   OTRO: "Otro",
 } as const;
 

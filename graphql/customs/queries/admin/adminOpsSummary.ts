@@ -117,7 +117,7 @@ const resolver = {
       createdAt: Date | null;
       purchasedBonusCredits: number | null;
       plan: { leadLimit: number | null } | null;
-      creditPeriods: Array<{ planAllowance: number | null; bonusAllowance: number | null; used: number | null }>;
+      creditPeriods: Array<{ planAllowance: number | null; posAllowance: number | null; bonusAllowance: number | null; used: number | null }>;
     }> = await prisma.saasCompany.findMany({
       select: {
         id: true,
@@ -128,7 +128,7 @@ const resolver = {
         creditPeriods: {
           where: { year, month },
           take: 1,
-          select: { planAllowance: true, bonusAllowance: true, used: true },
+          select: { planAllowance: true, posAllowance: true, bonusAllowance: true, used: true },
         },
       },
     });

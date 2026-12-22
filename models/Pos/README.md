@@ -1,0 +1,146 @@
+# Kadesh POS
+
+Punto de venta para negocios pequeños (abarrotes, papelerías, ferreterías, croqueterías). Comparte back, login y empresa con Kadesh Negocios. El front vive en `kadesh-pos` (`pos.kadesh.com.mx`).
+
+## Quién es quién
+
+- **El negocio es `SaasCompany`.** Toda lista `Pos*` lleva `company`, que pone el servidor (`forcePosCompany` en `utils/pos/access.ts`); el front nunca la manda.
+- **`SaasCompanyApp`** dice qué apps tiene la empresa y en qué estado: `trial`, `active`, `grace`, `read_only` o `cancelled`. Una prueba o una gracia vencidas cuentan como `read_only` aunque nadie reescriba la fila (`effectiveCompanyAppStatus`). Cada mutación del POS llama `assertPosWritable`. El estado se guarda en memoria 1 min por empresa y el hook de la lista limpia esa entrada.
+- **`PosStaff`** es la membresía en el POS: rol POS, PIN y `user` opcional. Hoy un cajero solo necesita PIN. Si después tiene su cuenta, se liga `user` y entra con correo sin cambiar nada más.
+- **Actor** (`utils/pos/actor.ts`): el dispositivo siempre tiene la sesión (Bearer) de alguien de la empresa. Encima de eso, en orden:
+  1. el header `x-pos-staff`, un token de 12 h que da `posStaffUnlock` al escribir el PIN;
+  2. el `PosStaff` ligado al usuario de la sesión;
+  3. si no hay ninguno, `admin_company` actúa como dueño y `gerencia` como gerente.
+
+  El actor se calcula una vez por petición.
+
+## Permisos
+
+Las claves y los cuatro roles de fábrica (dueño, gerente, cajero, almacenista) están en `permissions.ts`. Todo se revisa en el back.
+
+- Sin `sale.cancel`, `cash.move` o un descuento dentro de su tope, la acción necesita el PIN de un supervisor con ese permiso (`authorizeAction`). La fila guarda `authorizedBy`.
+- Sin `cash.viewExpected`, el corte es a ciegas: ni el corte X ni el Z muestran lo esperado ni la diferencia.
+- El rol del dueño siempre tiene todos los permisos, también los que se agregan después (`actorFromStaff`). Para gerente y cajero, una clave nueva llega a las empresas existentes con `pnpm pos:backfill-role-permissions`.
+- Fiado: `sale.credit` vende a crédito dentro del límite del cliente; pasar el límite (o vender fiado sin el permiso) pide el PIN de alguien con `customers.edit`, que queda en `authorizedBy` del movimiento.
+
+PIN (`utils/pos/pin.ts`): se guarda `HMAC(POS_PIN_SECRET o SESSION_SECRET, companyId:pin)`, único por empresa. Así se desbloquea solo con el PIN en una lectura con índice, y dos personas no comparten PIN. **Si cambia el secreto, todos los PIN dejan de servir.** Topes: 5 PIN equivocados por caja y 20 por empresa cada 5 min, y 100 por empresa al día (con PIN de 4 números, sin ese tope alguien podría probarlos todos en unos dos días).
+
+**Corte y turno abierto:** venta, cancelación, entrada o salida de efectivo y abono toman el turno con `FOR SHARE` en su misma sentencia y solo escriben si sigue abierto. `posCloseShift` lo toma con `FOR UPDATE` en una transacción, calcula el corte y lo cierra: lo que estaba en curso entra al corte y lo que llega después se rechaza (`shift_closed`).
+
+**API generada:** pagos, movimientos de efectivo, estados de cuenta, lecturas con IA y eventos de lealtad solo los ve el equipo de Kadesh (el POS los lee con consultas propias que aplican el rol). Turnos: `reports.view` o `shift.manageAny`, en sus sucursales; esperado, contado y diferencia piden `cash.viewExpected`. Kárdex: `stock.edit`, `catalog.edit` o `reports.view`, en sus sucursales. Los costos se leen y escriben solo con `cost.view`.
+
+**Equipo de caja** (`utils/pos/registerDevice.ts`): al elegir su caja, el equipo cambia la sesión completa de la cuenta por una de caja (`posBindRegisterDevice`), que lleva `posRegister: { cid, rid }`. Esa sesión:
+- solo corre operaciones del POS (`posRegisterDevicePlugin`): nada de la cuenta, la empresa ni la tienda; `posActivate` y `posBindRegisterDevice` tampoco;
+- no tiene actor propio: sin `x-pos-staff` el actor sale `locked`, y el token debe ser de esa misma caja. `posContext` solo da esa caja, para la pantalla del PIN;
+- el dueño entra con la contraseña de la cuenta (`posStaffUnlockWithPassword`) y la recupera completa con la contraseña (`posLeaveRegisterMode`), para cambiar de caja o abrir Plan y pago (en una caja, el pago se rechaza aunque el dueño haya puesto su PIN).
+
+Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
+
+## Reglas de datos
+
+- **Dinero en centavos y cantidades en milésimas** (1 pieza = 1000, 0.250 kg = 250). Impuestos en puntos base (1600 = 16 %). Los precios incluyen impuestos (`utils/pos/money.ts`).
+- **Todo se vende por variante.** Un producto sin opciones tiene una variante con título vacío. Precio, costo, SKU, códigos y existencia cuelgan de la variante.
+- **La existencia solo cambia por movimientos.** `PosStock.quantityMilli` no se escribe por la API. Ventas, cancelaciones, ajustes e importaciones escriben el movimiento (`PosStockMovement`, el kárdex) y la cantidad en la misma sentencia SQL.
+- **Una venta es una sentencia** (`posCheckout`): con CTEs de escritura, toma el folio, inserta venta, partidas y pagos, mueve la existencia y escribe el kárdex. Postgres la aplica completa o no aplica nada, folio incluido. Por qué no se usa `$transaction`: ver `utils/store/orders.ts`.
+- **Precio desactualizado**: la caja manda en cada partida el precio que mostró (`unitPriceCents`). Si ya cambió, la venta no se cobra: responde `price_changed` con los precios actuales en `extensions.prices` y la caja corrige el carrito. Un reintento de una venta ya guardada (`clientUuid`) se responde antes de esta revisión. Sin `unitPriceCents` (cajas con la versión anterior) se cobra el precio actual.
+- **Idempotencia**: `PosSale.clientUuid` es único y lo crea la caja una vez por venta. Un reintento regresa la misma venta.
+- **Folio** por sucursal: `folioSeries-000123`, de `PosBranch.nextFolio`, que solo mueve la sentencia de la venta. Los folios salen consecutivos y sin huecos, incluso con ventas simultáneas.
+- **Utilidad**: el costo se captura con IVA, como viene en el ticket del proveedor, y la utilidad bruta del Resumen quita el IVA de la venta y del costo con la tasa de cada partida. El IEPS no se quita. Solo cuenta lo vendido con costo capturado.
+- **Precios congelados**: la partida copia nombre, precio, costo e impuestos del momento.
+- **Nada se borra**: ninguna lista acepta `delete` por la API. Las ventas se cancelan (solo mientras su turno sigue abierto; después es devolución, que llega en fase 2) y los productos se desactivan.
+- **Días del negocio**: los reportes usan la zona horaria de la sucursal (`utils/pos/time.ts`).
+
+## Clientes y fiado
+
+- **`PosCustomer.balanceCents`** es lo que debe el cliente. Solo lo cambian las mutaciones y cada cambio deja un **`PosCustomerMovement`** (el estado de cuenta) con el saldo que quedó, en la misma sentencia SQL: venta a crédito (`sale`), abono (`payment`), cancelación (`cancellation`) y ajuste (`adjustment`). Solo queda negativo si se cancela una venta que ya estaba pagada: el negocio le debe al cliente.
+- **Venta a crédito**: es un pago con método `credit` dentro de `posCheckout`. El cargo a la cuenta va en la misma sentencia que la venta y el folio solo avanza si el cargo cabe en el límite en ese instante (o si un gerente lo autorizó), así que dos cajas no pueden gastar el mismo crédito.
+- **Abono** (`posCustomerPayment`): en la caja lleva el turno abierto y, si es en efectivo, suma al efectivo esperado del corte (`customerPayments` del corte, sin la línea de efectivo en el corte a ciegas). Desde el panel solo tarjeta o transferencia. Nunca pasa de lo que debe. Idempotente por `clientUuid`.
+- **Cancelar** una venta fiada baja el saldo por lo que esa venta cargó.
+- El estado de cuenta se manda por WhatsApp desde el front (`wa.me`), sin costo de servidor.
+
+## Tarjeta de lealtad (sellos)
+
+- **`PosLoyaltyProgram`**: uno por empresa (`key` = companyId). Meta de 3 a 30 sellos, compra mínima opcional y premio de tipo `product` (una pieza gratis de `rewardVariant`), `percent` o `amount`. `joinSlug` es el enlace del QR del mostrador (`/unirse/<slug>`); se puede regenerar.
+- **`PosLoyaltyCard`**: una por cliente (`PosCustomer.loyaltyCard`). `serial` (`KL` + 10 caracteres) va en el código de barras y en el enlace público `/t/<serial>`. Cada cambio deja un **`PosLoyaltyEvent`** (`stamp`, `redeemed`, `void`, `adjustment`) con el resultado.
+- **Sello**: automático en `posCheckout` cuando la venta lleva cliente con tarjeta, el programa está activo y el total llega a la compra mínima. Uno por día de negocio (zona de la sucursal, `lastStampDay`). Al llegar a la meta los sellos vuelven a 0 y sube `rewardsAvailable`. Va en la misma sentencia que la venta.
+- **Canje** (`redeemReward`): el back calcula el descuento (`utils/pos/loyalty.ts`, `rewardDiscounts`) y no cuenta para el tope de descuento del cajero. La tarjeta se bloquea (`FOR UPDATE`) y el `gate` exige que el premio siga disponible: si otra caja ya lo canjeó, no se cobra y el folio no avanza. `PosSale.loyaltyRedeemed` lo marca.
+- **Cancelar** revierte el sello y el canje de esa venta según sus eventos y escribe eventos `void`.
+- **Públicas sin sesión**: `posPublicLoyaltyCard(serial)` y `posPublicLoyaltyProgram(joinSlug)` exponen solo el nombre de pila, el negocio, el logo, los sellos y el premio; nunca el teléfono ni el saldo. `posJoinLoyalty` tiene tope por IP y por empresa y rechaza un teléfono que ya tiene tarjeta (no entrega la tarjeta de otro).
+- Google Wallet y Apple Wallet son etapas siguientes; hoy la tarjeta es la página web.
+
+## Servicios y recargas (Red Nacional de Pagos)
+
+- Red administrada: cada tienda deposita directo a RNP con su propia referencia. Kadesh nunca recibe el dinero de la tienda. Todas las llamadas salen del back (IP fija).
+- **Proveedor** (`utils/servicePayments/`): la interfaz `ServicePaymentProvider` (`getBalance`, `getCatalog`, `queryDebt`, `sell`, `getStatus`) tiene dos adaptadores, `MockProvider` y `RnpProvider` (esqueleto con `TODO(rnp)`). Se elige con `SERVICE_PAYMENTS_PROVIDER=mock|rnp`; sin la variable es `mock` fuera de producción y apagado en producción.
+- **`PosServiceAccount`**: una por empresa (`key` = companyId). Servicios viene prendido en todas: sin fila se usan los valores por omisión y la fila se crea al primer guardado o cobro. Kadesh lo apaga, escribe la referencia de la tienda con RNP y la comisión que RNP le paga en recargas (la del contrato) desde la pestaña Integraciones de la empresa en Negocios; sin referencia la tienda no cobra con RNP (el mock no la necesita). Guarda la referencia, `isActive`, comisión de recargas (`rechargeCommissionBps`, menor a 7 %), cuota por pago de servicio (`billFeeCents`) y avisos de saldo bajo. Dueño o gerente (`services.manage`) cambian solo la cuota y los avisos con `posSaveServiceSettings`.
+- **`PosServicePayment`**: una operación, no es venta (sin stock ni kárdex). Estados `pending`, `approved`, `rejected`, `unconfirmed` (por confirmar). Guarda la petición y la respuesta del proveedor (`providerRequest`, `providerResponse`, `providerLog`), en centavos enteros. Idempotente por `(companyId, clientUuid)`; `externalId` (UUID) es nuestra referencia ante RNP.
+- **Cobro** (`posServicePay`, `utils/servicePayments/core.ts`): revisa el saldo que corresponde (recargas, paquetes y tarjetas de regalo usan el de recargas; un pago de servicio usa el de servicios: recibo más $7), guarda `pending` antes de llamar y nunca reintenta solo. Si no hay respuesta (timeout o red) queda `unconfirmed` y se pregunta con `getStatus`: una vez dentro de la misma petición, luego la caja que lo cobró a los 30, 30, 60, 120 y 180 s (solo con la pestaña visible; el back respeta el calendario) y después cada vez que alguien abre la caja, el corte o el reporte de operaciones (`reconcileOnRead`; no hay job programado). Al cerrar el turno se pregunta por todas las de ese turno sin esperar el calendario, y una que siga sin respuesta impide cerrarlo. A los 30 min pasa a revisión manual (`needsManualReview`) en la siguiente revisión. Si RNP dice que la operación no existe, queda rechazada y se puede volver a cobrar. Una aprobada no se cancela desde el POS.
+- **Corte**: sección aparte (`services` en el resumen del turno): operaciones, efectivo cobrado (monto + cuota) y cuotas. No se cierra el turno con operaciones por confirmar. La utilidad cuenta solo la cuota y la comisión, menos el costo de RNP.
+- **Reporte**: `posServiceOperations` (50 por página) y `posServiceOperationsExport` (hasta 5,000 filas, `reports.view`), por fecha, estado y cajero.
+
+## Mi negocio: logo, color y ticket
+
+- **`PosBusinessSettings`**: uno por empresa (`key` = companyId), escrito solo por `posSaveBusinessSettings` (`settings.manage`). `brandColor` pinta la app y el ticket en pantalla (null = carmín de Kadesh; el front oscurece un color demasiado claro para letra blanca). Razón social y RFC, y qué lleva el ticket: logo, razón social y RFC, dirección y teléfono de la sucursal, y un QR al pie (la tarjeta de lealtad del cliente si la venta lleva una; si no, una liga del negocio).
+- **`posSetBusinessLogo(image)`**: pone, cambia o quita `SaasCompany.logo` (el mismo que muestra Negocios). Tope de 1 MB, JPG, PNG o WebP.
+- Se lee con `posContext` (campo `business`, 2 consultas en paralelo con las demás); si falla, la app sigue con el aspecto de Kadesh. Encabezado y pie del ticket siguen en cada sucursal.
+
+## Accesos rápidos de la caja
+
+Bajo el buscador, la caja muestra hasta 24 productos: primero los que la sucursal fijó (`PosBranch.quickKeys`, ids en orden, solo los escribe `posSaveQuickKeys` con `catalog.edit`) y luego los más vendidos de la sucursal en 30 días. `posQuickKeys` se pide una vez al abrir la caja: 4 consultas, y los más vendidos se guardan 10 min en memoria por sucursal. Los ids de productos borrados o desactivados se saltan al leer.
+
+## Actividad y dispositivos
+
+`PosActivity` es la bitácora del dueño: quién hizo qué, en qué dispositivo, sucursal y caja. Se escribe con `logPosActivity` (`utils/pos/activity.ts`, sin esperar y sin romper la operación) desde las mutaciones del POS y con `posChangeLogHook` en personal, roles, sucursales y cajas. Registra accesos (contraseña y PIN, correctos y fallidos), turnos, efectivo, cancelaciones, descuentos y fiado autorizados, altas y precios de productos, inventario, clientes, lealtad, «Mi negocio» y plan. Las ventas normales no se copian: ya están en `PosSale`.
+
+`PosDevice`: el navegador inventa su id (`x-pos-device`, localStorage). Se registra al iniciar sesión, al entrar con PIN y al abrir la app (cuando más, cada 10 min). No hay límite de dispositivos en ningún plan.
+
+**Cerrar sesión de un dispositivo** (`posSignOutDevice`): marca `revokedAt`, y desde ahí toda petición del POS con esa llave se rechaza (`device_revoked`, también el PIN) y la app regresa al login. Las llaves cerradas se leen una vez por minuto por negocio y viven en memoria. Volver a entrar con contraseña en ese dispositivo lo limpia. Con `allSessions`, el dueño también sube `User.sessionVersion` de la cuenta que se usó ahí: se cierran sus sesiones en todos lados (contraseña robada). Si alguien borra los datos del navegador, su dispositivo aparece como nuevo en la lista; por eso existe `allSessions`.
+
+Se leen con `posActivityLog` (50 por página, filtros por persona, tipo, dispositivo y días) y `posDeviceList`, con `settings.manage`. Se guarda 180 días: `pnpm pos:prune-activity --apply` desde un disparador externo.
+
+## Kadesh IA: fotos de estante y de tickets de compra
+
+- **`posAiScanPhoto(branchId, kind, image)`**: `shelf` (qué productos hay y cuántos) o `receipt` (qué entró, con costo, proveedor y folio). La foto se lee en memoria (tope 4 MB, el front la reduce a 1600 px) y no se guarda. Cuesta `POS_AI_SCAN_CREDITS` (10), cobrados solo si la IA encontró al menos un renglón. 40 fotos por negocio al día. Deja un **`PosAiScan`** con los renglones ya buscados en el catálogo (código de barras y luego nombre, en 2–3 consultas para toda la foto).
+- **`posApplyAiScan(scanId, lines)`**: lo que el dueño dejó después de revisar. Crea los productos nuevos (con `needsReview`) y escribe la existencia en una sentencia: un estante **cuenta** (`set`, las filas quedan contadas); un ticket **suma** como movimiento `purchase` y puede guardar el costo pagado. El escaneo se toma (`review` → `applied`) antes de escribir, así que no se aplica dos veces; si algo falla vuelve a `review`.
+- Créditos y paquetes: ver `docs/ai/decisiones.md` (2026-12-15). Saldo con `posAiCredits`; compra con `posBuyAiCredits` / `posConfirmAiCredits`.
+
+## Inventario sin capturarlo
+
+- **«Sin contar»**: mientras `PosStock.countedAt` está vacío (o no existe la fila), la caja vende sin revisar existencia y la cantidad puede quedar negativa. Un conteo (`posAdjustStock` con `mode: "set"`) o una importación con existencia lo marca como contado. Desde ese momento, vender más de lo que hay se rechaza, salvo que el producto tenga `sellWithoutStock`.
+- **Ajustes** (`posAdjustStock`): los motivos `found`, `purchase` e `initial` solo suman. `initial` (inventario inicial) marca el producto como contado, igual que un conteo; con los demás motivos sigue «sin contar» y se puede vender aunque la existencia quede negativa, hasta que alguien lo cuente.
+- **PIN de autorización**: cada rechazo queda en Actividad (`auth.supervisor_denied`) con lo que se quería autorizar. Para un descuento, el tope de quien autoriza también cuenta.
+- **Alta rápida en la caja** (`posQuickAddProduct`): un código desconocido se da de alta con nombre y precio sin detener la venta. Sin `catalog.quickAdd` o `catalog.edit` pide el PIN de alguien con `catalog.edit` (si no, un producto de $1 se saltaría el tope de descuento); el gerente trae el permiso y el cajero no. Un código que ya existe se devuelve sin pedir PIN. El producto queda con `needsReview` hasta que el dueño lo guarde desde el panel.
+- **Conteo por estante**: el front suma los escaneos de un estante y los manda como conteo (`set`). El kárdex guarda la diferencia real.
+- Pendiente para fases siguientes: el catálogo compartido de Kadesh por código de barras, la precarga desde Open Food Facts y la lectura de notas de proveedor con Kadesh AI.
+
+## Operaciones propias (`graphql/customs/{mutations,queries}/pos/`)
+
+| Operación | Consultas |
+|---|---|
+| `posContext` (todo lo que el front necesita al abrir) | 2 + actor (el estado de la app sale del caché) |
+| `posActivate` | ~6 escrituras, una vez por empresa |
+| `posStaffUnlock` / `posSetStaffPin` | 2 |
+| `posOpenShift` / `posCashMovement` / `posCloseShift` | 2 / 2 / 5 |
+| `posShiftSummary` (corte X) | 5 (4 agrupadas) |
+| `posCheckout` | 6 (7 con cliente o tarjeta), sin importar cuántas partidas lleve (tope 100) |
+| `posCancelSale` | 4 |
+| `posSaveCustomer` / `posCustomerPayment` / `posAdjustCustomerBalance` | 2–3 / 4–5 / 3 |
+| `posQuickCreateCustomer` (caja, `sale.create`: nombre y teléfono, sin crédito; un teléfono que ya existe devuelve a ese cliente) | 2–3 |
+| `posSearchCustomers` / `posCustomerSummary` / `posCustomerStatement` | 2 / 2 agregados / 3 |
+| `posSaveLoyaltyProgram` / `posEnrollLoyalty` / `posAdjustLoyaltyCard` | 2–3 / 3–4 / 3 |
+| `posLoyaltySetup` / `posFindLoyaltyCard` / `posSearchLoyaltyCards` / `posLoyaltyCardEvents` | 1 / 1 / 3 / 2 |
+| `posPublicLoyaltyCard` / `posPublicLoyaltyProgram` / `posJoinLoyalty` (públicas) | 2 / 2 / 4–5 |
+| `posAiCredits` / `posAiCreditMovements` / `posBuyAiCredits` | 2–3 / 2 / 4 + Stripe |
+| `posAiScanPhoto` / `posApplyAiScan` / `posAiScanHistory` / `posAiScanReview` | ~8 + la IA / ~6 (hasta 100 renglones) / 2 / 1 |
+| `posAdjustStock` | 4 (hasta 100 líneas) |
+| `posCatalog` / `posFindByBarcode` / `posQuickAddProduct` | 3 / 2 / 3–4 |
+| `posSaveProduct` | 4 + 1 por variante |
+| `posImportProducts` | ~8 por lote de hasta 500 filas, en una transacción (30 s máximo): el lote entra completo o no entra. Con `importKey`, los ids salen de empresa, sucursal, clave y fila, así que reenviar un lote actualiza en vez de duplicar |
+| `posSalesReport` (hasta 92 días) | 7 |
+| `posLowStock` | 2 |
+
+Las listas grandes no piden relaciones a-muchos por fila. El catálogo del panel usa `posCatalog` (filas planas), no `posProducts { variants }`.
+
+## Pruebas y demo
+
+`pnpm db:seed` agrega los planes, los paquetes de créditos y la tienda demo (ver `utils/seed/README.md`). `pnpm pos:seed-demo` crea solo la tienda demo en la base de dev: 201 productos y un PIN por rol en la empresa de la cuenta admin del seed. El script dice los PIN y no corre con `KADESH_ENV=prod`.

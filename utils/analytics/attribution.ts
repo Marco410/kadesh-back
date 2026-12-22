@@ -7,10 +7,16 @@
  */
 
 const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+/**
+ * Site where the account signed up, when it is not Kadesh Negocios (which sends nothing). Its
+ * landing paths repeat Negocios' ("/"), so reports tell them apart with this.
+ */
+const SIGNUP_APPS = new Set(["pos"]);
 const MAX_TEXT = 200;
 const MAX_PATH = 300;
 
 export type SignupAttribution = Partial<Record<(typeof UTM_KEYS)[number], string>> & {
+  app?: string;
   referrer?: string;
   landingPath?: string;
   firstSeenAt?: string;
@@ -47,6 +53,8 @@ export function cleanAttribution(input: unknown): SignupAttribution | null {
     const value = text(source[key]);
     if (value) out[key] = value.toLowerCase();
   }
+  const app = text(source.app, 20)?.toLowerCase();
+  if (app && SIGNUP_APPS.has(app)) out.app = app;
   const referrer = hostOf(source.referrer);
   if (referrer) out.referrer = referrer;
   const landingPath = pathOf(source.landingPath);
@@ -54,6 +62,12 @@ export function cleanAttribution(input: unknown): SignupAttribution | null {
   const firstSeen = text(source.firstSeenAt, 40);
   if (firstSeen && !Number.isNaN(new Date(firstSeen).getTime())) out.firstSeenAt = firstSeen;
   return Object.keys(out).length ? out : null;
+}
+
+/** Landing path for reports, prefixed with the app when it is not Negocios ("pos /"). */
+export function attributionLanding(attribution: SignupAttribution | null | undefined): string | null {
+  if (!attribution?.landingPath) return null;
+  return attribution.app ? `${attribution.app} ${attribution.landingPath}` : attribution.landingPath;
 }
 
 /** Canal legible: la campaña si hay UTM, si no el sitio que refirió, si no "Directo". */

@@ -6258,6 +6258,9 @@ type SaasCompanyCreditPeriod {
   year: Int
   month: Int
   planAllowance: Int
+  posAllowance: Int
+  posCycleStart: DateTime
+  posCycleCredits: Int
   bonusAllowance: Int
   used: Int
   ledgerEntries(where: SaasCompanyCreditLedgerWhereInput! = {}, orderBy: [SaasCompanyCreditLedgerOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasCompanyCreditLedgerWhereUniqueInput): [SaasCompanyCreditLedger!]
@@ -6282,6 +6285,9 @@ input SaasCompanyCreditPeriodWhereInput {
   year: IntFilter
   month: IntFilter
   planAllowance: IntNullableFilter
+  posAllowance: IntNullableFilter
+  posCycleStart: DateTimeNullableFilter
+  posCycleCredits: IntNullableFilter
   bonusAllowance: IntNullableFilter
   used: IntNullableFilter
   ledgerEntries: SaasCompanyCreditLedgerManyRelationFilter
@@ -6295,6 +6301,9 @@ input SaasCompanyCreditPeriodOrderByInput {
   year: OrderDirection
   month: OrderDirection
   planAllowance: OrderDirection
+  posAllowance: OrderDirection
+  posCycleStart: OrderDirection
+  posCycleCredits: OrderDirection
   bonusAllowance: OrderDirection
   used: OrderDirection
   createdAt: OrderDirection
@@ -6308,6 +6317,9 @@ input SaasCompanyCreditPeriodUpdateInput {
   year: Int
   month: Int
   planAllowance: Int
+  posAllowance: Int
+  posCycleStart: DateTime
+  posCycleCredits: Int
   bonusAllowance: Int
   used: Int
   ledgerEntries: SaasCompanyCreditLedgerRelateToManyForUpdateInput
@@ -6333,6 +6345,9 @@ input SaasCompanyCreditPeriodCreateInput {
   year: Int
   month: Int
   planAllowance: Int
+  posAllowance: Int
+  posCycleStart: DateTime
+  posCycleCredits: Int
   bonusAllowance: Int
   used: Int
   ledgerEntries: SaasCompanyCreditLedgerRelateToManyForCreateInput
@@ -6764,6 +6779,2799 @@ input SaasPaymentRelateToManyForCreateInput {
   connect: [SaasPaymentWhereUniqueInput!]
 }
 
+type SaasCompanyApp {
+  id: ID!
+  company: SaasCompany
+  app: String
+  status: String
+  trialEndsAt: DateTime
+  graceEndsAt: DateTime
+  planName: String
+  plan: SaasPlan
+  planCost: Float
+  planFrequency: String
+  planCurrency: String
+  planStripePriceId: String
+  billingUser: User
+  paymentMethod: SaasPaymentMethod
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
+  activatedAt: DateTime
+  creditsAnchorAt: DateTime
+  createdAt: DateTime
+}
+
+input SaasCompanyAppWhereUniqueInput {
+  id: ID
+  stripeSubscriptionId: String
+}
+
+input SaasCompanyAppWhereInput {
+  AND: [SaasCompanyAppWhereInput!]
+  OR: [SaasCompanyAppWhereInput!]
+  NOT: [SaasCompanyAppWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  app: StringFilter
+  status: StringFilter
+  trialEndsAt: DateTimeNullableFilter
+  graceEndsAt: DateTimeNullableFilter
+  planName: StringFilter
+  plan: SaasPlanWhereInput
+  planCost: FloatNullableFilter
+  planFrequency: StringFilter
+  planCurrency: StringFilter
+  planStripePriceId: StringFilter
+  billingUser: UserWhereInput
+  paymentMethod: SaasPaymentMethodWhereInput
+  stripeCustomerId: StringNullableFilter
+  stripeSubscriptionId: StringNullableFilter
+  currentPeriodEnd: DateTimeNullableFilter
+  cancelAtPeriodEnd: BooleanFilter
+  activatedAt: DateTimeNullableFilter
+  creditsAnchorAt: DateTimeNullableFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input SaasCompanyAppOrderByInput {
+  id: OrderDirection
+  app: OrderDirection
+  status: OrderDirection
+  trialEndsAt: OrderDirection
+  graceEndsAt: OrderDirection
+  planName: OrderDirection
+  planCost: OrderDirection
+  planFrequency: OrderDirection
+  planCurrency: OrderDirection
+  planStripePriceId: OrderDirection
+  stripeCustomerId: OrderDirection
+  stripeSubscriptionId: OrderDirection
+  currentPeriodEnd: OrderDirection
+  cancelAtPeriodEnd: OrderDirection
+  activatedAt: OrderDirection
+  creditsAnchorAt: OrderDirection
+  createdAt: OrderDirection
+}
+
+input SaasCompanyAppUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  app: String
+  status: String
+  trialEndsAt: DateTime
+  graceEndsAt: DateTime
+  planName: String
+  plan: SaasPlanRelateToOneForUpdateInput
+  planCost: Float
+  planFrequency: String
+  planCurrency: String
+  planStripePriceId: String
+  billingUser: UserRelateToOneForUpdateInput
+  paymentMethod: SaasPaymentMethodRelateToOneForUpdateInput
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
+  activatedAt: DateTime
+  creditsAnchorAt: DateTime
+  createdAt: DateTime
+}
+
+input SaasPaymentMethodRelateToOneForUpdateInput {
+  create: SaasPaymentMethodCreateInput
+  connect: SaasPaymentMethodWhereUniqueInput
+  disconnect: Boolean
+}
+
+input SaasCompanyAppUpdateArgs {
+  where: SaasCompanyAppWhereUniqueInput!
+  data: SaasCompanyAppUpdateInput!
+}
+
+input SaasCompanyAppCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  app: String
+  status: String
+  trialEndsAt: DateTime
+  graceEndsAt: DateTime
+  planName: String
+  plan: SaasPlanRelateToOneForCreateInput
+  planCost: Float
+  planFrequency: String
+  planCurrency: String
+  planStripePriceId: String
+  billingUser: UserRelateToOneForCreateInput
+  paymentMethod: SaasPaymentMethodRelateToOneForCreateInput
+  stripeCustomerId: String
+  stripeSubscriptionId: String
+  currentPeriodEnd: DateTime
+  cancelAtPeriodEnd: Boolean
+  activatedAt: DateTime
+  creditsAnchorAt: DateTime
+  createdAt: DateTime
+}
+
+input SaasPaymentMethodRelateToOneForCreateInput {
+  create: SaasPaymentMethodCreateInput
+  connect: SaasPaymentMethodWhereUniqueInput
+}
+
+type PosBranch {
+  id: ID!
+  company: SaasCompany
+  name: String
+  address: String
+  phone: String
+  timeZone: String
+  folioSeries: String
+  nextFolio: Int
+  ticketHeader: String
+  ticketFooter: String
+  isActive: Boolean
+  quickKeys: JSON
+  registers(where: PosRegisterWhereInput! = {}, orderBy: [PosRegisterOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosRegisterWhereUniqueInput): [PosRegister!]
+  registersCount(where: PosRegisterWhereInput! = {}): Int
+  createdAt: DateTime
+}
+
+input PosBranchWhereUniqueInput {
+  id: ID
+}
+
+input PosBranchWhereInput {
+  AND: [PosBranchWhereInput!]
+  OR: [PosBranchWhereInput!]
+  NOT: [PosBranchWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  name: StringFilter
+  address: StringFilter
+  phone: StringFilter
+  timeZone: StringFilter
+  folioSeries: StringFilter
+  nextFolio: IntFilter
+  ticketHeader: StringFilter
+  ticketFooter: StringFilter
+  isActive: BooleanFilter
+  registers: PosRegisterManyRelationFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosRegisterManyRelationFilter {
+  every: PosRegisterWhereInput
+  some: PosRegisterWhereInput
+  none: PosRegisterWhereInput
+}
+
+input PosBranchOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  address: OrderDirection
+  phone: OrderDirection
+  timeZone: OrderDirection
+  folioSeries: OrderDirection
+  nextFolio: OrderDirection
+  ticketHeader: OrderDirection
+  ticketFooter: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosBranchUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  name: String
+  address: String
+  phone: String
+  timeZone: String
+  folioSeries: String
+  ticketHeader: String
+  ticketFooter: String
+  isActive: Boolean
+  registers: PosRegisterRelateToManyForUpdateInput
+}
+
+input PosRegisterRelateToManyForUpdateInput {
+  disconnect: [PosRegisterWhereUniqueInput!]
+  set: [PosRegisterWhereUniqueInput!]
+  create: [PosRegisterCreateInput!]
+  connect: [PosRegisterWhereUniqueInput!]
+}
+
+input PosBranchUpdateArgs {
+  where: PosBranchWhereUniqueInput!
+  data: PosBranchUpdateInput!
+}
+
+input PosBranchCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  name: String
+  address: String
+  phone: String
+  timeZone: String
+  folioSeries: String
+  ticketHeader: String
+  ticketFooter: String
+  isActive: Boolean
+  registers: PosRegisterRelateToManyForCreateInput
+}
+
+input PosRegisterRelateToManyForCreateInput {
+  create: [PosRegisterCreateInput!]
+  connect: [PosRegisterWhereUniqueInput!]
+}
+
+type PosRegister {
+  id: ID!
+  company: SaasCompany
+  branch: PosBranch
+  name: String
+  isActive: Boolean
+  createdAt: DateTime
+}
+
+input PosRegisterWhereUniqueInput {
+  id: ID
+}
+
+input PosRegisterWhereInput {
+  AND: [PosRegisterWhereInput!]
+  OR: [PosRegisterWhereInput!]
+  NOT: [PosRegisterWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  branch: PosBranchWhereInput
+  name: StringFilter
+  isActive: BooleanFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosRegisterOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosRegisterUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  name: String
+  isActive: Boolean
+}
+
+input PosBranchRelateToOneForUpdateInput {
+  create: PosBranchCreateInput
+  connect: PosBranchWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosRegisterUpdateArgs {
+  where: PosRegisterWhereUniqueInput!
+  data: PosRegisterUpdateInput!
+}
+
+input PosRegisterCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  name: String
+  isActive: Boolean
+}
+
+input PosBranchRelateToOneForCreateInput {
+  create: PosBranchCreateInput
+  connect: PosBranchWhereUniqueInput
+}
+
+type PosRole {
+  id: ID!
+  company: SaasCompany
+  name: String
+  key: String
+  permissions: JSON
+  isSystem: Boolean
+  createdAt: DateTime
+}
+
+input PosRoleWhereUniqueInput {
+  id: ID
+}
+
+input PosRoleWhereInput {
+  AND: [PosRoleWhereInput!]
+  OR: [PosRoleWhereInput!]
+  NOT: [PosRoleWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  name: StringFilter
+  key: StringNullableFilter
+  isSystem: BooleanFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosRoleOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  key: OrderDirection
+  isSystem: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosRoleUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  name: String
+  key: String
+  permissions: JSON
+  isSystem: Boolean
+}
+
+input PosRoleUpdateArgs {
+  where: PosRoleWhereUniqueInput!
+  data: PosRoleUpdateInput!
+}
+
+input PosRoleCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  name: String
+  key: String
+  permissions: JSON
+  isSystem: Boolean
+}
+
+type PosStaff {
+  id: ID!
+  company: SaasCompany
+  displayName: String
+  role: PosRole
+  user: User
+  pinSetAt: DateTime
+  branches(where: PosBranchWhereInput! = {}, orderBy: [PosBranchOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosBranchWhereUniqueInput): [PosBranch!]
+  branchesCount(where: PosBranchWhereInput! = {}): Int
+  maxDiscountPercent: Int
+  isActive: Boolean
+  createdAt: DateTime
+}
+
+input PosStaffWhereUniqueInput {
+  id: ID
+}
+
+input PosStaffWhereInput {
+  AND: [PosStaffWhereInput!]
+  OR: [PosStaffWhereInput!]
+  NOT: [PosStaffWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  displayName: StringFilter
+  role: PosRoleWhereInput
+  user: UserWhereInput
+  pinSetAt: DateTimeNullableFilter
+  branches: PosBranchManyRelationFilter
+  maxDiscountPercent: IntNullableFilter
+  isActive: BooleanFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosBranchManyRelationFilter {
+  every: PosBranchWhereInput
+  some: PosBranchWhereInput
+  none: PosBranchWhereInput
+}
+
+input PosStaffOrderByInput {
+  id: OrderDirection
+  displayName: OrderDirection
+  pinSetAt: OrderDirection
+  maxDiscountPercent: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosStaffUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  displayName: String
+  role: PosRoleRelateToOneForUpdateInput
+  user: UserRelateToOneForUpdateInput
+  branches: PosBranchRelateToManyForUpdateInput
+  maxDiscountPercent: Int
+  isActive: Boolean
+}
+
+input PosRoleRelateToOneForUpdateInput {
+  create: PosRoleCreateInput
+  connect: PosRoleWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosBranchRelateToManyForUpdateInput {
+  disconnect: [PosBranchWhereUniqueInput!]
+  set: [PosBranchWhereUniqueInput!]
+  create: [PosBranchCreateInput!]
+  connect: [PosBranchWhereUniqueInput!]
+}
+
+input PosStaffUpdateArgs {
+  where: PosStaffWhereUniqueInput!
+  data: PosStaffUpdateInput!
+}
+
+input PosStaffCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  displayName: String
+  role: PosRoleRelateToOneForCreateInput
+  user: UserRelateToOneForCreateInput
+  branches: PosBranchRelateToManyForCreateInput
+  maxDiscountPercent: Int
+  isActive: Boolean
+}
+
+input PosRoleRelateToOneForCreateInput {
+  create: PosRoleCreateInput
+  connect: PosRoleWhereUniqueInput
+}
+
+input PosBranchRelateToManyForCreateInput {
+  create: [PosBranchCreateInput!]
+  connect: [PosBranchWhereUniqueInput!]
+}
+
+type PosCategory {
+  id: ID!
+  company: SaasCompany
+  name: String
+  color: String
+  isActive: Boolean
+  createdAt: DateTime
+}
+
+input PosCategoryWhereUniqueInput {
+  id: ID
+}
+
+input PosCategoryWhereInput {
+  AND: [PosCategoryWhereInput!]
+  OR: [PosCategoryWhereInput!]
+  NOT: [PosCategoryWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  name: StringFilter
+  color: StringFilter
+  isActive: BooleanFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosCategoryOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  color: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosCategoryUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  name: String
+  color: String
+  isActive: Boolean
+}
+
+input PosCategoryUpdateArgs {
+  where: PosCategoryWhereUniqueInput!
+  data: PosCategoryUpdateInput!
+}
+
+input PosCategoryCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  name: String
+  color: String
+  isActive: Boolean
+}
+
+type PosBrand {
+  id: ID!
+  company: SaasCompany
+  name: String
+  color: String
+  isActive: Boolean
+  createdAt: DateTime
+}
+
+input PosBrandWhereUniqueInput {
+  id: ID
+}
+
+input PosBrandWhereInput {
+  AND: [PosBrandWhereInput!]
+  OR: [PosBrandWhereInput!]
+  NOT: [PosBrandWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  name: StringFilter
+  color: StringFilter
+  isActive: BooleanFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosBrandOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  color: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosBrandUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  name: String
+  color: String
+  isActive: Boolean
+}
+
+input PosBrandUpdateArgs {
+  where: PosBrandWhereUniqueInput!
+  data: PosBrandUpdateInput!
+}
+
+input PosBrandCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  name: String
+  color: String
+  isActive: Boolean
+}
+
+type PosProduct {
+  id: ID!
+  company: SaasCompany
+  name: String
+  nameSearch: String
+  description: String
+  type: String
+  unit: String
+  taxBps: Int
+  iepsBps: Int
+  satProductKey: String
+  satUnitKey: String
+  sellWithoutStock: Boolean
+  image: ImageFieldOutput
+  category: PosCategory
+  brand: PosBrand
+  variants(where: PosVariantWhereInput! = {}, orderBy: [PosVariantOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosVariantWhereUniqueInput): [PosVariant!]
+  variantsCount(where: PosVariantWhereInput! = {}): Int
+  needsReview: Boolean
+  isActive: Boolean
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosProductWhereUniqueInput {
+  id: ID
+}
+
+input PosProductWhereInput {
+  AND: [PosProductWhereInput!]
+  OR: [PosProductWhereInput!]
+  NOT: [PosProductWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  name: StringFilter
+  nameSearch: StringFilter
+  description: StringFilter
+  type: StringFilter
+  unit: StringFilter
+  taxBps: IntFilter
+  iepsBps: IntFilter
+  satProductKey: StringFilter
+  satUnitKey: StringFilter
+  sellWithoutStock: BooleanFilter
+  category: PosCategoryWhereInput
+  brand: PosBrandWhereInput
+  variants: PosVariantManyRelationFilter
+  needsReview: BooleanFilter
+  isActive: BooleanFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosVariantManyRelationFilter {
+  every: PosVariantWhereInput
+  some: PosVariantWhereInput
+  none: PosVariantWhereInput
+}
+
+input PosProductOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  nameSearch: OrderDirection
+  description: OrderDirection
+  type: OrderDirection
+  unit: OrderDirection
+  taxBps: OrderDirection
+  iepsBps: OrderDirection
+  satProductKey: OrderDirection
+  satUnitKey: OrderDirection
+  sellWithoutStock: OrderDirection
+  needsReview: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosProductUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  name: String
+  description: String
+  type: String
+  unit: String
+  taxBps: Int
+  iepsBps: Int
+  satProductKey: String
+  satUnitKey: String
+  sellWithoutStock: Boolean
+  image: ImageFieldInput
+  category: PosCategoryRelateToOneForUpdateInput
+  brand: PosBrandRelateToOneForUpdateInput
+  variants: PosVariantRelateToManyForUpdateInput
+  needsReview: Boolean
+  isActive: Boolean
+}
+
+input PosCategoryRelateToOneForUpdateInput {
+  create: PosCategoryCreateInput
+  connect: PosCategoryWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosBrandRelateToOneForUpdateInput {
+  create: PosBrandCreateInput
+  connect: PosBrandWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosVariantRelateToManyForUpdateInput {
+  disconnect: [PosVariantWhereUniqueInput!]
+  set: [PosVariantWhereUniqueInput!]
+  create: [PosVariantCreateInput!]
+  connect: [PosVariantWhereUniqueInput!]
+}
+
+input PosProductUpdateArgs {
+  where: PosProductWhereUniqueInput!
+  data: PosProductUpdateInput!
+}
+
+input PosProductCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  name: String
+  description: String
+  type: String
+  unit: String
+  taxBps: Int
+  iepsBps: Int
+  satProductKey: String
+  satUnitKey: String
+  sellWithoutStock: Boolean
+  image: ImageFieldInput
+  category: PosCategoryRelateToOneForCreateInput
+  brand: PosBrandRelateToOneForCreateInput
+  variants: PosVariantRelateToManyForCreateInput
+  needsReview: Boolean
+  isActive: Boolean
+}
+
+input PosCategoryRelateToOneForCreateInput {
+  create: PosCategoryCreateInput
+  connect: PosCategoryWhereUniqueInput
+}
+
+input PosBrandRelateToOneForCreateInput {
+  create: PosBrandCreateInput
+  connect: PosBrandWhereUniqueInput
+}
+
+input PosVariantRelateToManyForCreateInput {
+  create: [PosVariantCreateInput!]
+  connect: [PosVariantWhereUniqueInput!]
+}
+
+type PosVariant {
+  id: ID!
+  company: SaasCompany
+  product: PosProduct
+  title: String
+  options: JSON
+  sku: String
+  priceCents: Int
+  costCents: Int
+  barcodes(where: PosBarcodeWhereInput! = {}, orderBy: [PosBarcodeOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosBarcodeWhereUniqueInput): [PosBarcode!]
+  barcodesCount(where: PosBarcodeWhereInput! = {}): Int
+  order: Int
+  isActive: Boolean
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosVariantWhereUniqueInput {
+  id: ID
+}
+
+input PosVariantWhereInput {
+  AND: [PosVariantWhereInput!]
+  OR: [PosVariantWhereInput!]
+  NOT: [PosVariantWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  product: PosProductWhereInput
+  title: StringFilter
+  sku: StringNullableFilter
+  priceCents: IntFilter
+  costCents: IntNullableFilter
+  barcodes: PosBarcodeManyRelationFilter
+  order: IntNullableFilter
+  isActive: BooleanFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosBarcodeManyRelationFilter {
+  every: PosBarcodeWhereInput
+  some: PosBarcodeWhereInput
+  none: PosBarcodeWhereInput
+}
+
+input PosVariantOrderByInput {
+  id: OrderDirection
+  title: OrderDirection
+  sku: OrderDirection
+  priceCents: OrderDirection
+  costCents: OrderDirection
+  order: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosVariantUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  product: PosProductRelateToOneForUpdateInput
+  title: String
+  options: JSON
+  sku: String
+  priceCents: Int
+  costCents: Int
+  barcodes: PosBarcodeRelateToManyForUpdateInput
+  order: Int
+  isActive: Boolean
+}
+
+input PosProductRelateToOneForUpdateInput {
+  create: PosProductCreateInput
+  connect: PosProductWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosBarcodeRelateToManyForUpdateInput {
+  disconnect: [PosBarcodeWhereUniqueInput!]
+  set: [PosBarcodeWhereUniqueInput!]
+  create: [PosBarcodeCreateInput!]
+  connect: [PosBarcodeWhereUniqueInput!]
+}
+
+input PosVariantUpdateArgs {
+  where: PosVariantWhereUniqueInput!
+  data: PosVariantUpdateInput!
+}
+
+input PosVariantCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  product: PosProductRelateToOneForCreateInput
+  title: String
+  options: JSON
+  sku: String
+  priceCents: Int
+  costCents: Int
+  barcodes: PosBarcodeRelateToManyForCreateInput
+  order: Int
+  isActive: Boolean
+}
+
+input PosProductRelateToOneForCreateInput {
+  create: PosProductCreateInput
+  connect: PosProductWhereUniqueInput
+}
+
+input PosBarcodeRelateToManyForCreateInput {
+  create: [PosBarcodeCreateInput!]
+  connect: [PosBarcodeWhereUniqueInput!]
+}
+
+type PosBarcode {
+  id: ID!
+  company: SaasCompany
+  code: String
+  variant: PosVariant
+  createdAt: DateTime
+}
+
+input PosBarcodeWhereUniqueInput {
+  id: ID
+}
+
+input PosBarcodeWhereInput {
+  AND: [PosBarcodeWhereInput!]
+  OR: [PosBarcodeWhereInput!]
+  NOT: [PosBarcodeWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  code: StringFilter
+  variant: PosVariantWhereInput
+  createdAt: DateTimeNullableFilter
+}
+
+input PosBarcodeOrderByInput {
+  id: OrderDirection
+  code: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosBarcodeUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  code: String
+  variant: PosVariantRelateToOneForUpdateInput
+}
+
+input PosVariantRelateToOneForUpdateInput {
+  create: PosVariantCreateInput
+  connect: PosVariantWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosBarcodeUpdateArgs {
+  where: PosBarcodeWhereUniqueInput!
+  data: PosBarcodeUpdateInput!
+}
+
+input PosBarcodeCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  code: String
+  variant: PosVariantRelateToOneForCreateInput
+}
+
+input PosVariantRelateToOneForCreateInput {
+  create: PosVariantCreateInput
+  connect: PosVariantWhereUniqueInput
+}
+
+type PosStock {
+  id: ID!
+  company: SaasCompany
+  variant: PosVariant
+  branch: PosBranch
+  quantityMilli: Int
+  minMilli: Int
+  maxMilli: Int
+  countedAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosStockWhereUniqueInput {
+  id: ID
+}
+
+input PosStockWhereInput {
+  AND: [PosStockWhereInput!]
+  OR: [PosStockWhereInput!]
+  NOT: [PosStockWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  variant: PosVariantWhereInput
+  branch: PosBranchWhereInput
+  quantityMilli: IntFilter
+  minMilli: IntNullableFilter
+  maxMilli: IntNullableFilter
+  countedAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosStockOrderByInput {
+  id: OrderDirection
+  quantityMilli: OrderDirection
+  minMilli: OrderDirection
+  maxMilli: OrderDirection
+  countedAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosStockUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  minMilli: Int
+  maxMilli: Int
+}
+
+input PosStockUpdateArgs {
+  where: PosStockWhereUniqueInput!
+  data: PosStockUpdateInput!
+}
+
+input PosStockCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  variant: PosVariantRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  minMilli: Int
+  maxMilli: Int
+}
+
+type PosStockMovement {
+  id: ID!
+  company: SaasCompany
+  type: String
+  quantityMilli: Int
+  resultingMilli: Int
+  unitCostCents: Int
+  reason: String
+  note: String
+  needsReview: Boolean
+  variant: PosVariant
+  branch: PosBranch
+  staff: PosStaff
+  authorizedBy: PosStaff
+  sale: PosSale
+  createdAt: DateTime
+}
+
+input PosStockMovementWhereUniqueInput {
+  id: ID
+}
+
+input PosStockMovementWhereInput {
+  AND: [PosStockMovementWhereInput!]
+  OR: [PosStockMovementWhereInput!]
+  NOT: [PosStockMovementWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  type: StringFilter
+  quantityMilli: IntFilter
+  resultingMilli: IntFilter
+  unitCostCents: IntNullableFilter
+  reason: StringFilter
+  note: StringFilter
+  needsReview: BooleanFilter
+  variant: PosVariantWhereInput
+  branch: PosBranchWhereInput
+  staff: PosStaffWhereInput
+  authorizedBy: PosStaffWhereInput
+  sale: PosSaleWhereInput
+  createdAt: DateTimeNullableFilter
+}
+
+input PosStockMovementOrderByInput {
+  id: OrderDirection
+  type: OrderDirection
+  quantityMilli: OrderDirection
+  resultingMilli: OrderDirection
+  unitCostCents: OrderDirection
+  reason: OrderDirection
+  note: OrderDirection
+  needsReview: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosStockMovementUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  type: String
+  quantityMilli: Int
+  resultingMilli: Int
+  unitCostCents: Int
+  reason: String
+  note: String
+  needsReview: Boolean
+  variant: PosVariantRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  authorizedBy: PosStaffRelateToOneForUpdateInput
+  sale: PosSaleRelateToOneForUpdateInput
+}
+
+input PosStaffRelateToOneForUpdateInput {
+  create: PosStaffCreateInput
+  connect: PosStaffWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosSaleRelateToOneForUpdateInput {
+  create: PosSaleCreateInput
+  connect: PosSaleWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosStockMovementUpdateArgs {
+  where: PosStockMovementWhereUniqueInput!
+  data: PosStockMovementUpdateInput!
+}
+
+input PosStockMovementCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  type: String
+  quantityMilli: Int
+  resultingMilli: Int
+  unitCostCents: Int
+  reason: String
+  note: String
+  needsReview: Boolean
+  variant: PosVariantRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  authorizedBy: PosStaffRelateToOneForCreateInput
+  sale: PosSaleRelateToOneForCreateInput
+}
+
+input PosStaffRelateToOneForCreateInput {
+  create: PosStaffCreateInput
+  connect: PosStaffWhereUniqueInput
+}
+
+input PosSaleRelateToOneForCreateInput {
+  create: PosSaleCreateInput
+  connect: PosSaleWhereUniqueInput
+}
+
+type PosShift {
+  id: ID!
+  company: SaasCompany
+  branch: PosBranch
+  register: PosRegister
+  staff: PosStaff
+  closedBy: PosStaff
+  status: String
+  openedAt: DateTime
+  closedAt: DateTime
+  openingCashCents: Int
+  expectedCashCents: Int
+  countedCashCents: Int
+  differenceCents: Int
+  closingNote: String
+}
+
+input PosShiftWhereUniqueInput {
+  id: ID
+}
+
+input PosShiftWhereInput {
+  AND: [PosShiftWhereInput!]
+  OR: [PosShiftWhereInput!]
+  NOT: [PosShiftWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  staff: PosStaffWhereInput
+  closedBy: PosStaffWhereInput
+  status: StringFilter
+  openedAt: DateTimeNullableFilter
+  closedAt: DateTimeNullableFilter
+  openingCashCents: IntFilter
+  expectedCashCents: IntNullableFilter
+  countedCashCents: IntNullableFilter
+  differenceCents: IntNullableFilter
+  closingNote: StringFilter
+}
+
+input PosShiftOrderByInput {
+  id: OrderDirection
+  status: OrderDirection
+  openedAt: OrderDirection
+  closedAt: OrderDirection
+  openingCashCents: OrderDirection
+  expectedCashCents: OrderDirection
+  countedCashCents: OrderDirection
+  differenceCents: OrderDirection
+  closingNote: OrderDirection
+}
+
+input PosShiftUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  closedBy: PosStaffRelateToOneForUpdateInput
+  status: String
+  openedAt: DateTime
+  closedAt: DateTime
+  openingCashCents: Int
+  expectedCashCents: Int
+  countedCashCents: Int
+  differenceCents: Int
+  closingNote: String
+}
+
+input PosRegisterRelateToOneForUpdateInput {
+  create: PosRegisterCreateInput
+  connect: PosRegisterWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosShiftUpdateArgs {
+  where: PosShiftWhereUniqueInput!
+  data: PosShiftUpdateInput!
+}
+
+input PosShiftCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  closedBy: PosStaffRelateToOneForCreateInput
+  status: String
+  openedAt: DateTime
+  closedAt: DateTime
+  openingCashCents: Int
+  expectedCashCents: Int
+  countedCashCents: Int
+  differenceCents: Int
+  closingNote: String
+}
+
+input PosRegisterRelateToOneForCreateInput {
+  create: PosRegisterCreateInput
+  connect: PosRegisterWhereUniqueInput
+}
+
+type PosCashMovement {
+  id: ID!
+  company: SaasCompany
+  shift: PosShift
+  type: String
+  amountCents: Int
+  reason: String
+  staff: PosStaff
+  authorizedBy: PosStaff
+  createdAt: DateTime
+}
+
+input PosCashMovementWhereUniqueInput {
+  id: ID
+}
+
+input PosCashMovementWhereInput {
+  AND: [PosCashMovementWhereInput!]
+  OR: [PosCashMovementWhereInput!]
+  NOT: [PosCashMovementWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  shift: PosShiftWhereInput
+  type: StringFilter
+  amountCents: IntFilter
+  reason: StringFilter
+  staff: PosStaffWhereInput
+  authorizedBy: PosStaffWhereInput
+  createdAt: DateTimeNullableFilter
+}
+
+input PosCashMovementOrderByInput {
+  id: OrderDirection
+  type: OrderDirection
+  amountCents: OrderDirection
+  reason: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosCashMovementUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  type: String
+  amountCents: Int
+  reason: String
+  staff: PosStaffRelateToOneForUpdateInput
+  authorizedBy: PosStaffRelateToOneForUpdateInput
+}
+
+input PosShiftRelateToOneForUpdateInput {
+  create: PosShiftCreateInput
+  connect: PosShiftWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosCashMovementUpdateArgs {
+  where: PosCashMovementWhereUniqueInput!
+  data: PosCashMovementUpdateInput!
+}
+
+input PosCashMovementCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  type: String
+  amountCents: Int
+  reason: String
+  staff: PosStaffRelateToOneForCreateInput
+  authorizedBy: PosStaffRelateToOneForCreateInput
+}
+
+input PosShiftRelateToOneForCreateInput {
+  create: PosShiftCreateInput
+  connect: PosShiftWhereUniqueInput
+}
+
+type PosSale {
+  id: ID!
+  company: SaasCompany
+  folio: String
+  clientUuid: String
+  status: String
+  subtotalCents: Int
+  taxCents: Int
+  discountCents: Int
+  totalCents: Int
+  changeCents: Int
+  branch: PosBranch
+  register: PosRegister
+  shift: PosShift
+  staff: PosStaff
+  authorizedBy: PosStaff
+  customer: PosCustomer
+  customerMovements(where: PosCustomerMovementWhereInput! = {}, orderBy: [PosCustomerMovementOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCustomerMovementWhereUniqueInput): [PosCustomerMovement!]
+  customerMovementsCount(where: PosCustomerMovementWhereInput! = {}): Int
+  loyaltyEvents(where: PosLoyaltyEventWhereInput! = {}, orderBy: [PosLoyaltyEventOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosLoyaltyEventWhereUniqueInput): [PosLoyaltyEvent!]
+  loyaltyEventsCount(where: PosLoyaltyEventWhereInput! = {}): Int
+  loyaltyRedeemed: Boolean
+  items(where: PosSaleItemWhereInput! = {}, orderBy: [PosSaleItemOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosSaleItemWhereUniqueInput): [PosSaleItem!]
+  itemsCount(where: PosSaleItemWhereInput! = {}): Int
+  payments(where: PosPaymentWhereInput! = {}, orderBy: [PosPaymentOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosPaymentWhereUniqueInput): [PosPayment!]
+  paymentsCount(where: PosPaymentWhereInput! = {}): Int
+  cancelledAt: DateTime
+  cancelReason: String
+  cancelledBy: PosStaff
+  createdAt: DateTime
+}
+
+input PosSaleWhereUniqueInput {
+  id: ID
+  clientUuid: String
+}
+
+input PosSaleWhereInput {
+  AND: [PosSaleWhereInput!]
+  OR: [PosSaleWhereInput!]
+  NOT: [PosSaleWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  folio: StringFilter
+  clientUuid: StringFilter
+  status: StringFilter
+  subtotalCents: IntFilter
+  taxCents: IntFilter
+  discountCents: IntFilter
+  totalCents: IntFilter
+  changeCents: IntFilter
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  shift: PosShiftWhereInput
+  staff: PosStaffWhereInput
+  authorizedBy: PosStaffWhereInput
+  customer: PosCustomerWhereInput
+  customerMovements: PosCustomerMovementManyRelationFilter
+  loyaltyEvents: PosLoyaltyEventManyRelationFilter
+  loyaltyRedeemed: BooleanFilter
+  items: PosSaleItemManyRelationFilter
+  payments: PosPaymentManyRelationFilter
+  cancelledAt: DateTimeNullableFilter
+  cancelReason: StringFilter
+  cancelledBy: PosStaffWhereInput
+  createdAt: DateTimeNullableFilter
+}
+
+input PosCustomerMovementManyRelationFilter {
+  every: PosCustomerMovementWhereInput
+  some: PosCustomerMovementWhereInput
+  none: PosCustomerMovementWhereInput
+}
+
+input PosLoyaltyEventManyRelationFilter {
+  every: PosLoyaltyEventWhereInput
+  some: PosLoyaltyEventWhereInput
+  none: PosLoyaltyEventWhereInput
+}
+
+input PosSaleItemManyRelationFilter {
+  every: PosSaleItemWhereInput
+  some: PosSaleItemWhereInput
+  none: PosSaleItemWhereInput
+}
+
+input PosPaymentManyRelationFilter {
+  every: PosPaymentWhereInput
+  some: PosPaymentWhereInput
+  none: PosPaymentWhereInput
+}
+
+input PosSaleOrderByInput {
+  id: OrderDirection
+  folio: OrderDirection
+  clientUuid: OrderDirection
+  status: OrderDirection
+  subtotalCents: OrderDirection
+  taxCents: OrderDirection
+  discountCents: OrderDirection
+  totalCents: OrderDirection
+  changeCents: OrderDirection
+  loyaltyRedeemed: OrderDirection
+  cancelledAt: OrderDirection
+  cancelReason: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosSaleUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  folio: String
+  clientUuid: String
+  status: String
+  subtotalCents: Int
+  taxCents: Int
+  discountCents: Int
+  totalCents: Int
+  changeCents: Int
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  authorizedBy: PosStaffRelateToOneForUpdateInput
+  customer: PosCustomerRelateToOneForUpdateInput
+  customerMovements: PosCustomerMovementRelateToManyForUpdateInput
+  loyaltyEvents: PosLoyaltyEventRelateToManyForUpdateInput
+  loyaltyRedeemed: Boolean
+  items: PosSaleItemRelateToManyForUpdateInput
+  payments: PosPaymentRelateToManyForUpdateInput
+  cancelledAt: DateTime
+  cancelReason: String
+  cancelledBy: PosStaffRelateToOneForUpdateInput
+}
+
+input PosCustomerRelateToOneForUpdateInput {
+  create: PosCustomerCreateInput
+  connect: PosCustomerWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosCustomerMovementRelateToManyForUpdateInput {
+  disconnect: [PosCustomerMovementWhereUniqueInput!]
+  set: [PosCustomerMovementWhereUniqueInput!]
+  create: [PosCustomerMovementCreateInput!]
+  connect: [PosCustomerMovementWhereUniqueInput!]
+}
+
+input PosLoyaltyEventRelateToManyForUpdateInput {
+  disconnect: [PosLoyaltyEventWhereUniqueInput!]
+  set: [PosLoyaltyEventWhereUniqueInput!]
+  create: [PosLoyaltyEventCreateInput!]
+  connect: [PosLoyaltyEventWhereUniqueInput!]
+}
+
+input PosSaleItemRelateToManyForUpdateInput {
+  disconnect: [PosSaleItemWhereUniqueInput!]
+  set: [PosSaleItemWhereUniqueInput!]
+  create: [PosSaleItemCreateInput!]
+  connect: [PosSaleItemWhereUniqueInput!]
+}
+
+input PosPaymentRelateToManyForUpdateInput {
+  disconnect: [PosPaymentWhereUniqueInput!]
+  set: [PosPaymentWhereUniqueInput!]
+  create: [PosPaymentCreateInput!]
+  connect: [PosPaymentWhereUniqueInput!]
+}
+
+input PosSaleUpdateArgs {
+  where: PosSaleWhereUniqueInput!
+  data: PosSaleUpdateInput!
+}
+
+input PosSaleCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  folio: String
+  clientUuid: String
+  status: String
+  subtotalCents: Int
+  taxCents: Int
+  discountCents: Int
+  totalCents: Int
+  changeCents: Int
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  authorizedBy: PosStaffRelateToOneForCreateInput
+  customer: PosCustomerRelateToOneForCreateInput
+  customerMovements: PosCustomerMovementRelateToManyForCreateInput
+  loyaltyEvents: PosLoyaltyEventRelateToManyForCreateInput
+  loyaltyRedeemed: Boolean
+  items: PosSaleItemRelateToManyForCreateInput
+  payments: PosPaymentRelateToManyForCreateInput
+  cancelledAt: DateTime
+  cancelReason: String
+  cancelledBy: PosStaffRelateToOneForCreateInput
+}
+
+input PosCustomerRelateToOneForCreateInput {
+  create: PosCustomerCreateInput
+  connect: PosCustomerWhereUniqueInput
+}
+
+input PosCustomerMovementRelateToManyForCreateInput {
+  create: [PosCustomerMovementCreateInput!]
+  connect: [PosCustomerMovementWhereUniqueInput!]
+}
+
+input PosLoyaltyEventRelateToManyForCreateInput {
+  create: [PosLoyaltyEventCreateInput!]
+  connect: [PosLoyaltyEventWhereUniqueInput!]
+}
+
+input PosSaleItemRelateToManyForCreateInput {
+  create: [PosSaleItemCreateInput!]
+  connect: [PosSaleItemWhereUniqueInput!]
+}
+
+input PosPaymentRelateToManyForCreateInput {
+  create: [PosPaymentCreateInput!]
+  connect: [PosPaymentWhereUniqueInput!]
+}
+
+type PosSaleItem {
+  id: ID!
+  company: SaasCompany
+  sale: PosSale
+  variant: PosVariant
+  name: String
+  sku: String
+  unit: String
+  quantityMilli: Int
+  unitPriceCents: Int
+  unitCostCents: Int
+  taxBps: Int
+  iepsBps: Int
+  discountCents: Int
+  taxCents: Int
+  lineTotalCents: Int
+}
+
+input PosSaleItemWhereUniqueInput {
+  id: ID
+}
+
+input PosSaleItemWhereInput {
+  AND: [PosSaleItemWhereInput!]
+  OR: [PosSaleItemWhereInput!]
+  NOT: [PosSaleItemWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  sale: PosSaleWhereInput
+  variant: PosVariantWhereInput
+  name: StringFilter
+  sku: StringFilter
+  unit: StringFilter
+  quantityMilli: IntFilter
+  unitPriceCents: IntFilter
+  unitCostCents: IntNullableFilter
+  taxBps: IntNullableFilter
+  iepsBps: IntNullableFilter
+  discountCents: IntNullableFilter
+  taxCents: IntNullableFilter
+  lineTotalCents: IntFilter
+}
+
+input PosSaleItemOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  sku: OrderDirection
+  unit: OrderDirection
+  quantityMilli: OrderDirection
+  unitPriceCents: OrderDirection
+  unitCostCents: OrderDirection
+  taxBps: OrderDirection
+  iepsBps: OrderDirection
+  discountCents: OrderDirection
+  taxCents: OrderDirection
+  lineTotalCents: OrderDirection
+}
+
+input PosSaleItemUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  sale: PosSaleRelateToOneForUpdateInput
+  variant: PosVariantRelateToOneForUpdateInput
+  name: String
+  sku: String
+  unit: String
+  quantityMilli: Int
+  unitPriceCents: Int
+  unitCostCents: Int
+  taxBps: Int
+  iepsBps: Int
+  discountCents: Int
+  taxCents: Int
+  lineTotalCents: Int
+}
+
+input PosSaleItemUpdateArgs {
+  where: PosSaleItemWhereUniqueInput!
+  data: PosSaleItemUpdateInput!
+}
+
+input PosSaleItemCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  sale: PosSaleRelateToOneForCreateInput
+  variant: PosVariantRelateToOneForCreateInput
+  name: String
+  sku: String
+  unit: String
+  quantityMilli: Int
+  unitPriceCents: Int
+  unitCostCents: Int
+  taxBps: Int
+  iepsBps: Int
+  discountCents: Int
+  taxCents: Int
+  lineTotalCents: Int
+}
+
+type PosPayment {
+  id: ID!
+  company: SaasCompany
+  sale: PosSale
+  shift: PosShift
+  method: String
+  amountCents: Int
+  changeCents: Int
+  reference: String
+  createdAt: DateTime
+}
+
+input PosPaymentWhereUniqueInput {
+  id: ID
+}
+
+input PosPaymentWhereInput {
+  AND: [PosPaymentWhereInput!]
+  OR: [PosPaymentWhereInput!]
+  NOT: [PosPaymentWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  sale: PosSaleWhereInput
+  shift: PosShiftWhereInput
+  method: StringFilter
+  amountCents: IntFilter
+  changeCents: IntFilter
+  reference: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosPaymentOrderByInput {
+  id: OrderDirection
+  method: OrderDirection
+  amountCents: OrderDirection
+  changeCents: OrderDirection
+  reference: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosPaymentUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  sale: PosSaleRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  method: String
+  amountCents: Int
+  changeCents: Int
+  reference: String
+}
+
+input PosPaymentUpdateArgs {
+  where: PosPaymentWhereUniqueInput!
+  data: PosPaymentUpdateInput!
+}
+
+input PosPaymentCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  sale: PosSaleRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  method: String
+  amountCents: Int
+  changeCents: Int
+  reference: String
+}
+
+type PosCustomer {
+  id: ID!
+  company: SaasCompany
+  name: String
+  nameSearch: String
+  phone: String
+  email: String
+  rfc: String
+  legalName: String
+  taxRegime: String
+  taxZipCode: String
+  notes: String
+  creditLimitCents: Int
+  balanceCents: Int
+  isActive: Boolean
+  movements(where: PosCustomerMovementWhereInput! = {}, orderBy: [PosCustomerMovementOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCustomerMovementWhereUniqueInput): [PosCustomerMovement!]
+  movementsCount(where: PosCustomerMovementWhereInput! = {}): Int
+  loyaltyCard: PosLoyaltyCard
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosCustomerWhereUniqueInput {
+  id: ID
+  loyaltyCard: PosLoyaltyCardWhereUniqueInput
+}
+
+input PosCustomerWhereInput {
+  AND: [PosCustomerWhereInput!]
+  OR: [PosCustomerWhereInput!]
+  NOT: [PosCustomerWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  name: StringFilter
+  nameSearch: StringFilter
+  phone: StringFilter
+  email: StringFilter
+  rfc: StringFilter
+  legalName: StringFilter
+  taxRegime: StringFilter
+  taxZipCode: StringFilter
+  notes: StringFilter
+  creditLimitCents: IntFilter
+  balanceCents: IntFilter
+  isActive: BooleanFilter
+  movements: PosCustomerMovementManyRelationFilter
+  loyaltyCard: PosLoyaltyCardWhereInput
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosCustomerOrderByInput {
+  id: OrderDirection
+  name: OrderDirection
+  nameSearch: OrderDirection
+  phone: OrderDirection
+  email: OrderDirection
+  rfc: OrderDirection
+  legalName: OrderDirection
+  taxRegime: OrderDirection
+  taxZipCode: OrderDirection
+  notes: OrderDirection
+  creditLimitCents: OrderDirection
+  balanceCents: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosCustomerUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  name: String
+  nameSearch: String
+  phone: String
+  email: String
+  rfc: String
+  legalName: String
+  taxRegime: String
+  taxZipCode: String
+  notes: String
+  creditLimitCents: Int
+  balanceCents: Int
+  isActive: Boolean
+  movements: PosCustomerMovementRelateToManyForUpdateInput
+  loyaltyCard: PosLoyaltyCardRelateToOneForUpdateInput
+}
+
+input PosLoyaltyCardRelateToOneForUpdateInput {
+  create: PosLoyaltyCardCreateInput
+  connect: PosLoyaltyCardWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosCustomerUpdateArgs {
+  where: PosCustomerWhereUniqueInput!
+  data: PosCustomerUpdateInput!
+}
+
+input PosCustomerCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  name: String
+  nameSearch: String
+  phone: String
+  email: String
+  rfc: String
+  legalName: String
+  taxRegime: String
+  taxZipCode: String
+  notes: String
+  creditLimitCents: Int
+  balanceCents: Int
+  isActive: Boolean
+  movements: PosCustomerMovementRelateToManyForCreateInput
+  loyaltyCard: PosLoyaltyCardRelateToOneForCreateInput
+}
+
+input PosLoyaltyCardRelateToOneForCreateInput {
+  create: PosLoyaltyCardCreateInput
+  connect: PosLoyaltyCardWhereUniqueInput
+}
+
+type PosCustomerMovement {
+  id: ID!
+  company: SaasCompany
+  customer: PosCustomer
+  type: String
+  amountCents: Int
+  resultingBalanceCents: Int
+  method: String
+  reference: String
+  note: String
+  clientUuid: String
+  sale: PosSale
+  shift: PosShift
+  branch: PosBranch
+  staff: PosStaff
+  authorizedBy: PosStaff
+  createdAt: DateTime
+}
+
+input PosCustomerMovementWhereUniqueInput {
+  id: ID
+  clientUuid: String
+}
+
+input PosCustomerMovementWhereInput {
+  AND: [PosCustomerMovementWhereInput!]
+  OR: [PosCustomerMovementWhereInput!]
+  NOT: [PosCustomerMovementWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  customer: PosCustomerWhereInput
+  type: StringFilter
+  amountCents: IntFilter
+  resultingBalanceCents: IntFilter
+  method: StringNullableFilter
+  reference: StringFilter
+  note: StringFilter
+  clientUuid: StringNullableFilter
+  sale: PosSaleWhereInput
+  shift: PosShiftWhereInput
+  branch: PosBranchWhereInput
+  staff: PosStaffWhereInput
+  authorizedBy: PosStaffWhereInput
+  createdAt: DateTimeNullableFilter
+}
+
+input PosCustomerMovementOrderByInput {
+  id: OrderDirection
+  type: OrderDirection
+  amountCents: OrderDirection
+  resultingBalanceCents: OrderDirection
+  method: OrderDirection
+  reference: OrderDirection
+  note: OrderDirection
+  clientUuid: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosCustomerMovementUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  customer: PosCustomerRelateToOneForUpdateInput
+  type: String
+  amountCents: Int
+  resultingBalanceCents: Int
+  method: String
+  reference: String
+  note: String
+  clientUuid: String
+  sale: PosSaleRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  authorizedBy: PosStaffRelateToOneForUpdateInput
+}
+
+input PosCustomerMovementUpdateArgs {
+  where: PosCustomerMovementWhereUniqueInput!
+  data: PosCustomerMovementUpdateInput!
+}
+
+input PosCustomerMovementCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  customer: PosCustomerRelateToOneForCreateInput
+  type: String
+  amountCents: Int
+  resultingBalanceCents: Int
+  method: String
+  reference: String
+  note: String
+  clientUuid: String
+  sale: PosSaleRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  authorizedBy: PosStaffRelateToOneForCreateInput
+}
+
+type PosLoyaltyProgram {
+  id: ID!
+  company: SaasCompany
+  key: String
+  isActive: Boolean
+  cardTitle: String
+  stampsRequired: Int
+  minPurchaseCents: Int
+  rewardType: String
+  rewardVariant: PosVariant
+  rewardPercent: Int
+  rewardAmountCents: Int
+  rewardLabel: String
+  brandColor: String
+  terms: String
+  joinSlug: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosLoyaltyProgramWhereUniqueInput {
+  id: ID
+  key: String
+  joinSlug: String
+}
+
+input PosLoyaltyProgramWhereInput {
+  AND: [PosLoyaltyProgramWhereInput!]
+  OR: [PosLoyaltyProgramWhereInput!]
+  NOT: [PosLoyaltyProgramWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  isActive: BooleanFilter
+  cardTitle: StringFilter
+  stampsRequired: IntFilter
+  minPurchaseCents: IntFilter
+  rewardType: StringFilter
+  rewardVariant: PosVariantWhereInput
+  rewardPercent: IntNullableFilter
+  rewardAmountCents: IntNullableFilter
+  rewardLabel: StringFilter
+  brandColor: StringFilter
+  terms: StringFilter
+  joinSlug: StringFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosLoyaltyProgramOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  isActive: OrderDirection
+  cardTitle: OrderDirection
+  stampsRequired: OrderDirection
+  minPurchaseCents: OrderDirection
+  rewardType: OrderDirection
+  rewardPercent: OrderDirection
+  rewardAmountCents: OrderDirection
+  rewardLabel: OrderDirection
+  brandColor: OrderDirection
+  terms: OrderDirection
+  joinSlug: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosLoyaltyProgramUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  isActive: Boolean
+  cardTitle: String
+  stampsRequired: Int
+  minPurchaseCents: Int
+  rewardType: String
+  rewardVariant: PosVariantRelateToOneForUpdateInput
+  rewardPercent: Int
+  rewardAmountCents: Int
+  rewardLabel: String
+  brandColor: String
+  terms: String
+  joinSlug: String
+}
+
+input PosLoyaltyProgramUpdateArgs {
+  where: PosLoyaltyProgramWhereUniqueInput!
+  data: PosLoyaltyProgramUpdateInput!
+}
+
+input PosLoyaltyProgramCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  isActive: Boolean
+  cardTitle: String
+  stampsRequired: Int
+  minPurchaseCents: Int
+  rewardType: String
+  rewardVariant: PosVariantRelateToOneForCreateInput
+  rewardPercent: Int
+  rewardAmountCents: Int
+  rewardLabel: String
+  brandColor: String
+  terms: String
+  joinSlug: String
+}
+
+type PosLoyaltyCard {
+  id: ID!
+  company: SaasCompany
+  customer: PosCustomer
+  program: PosLoyaltyProgram
+  serial: String
+  stamps: Int
+  rewardsAvailable: Int
+  lifetimeStamps: Int
+  rewardsRedeemed: Int
+  lastStampDay: String
+  lastStampSale: String
+  isActive: Boolean
+  events(where: PosLoyaltyEventWhereInput! = {}, orderBy: [PosLoyaltyEventOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosLoyaltyEventWhereUniqueInput): [PosLoyaltyEvent!]
+  eventsCount(where: PosLoyaltyEventWhereInput! = {}): Int
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosLoyaltyCardWhereUniqueInput {
+  id: ID
+  customer: PosCustomerWhereUniqueInput
+  serial: String
+}
+
+input PosLoyaltyCardWhereInput {
+  AND: [PosLoyaltyCardWhereInput!]
+  OR: [PosLoyaltyCardWhereInput!]
+  NOT: [PosLoyaltyCardWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  customer: PosCustomerWhereInput
+  program: PosLoyaltyProgramWhereInput
+  serial: StringFilter
+  stamps: IntFilter
+  rewardsAvailable: IntFilter
+  lifetimeStamps: IntFilter
+  rewardsRedeemed: IntFilter
+  lastStampDay: StringNullableFilter
+  lastStampSale: StringNullableFilter
+  isActive: BooleanFilter
+  events: PosLoyaltyEventManyRelationFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosLoyaltyCardOrderByInput {
+  id: OrderDirection
+  serial: OrderDirection
+  stamps: OrderDirection
+  rewardsAvailable: OrderDirection
+  lifetimeStamps: OrderDirection
+  rewardsRedeemed: OrderDirection
+  lastStampDay: OrderDirection
+  lastStampSale: OrderDirection
+  isActive: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosLoyaltyCardUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  customer: PosCustomerRelateToOneForUpdateInput
+  program: PosLoyaltyProgramRelateToOneForUpdateInput
+  serial: String
+  stamps: Int
+  rewardsAvailable: Int
+  lifetimeStamps: Int
+  rewardsRedeemed: Int
+  lastStampDay: String
+  lastStampSale: String
+  isActive: Boolean
+  events: PosLoyaltyEventRelateToManyForUpdateInput
+}
+
+input PosLoyaltyProgramRelateToOneForUpdateInput {
+  create: PosLoyaltyProgramCreateInput
+  connect: PosLoyaltyProgramWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosLoyaltyCardUpdateArgs {
+  where: PosLoyaltyCardWhereUniqueInput!
+  data: PosLoyaltyCardUpdateInput!
+}
+
+input PosLoyaltyCardCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  customer: PosCustomerRelateToOneForCreateInput
+  program: PosLoyaltyProgramRelateToOneForCreateInput
+  serial: String
+  stamps: Int
+  rewardsAvailable: Int
+  lifetimeStamps: Int
+  rewardsRedeemed: Int
+  lastStampDay: String
+  lastStampSale: String
+  isActive: Boolean
+  events: PosLoyaltyEventRelateToManyForCreateInput
+}
+
+input PosLoyaltyProgramRelateToOneForCreateInput {
+  create: PosLoyaltyProgramCreateInput
+  connect: PosLoyaltyProgramWhereUniqueInput
+}
+
+type PosLoyaltyEvent {
+  id: ID!
+  company: SaasCompany
+  card: PosLoyaltyCard
+  type: String
+  stampsDelta: Int
+  rewardsDelta: Int
+  resultingStamps: Int
+  resultingRewards: Int
+  sale: PosSale
+  branch: PosBranch
+  staff: PosStaff
+  note: String
+  createdAt: DateTime
+}
+
+input PosLoyaltyEventWhereUniqueInput {
+  id: ID
+}
+
+input PosLoyaltyEventWhereInput {
+  AND: [PosLoyaltyEventWhereInput!]
+  OR: [PosLoyaltyEventWhereInput!]
+  NOT: [PosLoyaltyEventWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  card: PosLoyaltyCardWhereInput
+  type: StringFilter
+  stampsDelta: IntFilter
+  rewardsDelta: IntFilter
+  resultingStamps: IntFilter
+  resultingRewards: IntFilter
+  sale: PosSaleWhereInput
+  branch: PosBranchWhereInput
+  staff: PosStaffWhereInput
+  note: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosLoyaltyEventOrderByInput {
+  id: OrderDirection
+  type: OrderDirection
+  stampsDelta: OrderDirection
+  rewardsDelta: OrderDirection
+  resultingStamps: OrderDirection
+  resultingRewards: OrderDirection
+  note: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosLoyaltyEventUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  card: PosLoyaltyCardRelateToOneForUpdateInput
+  type: String
+  stampsDelta: Int
+  rewardsDelta: Int
+  resultingStamps: Int
+  resultingRewards: Int
+  sale: PosSaleRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  note: String
+}
+
+input PosLoyaltyEventUpdateArgs {
+  where: PosLoyaltyEventWhereUniqueInput!
+  data: PosLoyaltyEventUpdateInput!
+}
+
+input PosLoyaltyEventCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  card: PosLoyaltyCardRelateToOneForCreateInput
+  type: String
+  stampsDelta: Int
+  rewardsDelta: Int
+  resultingStamps: Int
+  resultingRewards: Int
+  sale: PosSaleRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  note: String
+}
+
+type PosAiScan {
+  id: ID!
+  company: SaasCompany
+  branch: PosBranch
+  staff: PosStaff
+  kind: String
+  status: String
+  lines: JSON
+  lineCount: Int
+  supplier: String
+  folio: String
+  receiptDate: String
+  receiptTotalCents: Int
+  aiNote: String
+  creditsCharged: Int
+  appliedAt: DateTime
+  appliedBy: PosStaff
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosAiScanWhereUniqueInput {
+  id: ID
+}
+
+input PosAiScanWhereInput {
+  AND: [PosAiScanWhereInput!]
+  OR: [PosAiScanWhereInput!]
+  NOT: [PosAiScanWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  branch: PosBranchWhereInput
+  staff: PosStaffWhereInput
+  kind: StringFilter
+  status: StringFilter
+  lineCount: IntNullableFilter
+  supplier: StringFilter
+  folio: StringFilter
+  receiptDate: StringFilter
+  receiptTotalCents: IntNullableFilter
+  aiNote: StringFilter
+  creditsCharged: IntNullableFilter
+  appliedAt: DateTimeNullableFilter
+  appliedBy: PosStaffWhereInput
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosAiScanOrderByInput {
+  id: OrderDirection
+  kind: OrderDirection
+  status: OrderDirection
+  lineCount: OrderDirection
+  supplier: OrderDirection
+  folio: OrderDirection
+  receiptDate: OrderDirection
+  receiptTotalCents: OrderDirection
+  aiNote: OrderDirection
+  creditsCharged: OrderDirection
+  appliedAt: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosAiScanUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  kind: String
+  status: String
+  lines: JSON
+  lineCount: Int
+  supplier: String
+  folio: String
+  receiptDate: String
+  receiptTotalCents: Int
+  aiNote: String
+  creditsCharged: Int
+  appliedAt: DateTime
+  appliedBy: PosStaffRelateToOneForUpdateInput
+}
+
+input PosAiScanUpdateArgs {
+  where: PosAiScanWhereUniqueInput!
+  data: PosAiScanUpdateInput!
+}
+
+input PosAiScanCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  kind: String
+  status: String
+  lines: JSON
+  lineCount: Int
+  supplier: String
+  folio: String
+  receiptDate: String
+  receiptTotalCents: Int
+  aiNote: String
+  creditsCharged: Int
+  appliedAt: DateTime
+  appliedBy: PosStaffRelateToOneForCreateInput
+}
+
+type PosBusinessSettings {
+  id: ID!
+  company: SaasCompany
+  key: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean
+  ticketShowLegal: Boolean
+  ticketShowAddress: Boolean
+  ticketShowPhone: Boolean
+  ticketQrLoyalty: Boolean
+  ticketQrUrl: String
+  ticketQrLabel: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosBusinessSettingsWhereUniqueInput {
+  id: ID
+  key: String
+}
+
+input PosBusinessSettingsWhereInput {
+  AND: [PosBusinessSettingsWhereInput!]
+  OR: [PosBusinessSettingsWhereInput!]
+  NOT: [PosBusinessSettingsWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  brandColor: StringNullableFilter
+  legalName: StringFilter
+  taxId: StringFilter
+  ticketShowLogo: BooleanFilter
+  ticketShowLegal: BooleanFilter
+  ticketShowAddress: BooleanFilter
+  ticketShowPhone: BooleanFilter
+  ticketQrLoyalty: BooleanFilter
+  ticketQrUrl: StringFilter
+  ticketQrLabel: StringFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosBusinessSettingsOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  brandColor: OrderDirection
+  legalName: OrderDirection
+  taxId: OrderDirection
+  ticketShowLogo: OrderDirection
+  ticketShowLegal: OrderDirection
+  ticketShowAddress: OrderDirection
+  ticketShowPhone: OrderDirection
+  ticketQrLoyalty: OrderDirection
+  ticketQrUrl: OrderDirection
+  ticketQrLabel: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosBusinessSettingsUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean
+  ticketShowLegal: Boolean
+  ticketShowAddress: Boolean
+  ticketShowPhone: Boolean
+  ticketQrLoyalty: Boolean
+  ticketQrUrl: String
+  ticketQrLabel: String
+}
+
+input PosBusinessSettingsUpdateArgs {
+  where: PosBusinessSettingsWhereUniqueInput!
+  data: PosBusinessSettingsUpdateInput!
+}
+
+input PosBusinessSettingsCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean
+  ticketShowLegal: Boolean
+  ticketShowAddress: Boolean
+  ticketShowPhone: Boolean
+  ticketQrLoyalty: Boolean
+  ticketQrUrl: String
+  ticketQrLabel: String
+}
+
+type PosActivity {
+  id: ID!
+  company: SaasCompany
+  branch: PosBranch
+  register: PosRegister
+  staff: PosStaff
+  staffName: String
+  user: User
+  device: PosDevice
+  action: String
+  category: String
+  summary: String
+  entityType: String
+  entityId: String
+  amountCents: Int
+  metadata: JSON
+  ip: String
+  createdAt: DateTime
+}
+
+input PosActivityWhereUniqueInput {
+  id: ID
+}
+
+input PosActivityWhereInput {
+  AND: [PosActivityWhereInput!]
+  OR: [PosActivityWhereInput!]
+  NOT: [PosActivityWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  staff: PosStaffWhereInput
+  staffName: StringFilter
+  user: UserWhereInput
+  device: PosDeviceWhereInput
+  action: StringFilter
+  category: StringFilter
+  summary: StringFilter
+  entityType: StringFilter
+  entityId: StringFilter
+  amountCents: IntNullableFilter
+  ip: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosActivityOrderByInput {
+  id: OrderDirection
+  staffName: OrderDirection
+  action: OrderDirection
+  category: OrderDirection
+  summary: OrderDirection
+  entityType: OrderDirection
+  entityId: OrderDirection
+  amountCents: OrderDirection
+  ip: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosActivityUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  staffName: String
+  user: UserRelateToOneForUpdateInput
+  device: PosDeviceRelateToOneForUpdateInput
+  action: String
+  category: String
+  summary: String
+  entityType: String
+  entityId: String
+  amountCents: Int
+  metadata: JSON
+  ip: String
+}
+
+input PosDeviceRelateToOneForUpdateInput {
+  create: PosDeviceCreateInput
+  connect: PosDeviceWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosActivityUpdateArgs {
+  where: PosActivityWhereUniqueInput!
+  data: PosActivityUpdateInput!
+}
+
+input PosActivityCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  staffName: String
+  user: UserRelateToOneForCreateInput
+  device: PosDeviceRelateToOneForCreateInput
+  action: String
+  category: String
+  summary: String
+  entityType: String
+  entityId: String
+  amountCents: Int
+  metadata: JSON
+  ip: String
+}
+
+input PosDeviceRelateToOneForCreateInput {
+  create: PosDeviceCreateInput
+  connect: PosDeviceWhereUniqueInput
+}
+
+type PosDevice {
+  id: ID!
+  company: SaasCompany
+  key: String
+  name: String
+  label: String
+  userAgent: String
+  lastIp: String
+  lastUser: User
+  lastStaff: PosStaff
+  lastStaffName: String
+  lastBranch: PosBranch
+  lastSeenAt: DateTime
+  revokedAt: DateTime
+  revokedByName: String
+  createdAt: DateTime
+}
+
+input PosDeviceWhereUniqueInput {
+  id: ID
+}
+
+input PosDeviceWhereInput {
+  AND: [PosDeviceWhereInput!]
+  OR: [PosDeviceWhereInput!]
+  NOT: [PosDeviceWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  name: StringFilter
+  label: StringFilter
+  userAgent: StringFilter
+  lastIp: StringFilter
+  lastUser: UserWhereInput
+  lastStaff: PosStaffWhereInput
+  lastStaffName: StringFilter
+  lastBranch: PosBranchWhereInput
+  lastSeenAt: DateTimeNullableFilter
+  revokedAt: DateTimeNullableFilter
+  revokedByName: StringFilter
+  createdAt: DateTimeNullableFilter
+}
+
+input PosDeviceOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  name: OrderDirection
+  label: OrderDirection
+  userAgent: OrderDirection
+  lastIp: OrderDirection
+  lastStaffName: OrderDirection
+  lastSeenAt: OrderDirection
+  revokedAt: OrderDirection
+  revokedByName: OrderDirection
+  createdAt: OrderDirection
+}
+
+input PosDeviceUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  name: String
+  label: String
+  userAgent: String
+  lastIp: String
+  lastUser: UserRelateToOneForUpdateInput
+  lastStaff: PosStaffRelateToOneForUpdateInput
+  lastStaffName: String
+  lastBranch: PosBranchRelateToOneForUpdateInput
+  lastSeenAt: DateTime
+  revokedAt: DateTime
+  revokedByName: String
+}
+
+input PosDeviceUpdateArgs {
+  where: PosDeviceWhereUniqueInput!
+  data: PosDeviceUpdateInput!
+}
+
+input PosDeviceCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  name: String
+  label: String
+  userAgent: String
+  lastIp: String
+  lastUser: UserRelateToOneForCreateInput
+  lastStaff: PosStaffRelateToOneForCreateInput
+  lastStaffName: String
+  lastBranch: PosBranchRelateToOneForCreateInput
+  lastSeenAt: DateTime
+  revokedAt: DateTime
+  revokedByName: String
+}
+
+type PosServiceAccount {
+  id: ID!
+  company: SaasCompany
+  key: String
+  storeReference: String
+  isActive: Boolean
+  rechargeCommissionBps: Int
+  billFeeCents: Int
+  lowRechargesCents: Int
+  lowServicesCents: Int
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosServiceAccountWhereUniqueInput {
+  id: ID
+  key: String
+}
+
+input PosServiceAccountWhereInput {
+  AND: [PosServiceAccountWhereInput!]
+  OR: [PosServiceAccountWhereInput!]
+  NOT: [PosServiceAccountWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  storeReference: StringFilter
+  isActive: BooleanFilter
+  rechargeCommissionBps: IntFilter
+  billFeeCents: IntFilter
+  lowRechargesCents: IntFilter
+  lowServicesCents: IntFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosServiceAccountOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  storeReference: OrderDirection
+  isActive: OrderDirection
+  rechargeCommissionBps: OrderDirection
+  billFeeCents: OrderDirection
+  lowRechargesCents: OrderDirection
+  lowServicesCents: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosServiceAccountUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  storeReference: String
+  isActive: Boolean
+  rechargeCommissionBps: Int
+  billFeeCents: Int
+  lowRechargesCents: Int
+  lowServicesCents: Int
+}
+
+input PosServiceAccountUpdateArgs {
+  where: PosServiceAccountWhereUniqueInput!
+  data: PosServiceAccountUpdateInput!
+}
+
+input PosServiceAccountCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  storeReference: String
+  isActive: Boolean
+  rechargeCommissionBps: Int
+  billFeeCents: Int
+  lowRechargesCents: Int
+  lowServicesCents: Int
+}
+
+type PosServicePayment {
+  id: ID!
+  company: SaasCompany
+  account: PosServiceAccount
+  branch: PosBranch
+  register: PosRegister
+  shift: PosShift
+  staff: PosStaff
+  clientUuid: String
+  externalId: String
+  storeReference: String
+  type: String
+  productId: String
+  productName: String
+  carrier: String
+  reference: String
+  amountCents: Int
+  feeCents: Int
+  providerCostCents: Int
+  commissionCents: Int
+  status: String
+  folio: String
+  message: String
+  retryable: Boolean
+  needsManualReview: Boolean
+  checkAttempts: Int
+  nextCheckAt: DateTime
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  resolvedAt: DateTime
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosServicePaymentWhereUniqueInput {
+  id: ID
+  externalId: String
+}
+
+input PosServicePaymentWhereInput {
+  AND: [PosServicePaymentWhereInput!]
+  OR: [PosServicePaymentWhereInput!]
+  NOT: [PosServicePaymentWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  account: PosServiceAccountWhereInput
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  shift: PosShiftWhereInput
+  staff: PosStaffWhereInput
+  clientUuid: StringFilter
+  externalId: StringFilter
+  storeReference: StringFilter
+  type: StringFilter
+  productId: StringFilter
+  productName: StringFilter
+  carrier: StringFilter
+  reference: StringFilter
+  amountCents: IntFilter
+  feeCents: IntFilter
+  providerCostCents: IntFilter
+  commissionCents: IntFilter
+  status: StringFilter
+  folio: StringNullableFilter
+  message: StringNullableFilter
+  retryable: BooleanFilter
+  needsManualReview: BooleanFilter
+  checkAttempts: IntFilter
+  nextCheckAt: DateTimeNullableFilter
+  resolvedAt: DateTimeNullableFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosServicePaymentOrderByInput {
+  id: OrderDirection
+  clientUuid: OrderDirection
+  externalId: OrderDirection
+  storeReference: OrderDirection
+  type: OrderDirection
+  productId: OrderDirection
+  productName: OrderDirection
+  carrier: OrderDirection
+  reference: OrderDirection
+  amountCents: OrderDirection
+  feeCents: OrderDirection
+  providerCostCents: OrderDirection
+  commissionCents: OrderDirection
+  status: OrderDirection
+  folio: OrderDirection
+  message: OrderDirection
+  retryable: OrderDirection
+  needsManualReview: OrderDirection
+  checkAttempts: OrderDirection
+  nextCheckAt: OrderDirection
+  resolvedAt: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosServicePaymentUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  account: PosServiceAccountRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  clientUuid: String
+  externalId: String
+  storeReference: String
+  type: String
+  productId: String
+  productName: String
+  carrier: String
+  reference: String
+  amountCents: Int
+  feeCents: Int
+  providerCostCents: Int
+  commissionCents: Int
+  status: String
+  folio: String
+  message: String
+  retryable: Boolean
+  needsManualReview: Boolean
+  checkAttempts: Int
+  nextCheckAt: DateTime
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  resolvedAt: DateTime
+}
+
+input PosServiceAccountRelateToOneForUpdateInput {
+  create: PosServiceAccountCreateInput
+  connect: PosServiceAccountWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosServicePaymentUpdateArgs {
+  where: PosServicePaymentWhereUniqueInput!
+  data: PosServicePaymentUpdateInput!
+}
+
+input PosServicePaymentCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  account: PosServiceAccountRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  clientUuid: String
+  externalId: String
+  storeReference: String
+  type: String
+  productId: String
+  productName: String
+  carrier: String
+  reference: String
+  amountCents: Int
+  feeCents: Int
+  providerCostCents: Int
+  commissionCents: Int
+  status: String
+  folio: String
+  message: String
+  retryable: Boolean
+  needsManualReview: Boolean
+  checkAttempts: Int
+  nextCheckAt: DateTime
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  resolvedAt: DateTime
+}
+
+input PosServiceAccountRelateToOneForCreateInput {
+  create: PosServiceAccountCreateInput
+  connect: PosServiceAccountWhereUniqueInput
+}
+
 type SaasPayment {
   id: ID!
   user: User
@@ -6830,12 +9638,6 @@ input SaasPaymentUpdateInput {
   updatedAt: DateTime
 }
 
-input SaasPaymentMethodRelateToOneForUpdateInput {
-  create: SaasPaymentMethodCreateInput
-  connect: SaasPaymentMethodWhereUniqueInput
-  disconnect: Boolean
-}
-
 input SaasPaymentUpdateArgs {
   where: SaasPaymentWhereUniqueInput!
   data: SaasPaymentUpdateInput!
@@ -6854,11 +9656,6 @@ input SaasPaymentCreateInput {
   subscription: SaasCompanySubscriptionRelateToOneForCreateInput
   createdAt: DateTime
   updatedAt: DateTime
-}
-
-input SaasPaymentMethodRelateToOneForCreateInput {
-  create: SaasPaymentMethodCreateInput
-  connect: SaasPaymentMethodWhereUniqueInput
 }
 
 type SaasPaymentMethod {
@@ -6964,6 +9761,8 @@ input SaasPaymentMethodCreateInput {
 type SaasPlan {
   id: ID!
   name: String
+  app: String
+  posTier: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -6999,6 +9798,8 @@ input SaasPlanWhereInput {
   NOT: [SaasPlanWhereInput!]
   id: IDFilter
   name: StringFilter
+  app: StringFilter
+  posTier: StringNullableFilter
   cost: FloatNullableFilter
   costOld: FloatNullableFilter
   referralUpfrontCommissionPct: FloatNullableFilter
@@ -7027,6 +9828,8 @@ input SaasCompanyManyRelationFilter {
 input SaasPlanOrderByInput {
   id: OrderDirection
   name: OrderDirection
+  app: OrderDirection
+  posTier: OrderDirection
   cost: OrderDirection
   costOld: OrderDirection
   referralUpfrontCommissionPct: OrderDirection
@@ -7044,6 +9847,8 @@ input SaasPlanOrderByInput {
 
 input SaasPlanUpdateInput {
   name: String
+  app: String
+  posTier: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -7078,6 +9883,8 @@ input SaasPlanUpdateArgs {
 
 input SaasPlanCreateInput {
   name: String
+  app: String
+  posTier: String
   cost: Float
   costOld: Float
   referralUpfrontCommissionPct: Float
@@ -7106,6 +9913,7 @@ input SaasCompanyRelateToManyForCreateInput {
 type SaasCredit {
   id: ID!
   slug: String
+  app: String
   name: String
   cost: Float
   costOld: Float
@@ -7132,6 +9940,7 @@ input SaasCreditWhereInput {
   NOT: [SaasCreditWhereInput!]
   id: IDFilter
   slug: StringFilter
+  app: StringFilter
   name: StringFilter
   cost: FloatNullableFilter
   costOld: FloatNullableFilter
@@ -7149,6 +9958,7 @@ input SaasCreditWhereInput {
 input SaasCreditOrderByInput {
   id: OrderDirection
   slug: OrderDirection
+  app: OrderDirection
   name: OrderDirection
   cost: OrderDirection
   costOld: OrderDirection
@@ -7165,6 +9975,7 @@ input SaasCreditOrderByInput {
 
 input SaasCreditUpdateInput {
   slug: String
+  app: String
   name: String
   cost: Float
   costOld: Float
@@ -7186,6 +9997,7 @@ input SaasCreditUpdateArgs {
 
 input SaasCreditCreateInput {
   slug: String
+  app: String
   name: String
   cost: Float
   costOld: Float
@@ -13488,6 +16300,174 @@ type Mutation {
   updateSaasCompanySubscriptions(data: [SaasCompanySubscriptionUpdateArgs!]!): [SaasCompanySubscription]
   deleteSaasCompanySubscription(where: SaasCompanySubscriptionWhereUniqueInput!): SaasCompanySubscription
   deleteSaasCompanySubscriptions(where: [SaasCompanySubscriptionWhereUniqueInput!]!): [SaasCompanySubscription]
+  createSaasCompanyApp(data: SaasCompanyAppCreateInput!): SaasCompanyApp
+  createSaasCompanyApps(data: [SaasCompanyAppCreateInput!]!): [SaasCompanyApp]
+  updateSaasCompanyApp(where: SaasCompanyAppWhereUniqueInput!, data: SaasCompanyAppUpdateInput!): SaasCompanyApp
+  updateSaasCompanyApps(data: [SaasCompanyAppUpdateArgs!]!): [SaasCompanyApp]
+  deleteSaasCompanyApp(where: SaasCompanyAppWhereUniqueInput!): SaasCompanyApp
+  deleteSaasCompanyApps(where: [SaasCompanyAppWhereUniqueInput!]!): [SaasCompanyApp]
+  createPosBranch(data: PosBranchCreateInput!): PosBranch
+  createPosBranches(data: [PosBranchCreateInput!]!): [PosBranch]
+  updatePosBranch(where: PosBranchWhereUniqueInput!, data: PosBranchUpdateInput!): PosBranch
+  updatePosBranches(data: [PosBranchUpdateArgs!]!): [PosBranch]
+  deletePosBranch(where: PosBranchWhereUniqueInput!): PosBranch
+  deletePosBranches(where: [PosBranchWhereUniqueInput!]!): [PosBranch]
+  createPosRegister(data: PosRegisterCreateInput!): PosRegister
+  createPosRegisters(data: [PosRegisterCreateInput!]!): [PosRegister]
+  updatePosRegister(where: PosRegisterWhereUniqueInput!, data: PosRegisterUpdateInput!): PosRegister
+  updatePosRegisters(data: [PosRegisterUpdateArgs!]!): [PosRegister]
+  deletePosRegister(where: PosRegisterWhereUniqueInput!): PosRegister
+  deletePosRegisters(where: [PosRegisterWhereUniqueInput!]!): [PosRegister]
+  createPosRole(data: PosRoleCreateInput!): PosRole
+  createPosRoles(data: [PosRoleCreateInput!]!): [PosRole]
+  updatePosRole(where: PosRoleWhereUniqueInput!, data: PosRoleUpdateInput!): PosRole
+  updatePosRoles(data: [PosRoleUpdateArgs!]!): [PosRole]
+  deletePosRole(where: PosRoleWhereUniqueInput!): PosRole
+  deletePosRoles(where: [PosRoleWhereUniqueInput!]!): [PosRole]
+  createPosStaff(data: PosStaffCreateInput!): PosStaff
+  createPosStaffs(data: [PosStaffCreateInput!]!): [PosStaff]
+  updatePosStaff(where: PosStaffWhereUniqueInput!, data: PosStaffUpdateInput!): PosStaff
+  updatePosStaffs(data: [PosStaffUpdateArgs!]!): [PosStaff]
+  deletePosStaff(where: PosStaffWhereUniqueInput!): PosStaff
+  deletePosStaffs(where: [PosStaffWhereUniqueInput!]!): [PosStaff]
+  createPosCategory(data: PosCategoryCreateInput!): PosCategory
+  createPosCategories(data: [PosCategoryCreateInput!]!): [PosCategory]
+  updatePosCategory(where: PosCategoryWhereUniqueInput!, data: PosCategoryUpdateInput!): PosCategory
+  updatePosCategories(data: [PosCategoryUpdateArgs!]!): [PosCategory]
+  deletePosCategory(where: PosCategoryWhereUniqueInput!): PosCategory
+  deletePosCategories(where: [PosCategoryWhereUniqueInput!]!): [PosCategory]
+  createPosBrand(data: PosBrandCreateInput!): PosBrand
+  createPosBrands(data: [PosBrandCreateInput!]!): [PosBrand]
+  updatePosBrand(where: PosBrandWhereUniqueInput!, data: PosBrandUpdateInput!): PosBrand
+  updatePosBrands(data: [PosBrandUpdateArgs!]!): [PosBrand]
+  deletePosBrand(where: PosBrandWhereUniqueInput!): PosBrand
+  deletePosBrands(where: [PosBrandWhereUniqueInput!]!): [PosBrand]
+  createPosProduct(data: PosProductCreateInput!): PosProduct
+  createPosProducts(data: [PosProductCreateInput!]!): [PosProduct]
+  updatePosProduct(where: PosProductWhereUniqueInput!, data: PosProductUpdateInput!): PosProduct
+  updatePosProducts(data: [PosProductUpdateArgs!]!): [PosProduct]
+  deletePosProduct(where: PosProductWhereUniqueInput!): PosProduct
+  deletePosProducts(where: [PosProductWhereUniqueInput!]!): [PosProduct]
+  createPosVariant(data: PosVariantCreateInput!): PosVariant
+  createPosVariants(data: [PosVariantCreateInput!]!): [PosVariant]
+  updatePosVariant(where: PosVariantWhereUniqueInput!, data: PosVariantUpdateInput!): PosVariant
+  updatePosVariants(data: [PosVariantUpdateArgs!]!): [PosVariant]
+  deletePosVariant(where: PosVariantWhereUniqueInput!): PosVariant
+  deletePosVariants(where: [PosVariantWhereUniqueInput!]!): [PosVariant]
+  createPosBarcode(data: PosBarcodeCreateInput!): PosBarcode
+  createPosBarcodes(data: [PosBarcodeCreateInput!]!): [PosBarcode]
+  updatePosBarcode(where: PosBarcodeWhereUniqueInput!, data: PosBarcodeUpdateInput!): PosBarcode
+  updatePosBarcodes(data: [PosBarcodeUpdateArgs!]!): [PosBarcode]
+  deletePosBarcode(where: PosBarcodeWhereUniqueInput!): PosBarcode
+  deletePosBarcodes(where: [PosBarcodeWhereUniqueInput!]!): [PosBarcode]
+  createPosStock(data: PosStockCreateInput!): PosStock
+  createPosStocks(data: [PosStockCreateInput!]!): [PosStock]
+  updatePosStock(where: PosStockWhereUniqueInput!, data: PosStockUpdateInput!): PosStock
+  updatePosStocks(data: [PosStockUpdateArgs!]!): [PosStock]
+  deletePosStock(where: PosStockWhereUniqueInput!): PosStock
+  deletePosStocks(where: [PosStockWhereUniqueInput!]!): [PosStock]
+  createPosStockMovement(data: PosStockMovementCreateInput!): PosStockMovement
+  createPosStockMovements(data: [PosStockMovementCreateInput!]!): [PosStockMovement]
+  updatePosStockMovement(where: PosStockMovementWhereUniqueInput!, data: PosStockMovementUpdateInput!): PosStockMovement
+  updatePosStockMovements(data: [PosStockMovementUpdateArgs!]!): [PosStockMovement]
+  deletePosStockMovement(where: PosStockMovementWhereUniqueInput!): PosStockMovement
+  deletePosStockMovements(where: [PosStockMovementWhereUniqueInput!]!): [PosStockMovement]
+  createPosShift(data: PosShiftCreateInput!): PosShift
+  createPosShifts(data: [PosShiftCreateInput!]!): [PosShift]
+  updatePosShift(where: PosShiftWhereUniqueInput!, data: PosShiftUpdateInput!): PosShift
+  updatePosShifts(data: [PosShiftUpdateArgs!]!): [PosShift]
+  deletePosShift(where: PosShiftWhereUniqueInput!): PosShift
+  deletePosShifts(where: [PosShiftWhereUniqueInput!]!): [PosShift]
+  createPosCashMovement(data: PosCashMovementCreateInput!): PosCashMovement
+  createPosCashMovements(data: [PosCashMovementCreateInput!]!): [PosCashMovement]
+  updatePosCashMovement(where: PosCashMovementWhereUniqueInput!, data: PosCashMovementUpdateInput!): PosCashMovement
+  updatePosCashMovements(data: [PosCashMovementUpdateArgs!]!): [PosCashMovement]
+  deletePosCashMovement(where: PosCashMovementWhereUniqueInput!): PosCashMovement
+  deletePosCashMovements(where: [PosCashMovementWhereUniqueInput!]!): [PosCashMovement]
+  createPosSale(data: PosSaleCreateInput!): PosSale
+  createPosSales(data: [PosSaleCreateInput!]!): [PosSale]
+  updatePosSale(where: PosSaleWhereUniqueInput!, data: PosSaleUpdateInput!): PosSale
+  updatePosSales(data: [PosSaleUpdateArgs!]!): [PosSale]
+  deletePosSale(where: PosSaleWhereUniqueInput!): PosSale
+  deletePosSales(where: [PosSaleWhereUniqueInput!]!): [PosSale]
+  createPosSaleItem(data: PosSaleItemCreateInput!): PosSaleItem
+  createPosSaleItems(data: [PosSaleItemCreateInput!]!): [PosSaleItem]
+  updatePosSaleItem(where: PosSaleItemWhereUniqueInput!, data: PosSaleItemUpdateInput!): PosSaleItem
+  updatePosSaleItems(data: [PosSaleItemUpdateArgs!]!): [PosSaleItem]
+  deletePosSaleItem(where: PosSaleItemWhereUniqueInput!): PosSaleItem
+  deletePosSaleItems(where: [PosSaleItemWhereUniqueInput!]!): [PosSaleItem]
+  createPosPayment(data: PosPaymentCreateInput!): PosPayment
+  createPosPayments(data: [PosPaymentCreateInput!]!): [PosPayment]
+  updatePosPayment(where: PosPaymentWhereUniqueInput!, data: PosPaymentUpdateInput!): PosPayment
+  updatePosPayments(data: [PosPaymentUpdateArgs!]!): [PosPayment]
+  deletePosPayment(where: PosPaymentWhereUniqueInput!): PosPayment
+  deletePosPayments(where: [PosPaymentWhereUniqueInput!]!): [PosPayment]
+  createPosCustomer(data: PosCustomerCreateInput!): PosCustomer
+  createPosCustomers(data: [PosCustomerCreateInput!]!): [PosCustomer]
+  updatePosCustomer(where: PosCustomerWhereUniqueInput!, data: PosCustomerUpdateInput!): PosCustomer
+  updatePosCustomers(data: [PosCustomerUpdateArgs!]!): [PosCustomer]
+  deletePosCustomer(where: PosCustomerWhereUniqueInput!): PosCustomer
+  deletePosCustomers(where: [PosCustomerWhereUniqueInput!]!): [PosCustomer]
+  createPosCustomerMovement(data: PosCustomerMovementCreateInput!): PosCustomerMovement
+  createPosCustomerMovements(data: [PosCustomerMovementCreateInput!]!): [PosCustomerMovement]
+  updatePosCustomerMovement(where: PosCustomerMovementWhereUniqueInput!, data: PosCustomerMovementUpdateInput!): PosCustomerMovement
+  updatePosCustomerMovements(data: [PosCustomerMovementUpdateArgs!]!): [PosCustomerMovement]
+  deletePosCustomerMovement(where: PosCustomerMovementWhereUniqueInput!): PosCustomerMovement
+  deletePosCustomerMovements(where: [PosCustomerMovementWhereUniqueInput!]!): [PosCustomerMovement]
+  createPosLoyaltyProgram(data: PosLoyaltyProgramCreateInput!): PosLoyaltyProgram
+  createPosLoyaltyPrograms(data: [PosLoyaltyProgramCreateInput!]!): [PosLoyaltyProgram]
+  updatePosLoyaltyProgram(where: PosLoyaltyProgramWhereUniqueInput!, data: PosLoyaltyProgramUpdateInput!): PosLoyaltyProgram
+  updatePosLoyaltyPrograms(data: [PosLoyaltyProgramUpdateArgs!]!): [PosLoyaltyProgram]
+  deletePosLoyaltyProgram(where: PosLoyaltyProgramWhereUniqueInput!): PosLoyaltyProgram
+  deletePosLoyaltyPrograms(where: [PosLoyaltyProgramWhereUniqueInput!]!): [PosLoyaltyProgram]
+  createPosLoyaltyCard(data: PosLoyaltyCardCreateInput!): PosLoyaltyCard
+  createPosLoyaltyCards(data: [PosLoyaltyCardCreateInput!]!): [PosLoyaltyCard]
+  updatePosLoyaltyCard(where: PosLoyaltyCardWhereUniqueInput!, data: PosLoyaltyCardUpdateInput!): PosLoyaltyCard
+  updatePosLoyaltyCards(data: [PosLoyaltyCardUpdateArgs!]!): [PosLoyaltyCard]
+  deletePosLoyaltyCard(where: PosLoyaltyCardWhereUniqueInput!): PosLoyaltyCard
+  deletePosLoyaltyCards(where: [PosLoyaltyCardWhereUniqueInput!]!): [PosLoyaltyCard]
+  createPosLoyaltyEvent(data: PosLoyaltyEventCreateInput!): PosLoyaltyEvent
+  createPosLoyaltyEvents(data: [PosLoyaltyEventCreateInput!]!): [PosLoyaltyEvent]
+  updatePosLoyaltyEvent(where: PosLoyaltyEventWhereUniqueInput!, data: PosLoyaltyEventUpdateInput!): PosLoyaltyEvent
+  updatePosLoyaltyEvents(data: [PosLoyaltyEventUpdateArgs!]!): [PosLoyaltyEvent]
+  deletePosLoyaltyEvent(where: PosLoyaltyEventWhereUniqueInput!): PosLoyaltyEvent
+  deletePosLoyaltyEvents(where: [PosLoyaltyEventWhereUniqueInput!]!): [PosLoyaltyEvent]
+  createPosAiScan(data: PosAiScanCreateInput!): PosAiScan
+  createPosAiScans(data: [PosAiScanCreateInput!]!): [PosAiScan]
+  updatePosAiScan(where: PosAiScanWhereUniqueInput!, data: PosAiScanUpdateInput!): PosAiScan
+  updatePosAiScans(data: [PosAiScanUpdateArgs!]!): [PosAiScan]
+  deletePosAiScan(where: PosAiScanWhereUniqueInput!): PosAiScan
+  deletePosAiScans(where: [PosAiScanWhereUniqueInput!]!): [PosAiScan]
+  createPosBusinessSettings(data: PosBusinessSettingsCreateInput!): PosBusinessSettings
+  createPosBusinessSettingsRecords(data: [PosBusinessSettingsCreateInput!]!): [PosBusinessSettings]
+  updatePosBusinessSettings(where: PosBusinessSettingsWhereUniqueInput!, data: PosBusinessSettingsUpdateInput!): PosBusinessSettings
+  updatePosBusinessSettingsRecords(data: [PosBusinessSettingsUpdateArgs!]!): [PosBusinessSettings]
+  deletePosBusinessSettings(where: PosBusinessSettingsWhereUniqueInput!): PosBusinessSettings
+  deletePosBusinessSettingsRecords(where: [PosBusinessSettingsWhereUniqueInput!]!): [PosBusinessSettings]
+  createPosActivity(data: PosActivityCreateInput!): PosActivity
+  createPosActivities(data: [PosActivityCreateInput!]!): [PosActivity]
+  updatePosActivity(where: PosActivityWhereUniqueInput!, data: PosActivityUpdateInput!): PosActivity
+  updatePosActivities(data: [PosActivityUpdateArgs!]!): [PosActivity]
+  deletePosActivity(where: PosActivityWhereUniqueInput!): PosActivity
+  deletePosActivities(where: [PosActivityWhereUniqueInput!]!): [PosActivity]
+  createPosDevice(data: PosDeviceCreateInput!): PosDevice
+  createPosDevices(data: [PosDeviceCreateInput!]!): [PosDevice]
+  updatePosDevice(where: PosDeviceWhereUniqueInput!, data: PosDeviceUpdateInput!): PosDevice
+  updatePosDevices(data: [PosDeviceUpdateArgs!]!): [PosDevice]
+  deletePosDevice(where: PosDeviceWhereUniqueInput!): PosDevice
+  deletePosDevices(where: [PosDeviceWhereUniqueInput!]!): [PosDevice]
+  createPosServiceAccount(data: PosServiceAccountCreateInput!): PosServiceAccount
+  createPosServiceAccounts(data: [PosServiceAccountCreateInput!]!): [PosServiceAccount]
+  updatePosServiceAccount(where: PosServiceAccountWhereUniqueInput!, data: PosServiceAccountUpdateInput!): PosServiceAccount
+  updatePosServiceAccounts(data: [PosServiceAccountUpdateArgs!]!): [PosServiceAccount]
+  deletePosServiceAccount(where: PosServiceAccountWhereUniqueInput!): PosServiceAccount
+  deletePosServiceAccounts(where: [PosServiceAccountWhereUniqueInput!]!): [PosServiceAccount]
+  createPosServicePayment(data: PosServicePaymentCreateInput!): PosServicePayment
+  createPosServicePayments(data: [PosServicePaymentCreateInput!]!): [PosServicePayment]
+  updatePosServicePayment(where: PosServicePaymentWhereUniqueInput!, data: PosServicePaymentUpdateInput!): PosServicePayment
+  updatePosServicePayments(data: [PosServicePaymentUpdateArgs!]!): [PosServicePayment]
+  deletePosServicePayment(where: PosServicePaymentWhereUniqueInput!): PosServicePayment
+  deletePosServicePayments(where: [PosServicePaymentWhereUniqueInput!]!): [PosServicePayment]
   createSaasPayment(data: SaasPaymentCreateInput!): SaasPayment
   createSaasPayments(data: [SaasPaymentCreateInput!]!): [SaasPayment]
   updateSaasPayment(where: SaasPaymentWhereUniqueInput!, data: SaasPaymentUpdateInput!): SaasPayment
@@ -13810,6 +16790,7 @@ type Mutation {
   syncBusinessLeadsFromGoogle(input: SyncBusinessLeadsFromGoogleInput!): SyncBusinessLeadsFromGoogleResult!
   syncLeadsFront(input: SyncLeadsFrontInput!): SyncLeadsFrontResult!
   createCompanySubscription(input: CreateCompanySubscriptionInput!): CreateCompanySubscriptionResult!
+  confirmCompanySubscription(stripeSubscriptionId: String!): CreateCompanySubscriptionResult!
   addOwnLead(input: AddOwnLeadInput!): AddOwnLeadResult!
   remainingCredits(companyId: ID): RemainingCreditsResult!
   purchaseCredits(input: PurchaseCreditsInput!): PurchaseCreditsResult!
@@ -13878,6 +16859,9 @@ type Mutation {
   requestPasswordReset(email: String!, product: String): Boolean!
   resetPassword(token: String!, password: String!, product: String): PasswordResetResult!
   changeMyPassword(currentPassword: String!, newPassword: String!, product: String): ChangeMyPasswordResult!
+  cancelCompanySubscription(companyId: ID, immediately: Boolean): CompanyBillingResult!
+  resumeCompanySubscription(companyId: ID): CompanyBillingResult!
+  changeCompanyPaymentMethod(companyId: ID, paymentMethodId: String!): CompanyBillingResult!
   generateDailyDigest(companyId: ID!, force: Boolean): DailyDigestResult!
   generateAiPlaybook(companyId: ID!, force: Boolean): DailyDigestResult!
   generateCompanyAiBrief(companyId: ID!, force: Boolean): CompanyAiBriefResult!
@@ -13915,6 +16899,62 @@ type Mutation {
   acceptMyStoreSubscriptionPrices(id: ID!, itemIds: [ID!]): StoreSubscriptionResult!
   updateMyStoreSubscriptionPaymentMethod(id: ID!, setupIntentId: String!): StoreSubscriptionResult!
   runStoreSubscriptions(secret: String!): RunStoreSubscriptionsResult!
+  posActivate(branchName: String, timeZone: String): PosActivateResult!
+  posStaffUnlock(registerId: ID!, pin: String!): PosStaffSession!
+  posStaffUnlockWithPassword(registerId: ID!, password: String!): PosStaffSession!
+  posBindRegisterDevice(registerId: ID!): PosRegisterDeviceSession!
+  posLeaveRegisterMode(password: String!): PosRegisterDeviceSession!
+  posSetStaffPin(staffId: ID!, pin: String!): PosSetStaffPinResult!
+  posOpenShift(registerId: ID!, openingCashCents: Int!): PosOpenShiftResult!
+  posCashMovement(shiftId: ID!, type: String!, amountCents: Int!, reason: String!, supervisorPin: String): PosCashMovementResult!
+  posCloseShift(shiftId: ID!, countedCashCents: Int!, note: String): PosShiftSummary!
+  posCheckout(input: PosCheckoutInput!): PosTicket!
+  posCancelSale(saleId: ID!, reason: String!, supervisorPin: String): PosTicket!
+  posAdjustStock(branchId: ID!, mode: String!, reason: String!, note: String, lines: [PosStockAdjustLineInput!]!): PosStockAdjustResult!
+  posQuickAddProduct(branchId: ID!, name: String!, priceCents: Int!, barcode: String, type: String, unit: String, supervisorPin: String): PosCatalogItem!
+  posSaveProduct(input: PosProductInput!): PosSaveProductResult!
+  posImportProducts(branchId: ID!, rows: [PosImportRowInput!]!, importKey: String): PosImportResult!
+  posSetProductImage(productId: ID!, image: Upload): PosProductImageResult!
+  posSaveCustomer(input: PosCustomerInput!): PosCustomerDetail!
+  posQuickCreateCustomer(name: String!, phone: String): PosCustomerDetail!
+  posCustomerPayment(input: PosCustomerPaymentInput!): PosCustomerAccountResult!
+  posAdjustCustomerBalance(customerId: ID!, amountCents: Int!, note: String!, clientUuid: String!): PosCustomerAccountResult!
+  posSaveLoyaltyProgram(input: PosLoyaltyProgramInput!): PosLoyaltyProgramInfo!
+  posEnrollLoyalty(customerId: ID, name: String, phone: String): PosLoyaltyCardInfo!
+  posAdjustLoyaltyCard(cardId: ID!, stamps: Int!, rewardsAvailable: Int!, note: String!, isActive: Boolean): PosLoyaltyCardInfo!
+  posJoinLoyalty(joinSlug: String!, name: String!, phone: String!): PosPublicLoyaltyCard!
+  posAiScanPhoto(branchId: ID!, kind: String!, image: Upload!): PosAiScanInfo!
+  posApplyAiScan(scanId: ID!, lines: [PosAiScanApplyLineInput!]!): PosAiScanApplyResult!
+  posDiscardAiScan(scanId: ID!): PosAiScanInfo!
+  posSubscribe(planId: ID!, paymentMethodId: String!): PosBillingResult!
+  posSyncSubscription: PosBillingResult!
+  posChangePaymentMethod(paymentMethodId: String!): PosBillingResult!
+  posChangePlan(planId: ID!): PosBillingResult!
+  posCancelSubscription: PosBillingResult!
+  posResumeSubscription: PosBillingResult!
+
+  """
+  Buys a Kadesh AI credit package. Without paymentMethodId it charges the card the plan uses.
+  """
+  posBuyAiCredits(packId: ID!, paymentMethodId: String): PosBillingResult!
+
+  """
+  After the browser confirmed 3D Secure for a package: grants it if the charge went through.
+  """
+  posConfirmAiCredits(paymentIntentId: String!): PosBillingResult!
+  posSaveBusinessSettings(input: PosBusinessSettingsInput!): PosBusinessInfo!
+  posSetBusinessLogo(image: Upload): PosBusinessInfo!
+  posSaveQuickKeys(branchId: ID!, variantIds: [ID!]!): PosQuickKeys!
+  posRenameDevice(deviceId: ID!, name: String!): Boolean!
+  posSignOutDevice(deviceId: ID!, allSessions: Boolean): Boolean!
+  posServiceQueryDebt(productId: ID!, reference: String!): PosServiceDebt!
+  posServicePay(input: PosServicePayInput!): PosServicePayResult!
+
+  """
+  Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is.
+  """
+  posServiceCheck(paymentId: ID!): PosServicePaymentView!
+  posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -13964,6 +17004,7 @@ type Mutation {
   adminCancelStoreOrder(orderId: ID!, reason: String!): AdminStoreActionResult!
   adminRefundStoreOrder(orderId: ID!, reason: String!, restock: Boolean!): AdminStoreActionResult!
   adminSetStoreOrderNote(orderId: ID!, note: String!): AdminStoreActionResult!
+  requestServiceDiagnosis(input: ServiceDiagnosisInput!): ServiceDiagnosisResult!
 }
 
 union UserAuthenticationWithPasswordResult = UserAuthenticationWithPasswordSuccess | UserAuthenticationWithPasswordFailure
@@ -14173,6 +17214,90 @@ type Query {
   saasCompanySubscription(where: SaasCompanySubscriptionWhereUniqueInput!): SaasCompanySubscription
   saasCompanySubscriptions(where: SaasCompanySubscriptionWhereInput! = {}, orderBy: [SaasCompanySubscriptionOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasCompanySubscriptionWhereUniqueInput): [SaasCompanySubscription!]
   saasCompanySubscriptionsCount(where: SaasCompanySubscriptionWhereInput! = {}): Int
+  saasCompanyApp(where: SaasCompanyAppWhereUniqueInput!): SaasCompanyApp
+  saasCompanyApps(where: SaasCompanyAppWhereInput! = {}, orderBy: [SaasCompanyAppOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: SaasCompanyAppWhereUniqueInput): [SaasCompanyApp!]
+  saasCompanyAppsCount(where: SaasCompanyAppWhereInput! = {}): Int
+  posBranch(where: PosBranchWhereUniqueInput!): PosBranch
+  posBranches(where: PosBranchWhereInput! = {}, orderBy: [PosBranchOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosBranchWhereUniqueInput): [PosBranch!]
+  posBranchesCount(where: PosBranchWhereInput! = {}): Int
+  posRegister(where: PosRegisterWhereUniqueInput!): PosRegister
+  posRegisters(where: PosRegisterWhereInput! = {}, orderBy: [PosRegisterOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosRegisterWhereUniqueInput): [PosRegister!]
+  posRegistersCount(where: PosRegisterWhereInput! = {}): Int
+  posRole(where: PosRoleWhereUniqueInput!): PosRole
+  posRoles(where: PosRoleWhereInput! = {}, orderBy: [PosRoleOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosRoleWhereUniqueInput): [PosRole!]
+  posRolesCount(where: PosRoleWhereInput! = {}): Int
+  posStaff(where: PosStaffWhereUniqueInput!): PosStaff
+  posStaffs(where: PosStaffWhereInput! = {}, orderBy: [PosStaffOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosStaffWhereUniqueInput): [PosStaff!]
+  posStaffsCount(where: PosStaffWhereInput! = {}): Int
+  posCategory(where: PosCategoryWhereUniqueInput!): PosCategory
+  posCategories(where: PosCategoryWhereInput! = {}, orderBy: [PosCategoryOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCategoryWhereUniqueInput): [PosCategory!]
+  posCategoriesCount(where: PosCategoryWhereInput! = {}): Int
+  posBrand(where: PosBrandWhereUniqueInput!): PosBrand
+  posBrands(where: PosBrandWhereInput! = {}, orderBy: [PosBrandOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosBrandWhereUniqueInput): [PosBrand!]
+  posBrandsCount(where: PosBrandWhereInput! = {}): Int
+  posProduct(where: PosProductWhereUniqueInput!): PosProduct
+  posProducts(where: PosProductWhereInput! = {}, orderBy: [PosProductOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosProductWhereUniqueInput): [PosProduct!]
+  posProductsCount(where: PosProductWhereInput! = {}): Int
+  posVariant(where: PosVariantWhereUniqueInput!): PosVariant
+  posVariants(where: PosVariantWhereInput! = {}, orderBy: [PosVariantOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosVariantWhereUniqueInput): [PosVariant!]
+  posVariantsCount(where: PosVariantWhereInput! = {}): Int
+  posBarcode(where: PosBarcodeWhereUniqueInput!): PosBarcode
+  posBarcodes(where: PosBarcodeWhereInput! = {}, orderBy: [PosBarcodeOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosBarcodeWhereUniqueInput): [PosBarcode!]
+  posBarcodesCount(where: PosBarcodeWhereInput! = {}): Int
+  posStock(where: PosStockWhereUniqueInput!): PosStock
+  posStocks(where: PosStockWhereInput! = {}, orderBy: [PosStockOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosStockWhereUniqueInput): [PosStock!]
+  posStocksCount(where: PosStockWhereInput! = {}): Int
+  posStockMovement(where: PosStockMovementWhereUniqueInput!): PosStockMovement
+  posStockMovements(where: PosStockMovementWhereInput! = {}, orderBy: [PosStockMovementOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosStockMovementWhereUniqueInput): [PosStockMovement!]
+  posStockMovementsCount(where: PosStockMovementWhereInput! = {}): Int
+  posShift(where: PosShiftWhereUniqueInput!): PosShift
+  posShifts(where: PosShiftWhereInput! = {}, orderBy: [PosShiftOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosShiftWhereUniqueInput): [PosShift!]
+  posShiftsCount(where: PosShiftWhereInput! = {}): Int
+  posCashMovement(where: PosCashMovementWhereUniqueInput!): PosCashMovement
+  posCashMovements(where: PosCashMovementWhereInput! = {}, orderBy: [PosCashMovementOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCashMovementWhereUniqueInput): [PosCashMovement!]
+  posCashMovementsCount(where: PosCashMovementWhereInput! = {}): Int
+  posSale(where: PosSaleWhereUniqueInput!): PosSale
+  posSales(where: PosSaleWhereInput! = {}, orderBy: [PosSaleOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosSaleWhereUniqueInput): [PosSale!]
+  posSalesCount(where: PosSaleWhereInput! = {}): Int
+  posSaleItem(where: PosSaleItemWhereUniqueInput!): PosSaleItem
+  posSaleItems(where: PosSaleItemWhereInput! = {}, orderBy: [PosSaleItemOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosSaleItemWhereUniqueInput): [PosSaleItem!]
+  posSaleItemsCount(where: PosSaleItemWhereInput! = {}): Int
+  posPayment(where: PosPaymentWhereUniqueInput!): PosPayment
+  posPayments(where: PosPaymentWhereInput! = {}, orderBy: [PosPaymentOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosPaymentWhereUniqueInput): [PosPayment!]
+  posPaymentsCount(where: PosPaymentWhereInput! = {}): Int
+  posCustomer(where: PosCustomerWhereUniqueInput!): PosCustomer
+  posCustomers(where: PosCustomerWhereInput! = {}, orderBy: [PosCustomerOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCustomerWhereUniqueInput): [PosCustomer!]
+  posCustomersCount(where: PosCustomerWhereInput! = {}): Int
+  posCustomerMovement(where: PosCustomerMovementWhereUniqueInput!): PosCustomerMovement
+  posCustomerMovements(where: PosCustomerMovementWhereInput! = {}, orderBy: [PosCustomerMovementOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCustomerMovementWhereUniqueInput): [PosCustomerMovement!]
+  posCustomerMovementsCount(where: PosCustomerMovementWhereInput! = {}): Int
+  posLoyaltyProgram(where: PosLoyaltyProgramWhereUniqueInput!): PosLoyaltyProgram
+  posLoyaltyPrograms(where: PosLoyaltyProgramWhereInput! = {}, orderBy: [PosLoyaltyProgramOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosLoyaltyProgramWhereUniqueInput): [PosLoyaltyProgram!]
+  posLoyaltyProgramsCount(where: PosLoyaltyProgramWhereInput! = {}): Int
+  posLoyaltyCard(where: PosLoyaltyCardWhereUniqueInput!): PosLoyaltyCard
+  posLoyaltyCards(where: PosLoyaltyCardWhereInput! = {}, orderBy: [PosLoyaltyCardOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosLoyaltyCardWhereUniqueInput): [PosLoyaltyCard!]
+  posLoyaltyCardsCount(where: PosLoyaltyCardWhereInput! = {}): Int
+  posLoyaltyEvent(where: PosLoyaltyEventWhereUniqueInput!): PosLoyaltyEvent
+  posLoyaltyEvents(where: PosLoyaltyEventWhereInput! = {}, orderBy: [PosLoyaltyEventOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosLoyaltyEventWhereUniqueInput): [PosLoyaltyEvent!]
+  posLoyaltyEventsCount(where: PosLoyaltyEventWhereInput! = {}): Int
+  posAiScan(where: PosAiScanWhereUniqueInput!): PosAiScan
+  posAiScans(where: PosAiScanWhereInput! = {}, orderBy: [PosAiScanOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosAiScanWhereUniqueInput): [PosAiScan!]
+  posAiScansCount(where: PosAiScanWhereInput! = {}): Int
+  posBusinessSettings(where: PosBusinessSettingsWhereUniqueInput!): PosBusinessSettings
+  posBusinessSettingsRecords(where: PosBusinessSettingsWhereInput! = {}, orderBy: [PosBusinessSettingsOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosBusinessSettingsWhereUniqueInput): [PosBusinessSettings!]
+  posBusinessSettingsRecordsCount(where: PosBusinessSettingsWhereInput! = {}): Int
+  posActivity(where: PosActivityWhereUniqueInput!): PosActivity
+  posActivities(where: PosActivityWhereInput! = {}, orderBy: [PosActivityOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosActivityWhereUniqueInput): [PosActivity!]
+  posActivitiesCount(where: PosActivityWhereInput! = {}): Int
+  posDevice(where: PosDeviceWhereUniqueInput!): PosDevice
+  posDevices(where: PosDeviceWhereInput! = {}, orderBy: [PosDeviceOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: PosDeviceWhereUniqueInput): [PosDevice!]
+  posDevicesCount(where: PosDeviceWhereInput! = {}): Int
+  posServiceAccount(where: PosServiceAccountWhereUniqueInput!): PosServiceAccount
+  posServiceAccounts(where: PosServiceAccountWhereInput! = {}, orderBy: [PosServiceAccountOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosServiceAccountWhereUniqueInput): [PosServiceAccount!]
+  posServiceAccountsCount(where: PosServiceAccountWhereInput! = {}): Int
+  posServicePayment(where: PosServicePaymentWhereUniqueInput!): PosServicePayment
+  posServicePayments(where: PosServicePaymentWhereInput! = {}, orderBy: [PosServicePaymentOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosServicePaymentWhereUniqueInput): [PosServicePayment!]
+  posServicePaymentsCount(where: PosServicePaymentWhereInput! = {}): Int
   saasPayment(where: SaasPaymentWhereUniqueInput!): SaasPayment
   saasPayments(where: SaasPaymentWhereInput! = {}, orderBy: [SaasPaymentOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasPaymentWhereUniqueInput): [SaasPayment!]
   saasPaymentsCount(where: SaasPaymentWhereInput! = {}): Int
@@ -14403,6 +17528,7 @@ type Query {
   adminSalesVelocity(input: AdminSalesVelocityInput): AdminSalesVelocity!
   companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
   findAnimalReportDuplicates(phone: String, phone2: String, animalTypeId: ID, name: String, sourceUrl: String, lat: Float, lng: Float, status: String, sex: String, color: String, breedId: ID, description: String, lostDate: DateTime, excludeAnimalId: ID): [AnimalReportDuplicate!]!
+  companyPayments(companyId: ID): [CompanyPayment!]!
   dailyDigest(companyId: ID!): DailyDigestResult!
   aiPlaybook(companyId: ID!): DailyDigestResult!
   companyAiBrief(companyId: ID!): CompanyAiBriefResult!
@@ -14452,6 +17578,45 @@ type Query {
   myStoreSubscriptions(petId: ID, includeCancelled: Boolean, take: Int, skip: Int): StoreSubscriptionsResult!
   myStoreSubscription(id: ID!): StoreSubscriptionDetail
   storeSubscriptionTerms: StoreSubscriptionTerms!
+  posContext: PosContext!
+  posCatalog(branchId: ID!, q: String, categoryId: ID, includeInactive: Boolean, take: Int, skip: Int): PosCatalogPage!
+  posFindByBarcode(branchId: ID!, code: String!): PosCatalogItem
+  posCatalogVariant(branchId: ID!, variantId: ID!): PosCatalogItem
+
+  """
+  checkServices: asks the company now about every service payment of the shift still waiting for an answer («Revisar ahora»).
+  """
+  posShiftSummary(shiftId: ID!, checkServices: Boolean): PosShiftSummary!
+  posShiftSales(shiftId: ID!, take: Int, skip: Int): PosShiftSalesPage!
+  posTicket(saleId: ID!): PosTicket
+  posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
+  posLowStock(branchId: ID!, take: Int, skip: Int): PosLowStockPage!
+  posDashboard(branchId: ID!, days: Int): PosDashboard!
+  posDashboardInsights(branchId: ID!, days: Int): PosDashboardInsights!
+  posBilling: PosBilling!
+  posPlanChangePreview(planId: ID!): PosPlanChangePreview!
+  posSearchCustomers(q: String, withBalance: Boolean, includeInactive: Boolean, inactiveOnly: Boolean, take: Int, skip: Int): PosCustomerPage!
+  posCustomerSummary: PosCustomerSummary!
+  posCustomerProfile(id: ID!): PosCustomerDetail!
+  posCustomerStatement(customerId: ID!, take: Int, skip: Int): PosCustomerStatement!
+  posLoyaltySetup: PosLoyaltyProgramInfo
+  posFindLoyaltyCard(serial: String!): PosLoyaltyLookup!
+  posSearchLoyaltyCards(q: String, withRewards: Boolean, take: Int, skip: Int): PosLoyaltyCardPage!
+  posLoyaltyCardEvents(cardId: ID!, take: Int, skip: Int): PosLoyaltyEventPage!
+  posPublicLoyaltyCard(serial: String!): PosPublicLoyaltyCard
+  posPublicLoyaltyProgram(joinSlug: String!): PosPublicLoyaltyProgram
+  posAiCredits: PosAiCredits!
+  posAiCreditMovements(take: Int, skip: Int): PosAiCreditMovementPage!
+  posAiScanHistory(status: String, take: Int, skip: Int): PosAiScanPage!
+  posAiScanReview(scanId: ID!): PosAiScanInfo
+  posQuickKeys(branchId: ID!): PosQuickKeys!
+  posActivityLog(staffId: ID, category: String, branchId: ID, deviceId: ID, days: Int, take: Int, skip: Int): PosActivityPage!
+  posDeviceList: [PosDeviceInfo!]!
+  posServiceSettings: PosServiceAccountInfo!
+  posServiceBalance: PosServiceBalance!
+  posServiceCatalog: [PosServiceProduct!]!
+  posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
+  posServiceOperationsExport(filter: PosServicePaymentsFilter): [PosServicePaymentView!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -14711,11 +17876,20 @@ input CreateCompanySubscriptionInput {
   noDuplicatePaymentMethod: Boolean
 }
 
+"""
+requiresAction: the bank asks to confirm the charge (3D Secure). The browser confirms
+clientSecret with Stripe.js (intent "payment": confirmCardPayment, "setup": confirmCardSetup) and
+then calls confirmCompanySubscription(stripeSubscriptionId). Nothing changes until then.
+"""
 type CreateCompanySubscriptionResult {
   success: Boolean!
   message: String!
   subscriptionId: String
   paymentId: String
+  requiresAction: Boolean
+  clientSecret: String
+  intent: String
+  stripeSubscriptionId: String
 }
 
 input AddOwnLeadInput {
@@ -14811,6 +17985,13 @@ type UpdatePlanFeatureCatalogResult {
   message: String!
   plansUpdated: Int
   subscriptionsUpdated: Int
+}
+
+type CompanyBillingResult {
+  success: Boolean!
+  message: String!
+  clientSecret: String
+  intent: String
 }
 
 type SendTestEmailResult {
@@ -15632,6 +18813,742 @@ type RunStoreSubscriptionsResult {
   retried: Int!
 }
 
+type PosTicketLine {
+  variantId: ID
+  name: String!
+  sku: String
+  unit: String
+  quantityMilli: Int!
+  unitPriceCents: Int!
+  discountCents: Int!
+  lineTotalCents: Int!
+}
+
+type PosTicketPayment {
+  method: String!
+  amountCents: Int!
+  changeCents: Int!
+  reference: String
+}
+
+type PosTicket {
+  id: ID!
+  folio: String!
+  status: String!
+  createdAt: String!
+  subtotalCents: Int!
+  taxCents: Int!
+  discountCents: Int!
+  totalCents: Int!
+  changeCents: Int!
+  staffName: String
+  branchId: ID
+  branchName: String
+  branchAddress: String
+  branchPhone: String
+  ticketHeader: String
+  ticketFooter: String
+  shiftId: ID
+  cancelledAt: String
+  cancelReason: String
+  customerId: ID
+  customerName: String
+  customerPhone: String
+
+  """
+  What the customer owed right after this sale (only when part of it was on credit).
+  """
+  customerBalanceCents: Int
+
+  """This sale gave a loyalty stamp."""
+  loyaltyStamped: Boolean!
+
+  """This sale used a loyalty reward."""
+  loyaltyRedeemed: Boolean!
+
+  """The customer's card after this sale (null without a card)."""
+  loyaltyStamps: Int
+  loyaltyStampsRequired: Int
+  loyaltyRewardsAvailable: Int
+  loyaltySerial: String
+  lines: [PosTicketLine!]!
+  payments: [PosTicketPayment!]!
+}
+
+type PosCatalogItem {
+  variantId: ID!
+  productId: ID!
+  name: String!
+  variantTitle: String!
+  sku: String
+  barcode: String
+  unit: String!
+  type: String!
+  categoryId: ID
+  categoryName: String
+  priceCents: Int!
+
+  """Null unless the role has cost.view."""
+  costCents: Int
+  taxBps: Int!
+  iepsBps: Int!
+  sellWithoutStock: Boolean!
+  tracksStock: Boolean!
+
+  """Stock in the branch, in thousandths. Null for services."""
+  stockMilli: Int
+
+  """False while the stock of this branch was never counted (sin contar)."""
+  stockCounted: Boolean!
+  minMilli: Int
+  needsReview: Boolean!
+  isActive: Boolean!
+
+  """Signed URL of the product photo; null without one."""
+  imageUrl: String
+}
+
+type PosMethodTotal {
+  method: String!
+
+  """Received minus change."""
+  netCents: Int!
+  count: Int!
+}
+
+type PosShiftServices {
+  """Approved service payments and top-ups."""
+  count: Int!
+
+  """Cash taken for them: amounts + fees. Null in a blind cut."""
+  cashCents: Int
+
+  """Fees charged to customers."""
+  feesCents: Int!
+
+  """Still waiting for the provider: the shift cannot close until they end."""
+  pendingCount: Int!
+
+  """
+  No answer after 30 minutes: Kadesh reviews them; not in the expected cash.
+  """
+  reviewCount: Int!
+}
+
+type PosShiftSummary {
+  shiftId: ID!
+  status: String!
+  registerId: ID
+  branchId: ID
+  staffId: ID
+  staffName: String
+  openedAt: String
+  closedAt: String
+  openingCashCents: Int!
+  salesCount: Int!
+
+  """
+  Null in a blind cut: with the card and transfer totals it gives away the cash.
+  """
+  salesTotalCents: Int
+  cancelledCount: Int!
+
+  """Null in a blind cut."""
+  cashInCents: Int
+
+  """Null in a blind cut."""
+  cashOutCents: Int
+
+  """In a blind cut, without the cash line."""
+  byMethod: [PosMethodTotal!]!
+
+  """
+  Abonos of customers taken in this shift, by method. In a blind cut, without the cash line.
+  """
+  customerPayments: [PosMethodTotal!]!
+
+  """Services and top-ups, apart from the sales."""
+  services: PosShiftServices!
+
+  """Null when the role does a blind cut (no cash.viewExpected)."""
+  expectedCashCents: Int
+  countedCashCents: Int
+  differenceCents: Int
+}
+
+type PosLoyaltyCardInfo {
+  id: ID!
+  serial: String!
+  customerId: ID
+  customerName: String!
+  stamps: Int!
+  stampsRequired: Int!
+  rewardsAvailable: Int!
+  lifetimeStamps: Int!
+  rewardsRedeemed: Int!
+  rewardText: String!
+  isActive: Boolean!
+
+  """False when the business turned the program off."""
+  programActive: Boolean!
+  createdAt: String!
+}
+
+type PosAiScanMatch {
+  variantId: ID!
+  name: String!
+  priceCents: Int!
+  costCents: Int
+  stockMilli: Int
+  by: String!
+}
+
+type PosAiScanLine {
+  id: ID!
+  name: String!
+  brand: String
+  barcode: String
+  quantityMilli: Int!
+  unit: String!
+  unitCostCents: Int
+  lineTotalCents: Int
+  uncertain: Boolean!
+  match: PosAiScanMatch
+
+  """Once applied: whether this line was part of it (null while in review)."""
+  applied: Boolean
+
+  """Once applied: the product it went to, with the quantity and cost used."""
+  result: PosAiScanLineResult
+}
+
+type PosAiScanLineResult {
+  variantId: ID!
+  name: String!
+  quantityMilli: Int!
+  unitCostCents: Int
+  created: Boolean!
+}
+
+type PosAiScanInfo {
+  id: ID!
+  kind: String!
+  status: String!
+  branchId: ID
+  staffName: String
+  lines: [PosAiScanLine!]!
+  lineCount: Int!
+  supplier: String
+  folio: String
+  receiptDate: String
+  receiptTotalCents: Int
+  aiNote: String
+  creditsCharged: Int!
+  createdAt: String!
+  appliedAt: String
+}
+
+type PosAiCreditPack {
+  id: ID!
+  name: String!
+  credits: Int!
+  priceCents: Int!
+  previousPriceCents: Int
+  currency: String!
+  bestSeller: Boolean!
+}
+
+type PosAiCredits {
+  """
+  What is left this month: the month's own (plan and POS) plus purchased.
+  """
+  remaining: Int!
+
+  """Purchased credits still available (they carry over month to month)."""
+  purchased: Int!
+
+  """Used this month."""
+  used: Int!
+
+  """Credits the POS plan gives every cycle."""
+  monthlyIncluded: Int!
+
+  """
+  The POS's own credits still left in this cycle (prorated upgrades and a downgrade keep what was given).
+  """
+  includedLeft: Int!
+
+  """
+  When the next monthly credits arrive. Null during a trial or when the plan will not renew.
+  """
+  renewsAt: String
+
+  """Price of reading one photo."""
+  scanCredits: Int!
+  packs: [PosAiCreditPack!]!
+}
+
+type PosBusinessInfo {
+  name: String!
+  logoUrl: String
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean!
+  ticketShowLegal: Boolean!
+  ticketShowAddress: Boolean!
+  ticketShowPhone: Boolean!
+  ticketQrLoyalty: Boolean!
+  ticketQrUrl: String
+  ticketQrLabel: String
+}
+
+type PosServiceProduct {
+  id: ID!
+
+  """recharge | package | bill | gift_card"""
+  type: String!
+  company: String!
+  name: String!
+
+  """Fixed amounts; null when any amount between min and max is allowed."""
+  amountsCents: [Int!]
+  minCents: Int
+  maxCents: Int
+  supportsDebtQuery: Boolean!
+  referenceLabel: String!
+  referencePattern: String
+}
+
+type PosServiceBalance {
+  rechargesCents: Int!
+  servicesCents: Int!
+  lowRecharges: Boolean!
+  lowServices: Boolean!
+}
+
+type PosServiceAccountInfo {
+  """Services are on for this business."""
+  active: Boolean!
+
+  """The store's reference with RNP: the concept of its deposits."""
+  storeReference: String
+  rechargeCommissionBps: Int!
+  billFeeCents: Int!
+  lowRechargesCents: Int!
+  lowServicesCents: Int!
+
+  """What the provider charges the store for each bill payment."""
+  billProviderCostCents: Int!
+
+  """
+  The person may change the fee, the commission and the alerts (services.manage).
+  """
+  canManage: Boolean!
+}
+
+"""
+A service payment as the register and the panel read it. Not the generated PosServicePayment list type, which has other fields.
+"""
+type PosServicePaymentView {
+  id: ID!
+  clientUuid: String!
+  type: String!
+  productName: String
+  carrier: String
+  reference: String!
+  amountCents: Int!
+  feeCents: Int!
+
+  """What the customer pays: amount + fee."""
+  totalCents: Int!
+
+  """pending | approved | rejected | unconfirmed"""
+  status: String!
+  folio: String
+  message: String
+
+  """The provider never got it: a new attempt is safe."""
+  retryable: Boolean!
+  needsManualReview: Boolean!
+
+  """When the register may ask again (unconfirmed only)."""
+  nextCheckAt: String
+  createdAt: String!
+  resolvedAt: String
+  staffName: String
+  registerName: String
+  branchName: String
+
+  """Fee + commission − provider cost. Null without cost.view."""
+  profitCents: Int
+  commissionCents: Int
+  providerCostCents: Int
+}
+
+type PosServicePaymentPage {
+  total: Int!
+  items: [PosServicePaymentView!]!
+}
+
+type PosServiceDebt {
+  available: Boolean!
+  amountCents: Int
+  dueDate: String
+  holderName: String
+}
+
+type PosServicePayResult {
+  payment: PosServicePaymentView!
+
+  """
+  The balances after the operation (null when the provider could not be asked).
+  """
+  balance: PosServiceBalance
+}
+
+type PosActivateResult {
+  status: String!
+  trialEndsAt: String
+  created: Boolean!
+}
+
+type PosStaffSession {
+  token: String!
+  expiresInSeconds: Int!
+  staffId: ID!
+  displayName: String!
+  roleKey: String
+  permissions: [String!]!
+  maxDiscountPercent: Int!
+  registerId: ID!
+  branchId: ID!
+}
+
+type PosRegisterDeviceSession {
+  """The new session token for the device (replaces the one it had)."""
+  token: String!
+  registerId: ID
+}
+
+type PosSetStaffPinResult {
+  success: Boolean!
+  message: String!
+}
+
+type PosOpenShiftResult {
+  shiftId: ID!
+  openedAt: String!
+  alreadyOpen: Boolean!
+}
+
+type PosCashMovementResult {
+  id: ID!
+  type: String!
+  amountCents: Int!
+}
+
+input PosCheckoutLineInput {
+  variantId: ID!
+
+  """Thousandths: 1 piece = 1000, 0.250 kg = 250."""
+  quantityMilli: Int!
+  discountCents: Int
+
+  """
+  The price the register showed. If it is not the current one, nothing is charged (price_changed).
+  """
+  unitPriceCents: Int
+}
+
+input PosCheckoutPaymentInput {
+  method: String!
+  amountCents: Int!
+  reference: String
+}
+
+input PosCheckoutInput {
+  """Created by the register once per sale and reused on every retry."""
+  clientUuid: String!
+  shiftId: ID!
+  lines: [PosCheckoutLineInput!]!
+  payments: [PosCheckoutPaymentInput!]!
+
+  """Who buys. Required when a payment is on credit (fiado)."""
+  customerId: ID
+
+  """Use one of the customer's loyalty rewards in this sale."""
+  redeemReward: Boolean
+
+  """
+  PIN of a supervisor: a discount over the cashier's cap, or credit over the customer's limit.
+  """
+  supervisorPin: String
+}
+
+input PosStockAdjustLineInput {
+  variantId: ID!
+
+  """
+  Thousandths. SET: what was counted. ADD: what to add (negative takes away).
+  """
+  valueMilli: Int!
+}
+
+type PosStockAdjustResultLine {
+  variantId: ID!
+  deltaMilli: Int!
+  resultingMilli: Int!
+}
+
+type PosStockAdjustResult {
+  changed: Int!
+  lines: [PosStockAdjustResultLine!]!
+}
+
+input PosVariantInput {
+  id: ID
+  title: String
+  sku: String
+  priceCents: Int!
+  costCents: Int
+  barcodes: [String!]
+  isActive: Boolean
+}
+
+input PosProductInput {
+  id: ID
+  name: String!
+  description: String
+  type: String
+  unit: String
+  taxBps: Int
+  iepsBps: Int
+  satProductKey: String
+  satUnitKey: String
+  sellWithoutStock: Boolean
+  categoryId: ID
+  brandId: ID
+  isActive: Boolean
+  variants: [PosVariantInput!]!
+}
+
+type PosSaveProductResult {
+  productId: ID!
+  variantIds: [ID!]!
+}
+
+input PosImportRowInput {
+  name: String!
+  sku: String
+  barcode: String
+  priceCents: Int!
+  costCents: Int
+  category: String
+  brand: String
+  unit: String
+  type: String
+  taxBps: Int
+
+  """Initial stock in thousandths (only for new products)."""
+  stockMilli: Int
+  minMilli: Int
+}
+
+type PosImportError {
+  row: Int!
+  message: String!
+}
+
+type PosImportResult {
+  created: Int!
+  updated: Int!
+  skipped: Int!
+  errors: [PosImportError!]!
+}
+
+type PosProductImageResult {
+  productId: ID!
+  imageUrl: String
+}
+
+type PosCustomerDetail {
+  id: ID!
+  name: String!
+  phone: String
+  email: String
+  rfc: String
+  legalName: String
+  taxRegime: String
+  taxZipCode: String
+  notes: String
+  creditLimitCents: Int!
+
+  """What the customer owes. Negative: the business owes the customer."""
+  balanceCents: Int!
+  isActive: Boolean!
+  createdAt: String!
+
+  """Loyalty card (null without one or with the program off)."""
+  loyaltySerial: String
+  loyaltyStamps: Int
+  loyaltyRewardsAvailable: Int
+}
+
+input PosCustomerInput {
+  """Empty to create."""
+  id: ID
+  name: String!
+  phone: String
+  email: String
+  rfc: String
+  legalName: String
+  taxRegime: String
+  taxZipCode: String
+  notes: String
+  creditLimitCents: Int
+  isActive: Boolean
+}
+
+input PosCustomerPaymentInput {
+  """
+  Generated by the client when the form opens; the same abono sent twice counts once.
+  """
+  clientUuid: String!
+  customerId: ID!
+  amountCents: Int!
+
+  """cash, card or transfer."""
+  method: String!
+  reference: String
+  note: String
+
+  """The open shift of the register. Required for cash."""
+  shiftId: ID
+}
+
+type PosCustomerAccountResult {
+  movementId: ID!
+  customerId: ID!
+  customerName: String!
+  customerPhone: String
+  type: String!
+
+  """Signed: negative lowers what the customer owes."""
+  amountCents: Int!
+  method: String
+  balanceCents: Int!
+  createdAt: String!
+
+  """True when this clientUuid had already been recorded."""
+  alreadyRecorded: Boolean!
+}
+
+type PosLoyaltyProgramInfo {
+  id: ID!
+  isActive: Boolean!
+  cardTitle: String!
+  stampsRequired: Int!
+  minPurchaseCents: Int!
+  rewardType: String!
+  rewardVariantId: ID
+  rewardVariantName: String
+  rewardPercent: Int!
+  rewardAmountCents: Int!
+  rewardLabel: String
+  rewardText: String!
+  brandColor: String!
+  terms: String
+  joinSlug: String!
+}
+
+input PosLoyaltyProgramInput {
+  isActive: Boolean!
+  cardTitle: String
+  stampsRequired: Int!
+  minPurchaseCents: Int
+  rewardType: String!
+  rewardVariantId: ID
+  rewardPercent: Int
+  rewardAmountCents: Int
+  rewardLabel: String
+  brandColor: String
+  terms: String
+
+  """New QR for the counter: the old posters stop working."""
+  regenerateJoinSlug: Boolean
+}
+
+input PosAiScanNewProductInput {
+  name: String!
+  priceCents: Int!
+  barcode: String
+  unit: String
+}
+
+input PosAiScanApplyLineInput {
+  lineId: ID
+
+  """An existing product; leave it out and send newProduct to create one."""
+  variantId: ID
+  newProduct: PosAiScanNewProductInput
+  quantityMilli: Int!
+
+  """Price paid per unit (receipts)."""
+  unitCostCents: Int
+
+  """Receipts: also save unitCostCents as the product's cost."""
+  updateCost: Boolean
+}
+
+type PosAiScanApplyResult {
+  scan: PosAiScanInfo!
+  created: Int!
+  stocked: Int!
+  costsUpdated: Int!
+}
+
+type PosBillingResult {
+  status: String
+  clientSecret: String
+  intent: String
+  message: String
+}
+
+input PosBusinessSettingsInput {
+  """Null: the Kadesh carmine."""
+  brandColor: String
+  legalName: String
+  taxId: String
+  ticketShowLogo: Boolean!
+  ticketShowLegal: Boolean!
+  ticketShowAddress: Boolean!
+  ticketShowPhone: Boolean!
+  ticketQrLoyalty: Boolean!
+  ticketQrUrl: String
+  ticketQrLabel: String
+}
+
+input PosServicePayInput {
+  """
+  Made by the register once per operation and reused on every retry or double click.
+  """
+  clientUuid: String!
+  shiftId: ID!
+  productId: ID!
+  reference: String!
+  amountCents: Int!
+}
+
+"""
+The recharge commission is set by RNP's contract: Kadesh's team types it in Negocios, not the business.
+"""
+input PosServiceSettingsInput {
+  billFeeCents: Int!
+  lowRechargesCents: Int!
+  lowServicesCents: Int!
+}
+
 input StartDonationInput {
   """Patitas (1 = $25 MXN), 1 to 400."""
   unitCount: Int!
@@ -16243,6 +20160,41 @@ type DeleteMyAccountResult {
   message: String!
 }
 
+input ServiceDiagnosisInput {
+  name: String!
+  business: String!
+
+  """10 digits for Mexico, or + and the country code."""
+  whatsapp: String!
+  email: String
+
+  """custom_system | mobile_app | website | unsure"""
+  projectType: String!
+
+  """What the person wants to solve."""
+  goal: String!
+
+  """under_10k | 10k_30k | 30k_80k | over_80k | unsure"""
+  budget: String!
+
+  """Honeypot: always empty for people."""
+  website: String
+}
+
+type ServiceDiagnosisFieldError {
+  field: String!
+  message: String!
+}
+
+type ServiceDiagnosisResult {
+  success: Boolean!
+
+  """INVALID | ERROR"""
+  code: String
+  message: String!
+  fieldErrors: [ServiceDiagnosisFieldError!]
+}
+
 type AnimalMultimediaImage {
   id: ID!
   url: String
@@ -16500,12 +20452,36 @@ type SubscriptionData {
   currentPeriodEnd: String
 }
 
+type SubscriptionCard {
+  brand: String
+  last4: String
+  expMonth: Int
+  expYear: Int
+}
+
 type SubscriptionStatusResult {
   success: Boolean!
   message: String
   daysUntilNextBilling: Int
   subscriptionActive: Boolean
   subscription: SubscriptionData
+
+  """
+  Stripe will not renew it: it ends at currentPeriodEnd. Null when Stripe did not answer.
+  """
+  cancelAtPeriodEnd: Boolean
+
+  """The card Stripe charges for this plan (from the same Stripe call)."""
+  card: SubscriptionCard
+}
+
+type CompanyPayment {
+  id: ID!
+  amount: Float!
+  status: String!
+  createdAt: String!
+  notes: String
+  cardLast4: String
 }
 
 type PreviewWhatsAppChatExportResult {
@@ -18684,6 +22660,555 @@ type StoreSubscriptionTerms {
 
   """Charges per cycle before pausing (the first one and the retries)."""
   maxAttempts: Int!
+}
+
+type PosContextApp {
+  status: String
+  trialEndsAt: String
+  graceEndsAt: String
+  currentPeriodEnd: String
+  cancelAtPeriodEnd: Boolean
+  subscribed: Boolean
+}
+
+type PosContextActor {
+  staffId: ID
+  staffName: String!
+  roleKey: String
+  permissions: [String!]!
+  maxDiscountPercent: Int!
+  branchIds: [ID!]
+  viaToken: Boolean!
+}
+
+type PosContextRegister {
+  id: ID!
+  name: String!
+  openShiftId: ID
+  openShiftStaffId: ID
+  openShiftStaffName: String
+}
+
+type PosContextBranch {
+  id: ID!
+  name: String!
+  timeZone: String!
+  folioSeries: String!
+  address: String
+  phone: String
+  ticketHeader: String
+  ticketFooter: String
+  registers: [PosContextRegister!]!
+}
+
+type PosContext {
+  companyId: ID
+  canActivate: Boolean!
+  app: PosContextApp
+  actor: PosContextActor
+  actorError: String
+
+  """
+  The register this device is bound to (register-device session). Null on a normal session.
+  """
+  registerDeviceId: ID
+  branches: [PosContextBranch!]!
+
+  """
+  Logo, color and ticket options. Null when it could not be read (the app keeps Kadesh's look).
+  """
+  business: PosBusinessInfo
+
+  """
+  Services and top-ups (RNP) are on for this business: the register shows its button.
+  """
+  servicesActive: Boolean
+}
+
+type PosCatalogPage {
+  items: [PosCatalogItem!]!
+  total: Int!
+}
+
+type PosReportStaffRow {
+  staffId: ID
+  staffName: String
+  salesCount: Int!
+  totalCents: Int!
+}
+
+type PosReportProductRow {
+  variantId: ID
+  name: String!
+  quantityMilli: Int!
+  totalCents: Int!
+}
+
+type PosSalesReport {
+  branchId: ID!
+  from: String!
+  to: String!
+  timeZone: String!
+  salesCount: Int!
+  totalCents: Int!
+  taxCents: Int!
+  discountCents: Int!
+  cancelledCount: Int!
+
+  """Paid sales where a loyalty card reward was redeemed."""
+  loyaltyRedeemedCount: Int!
+  averageTicketCents: Int!
+  byMethod: [PosMethodTotal!]!
+  byStaff: [PosReportStaffRow!]!
+  topProducts: [PosReportProductRow!]!
+}
+
+type PosLowStockRow {
+  variantId: ID!
+  name: String!
+  sku: String
+  unit: String!
+  quantityMilli: Int!
+  minMilli: Int!
+}
+
+type PosShiftSaleRow {
+  id: ID!
+  folio: String!
+  status: String!
+
+  """
+  Null in a blind cut (no cash.viewExpected): added up by hand they give the cash.
+  """
+  totalCents: Int
+  createdAt: String!
+}
+
+type PosShiftSalesPage {
+  items: [PosShiftSaleRow!]!
+  amountsHidden: Boolean!
+}
+
+type PosLowStockPage {
+  items: [PosLowStockRow!]!
+  total: Int!
+}
+
+type PosDashboardDay {
+  day: String!
+  totalCents: Int!
+  salesCount: Int!
+}
+
+type PosDashboardHour {
+  hour: Int!
+  todayCents: Int!
+  lastWeekCents: Int!
+}
+
+type PosDashboardShift {
+  shiftId: ID!
+  registerName: String
+  staffName: String
+  openedAt: String
+}
+
+type PosDashboard {
+  branchId: ID!
+  timeZone: String!
+  today: String!
+  days: [PosDashboardDay!]!
+  periodTotalCents: Int!
+  previousPeriodTotalCents: Int!
+  hours: [PosDashboardHour!]!
+  lastWeekDay: String!
+  lastWeekSoFarCents: Int!
+  lastWeekSoFarCount: Int!
+  openShifts: [PosDashboardShift!]!
+  lowStockCount: Int!
+}
+
+type PosInsightHeatCell {
+  """1 = lunes … 7 = domingo"""
+  weekday: Int!
+  hour: Int!
+  totalCents: Int!
+  salesCount: Int!
+}
+
+type PosInsightCategory {
+  name: String!
+  totalCents: Int!
+}
+
+type PosInsightDay {
+  day: String!
+  totalCents: Int!
+  salesCount: Int!
+  withCustomerCount: Int!
+
+  """
+  Only with cost.view: sales of lines that have a cost, VAT included (to tell how much of the sales is covered).
+  """
+  costedSalesCents: Int
+
+  """Only with cost.view: those same sales without VAT."""
+  costedNetSalesCents: Int
+
+  """
+  Only with cost.view: costedNetSalesCents minus their cost, also without VAT.
+  """
+  profitCents: Int
+}
+
+"""
+Approved services and top-ups of the period. They are not sales: the bill or top-up amount is not income.
+"""
+type PosInsightServices {
+  count: Int!
+
+  """What customers paid for them: amounts + fees."""
+  collectedCents: Int!
+  feesCents: Int!
+
+  """
+  Only with cost.view: fees + commissions − what the provider charges ($7 per bill).
+  """
+  profitCents: Int
+}
+
+"""
+This period against the one before (same length): sales, distinct customers, units sold.
+"""
+type PosInsightSummary {
+  salesCount: Int!
+  previousSalesCount: Int!
+  customers: Int!
+  previousCustomers: Int!
+
+  """
+  Pieces sold, in thousandths; a line sold by weight or length counts as one.
+  """
+  unitsMilli: Int!
+  previousUnitsMilli: Int!
+}
+
+type PosInsightProduct {
+  variantId: ID
+  name: String!
+  unit: String!
+  quantityMilli: Int!
+  totalCents: Int!
+}
+
+type PosInsightSale {
+  id: ID!
+  folio: String!
+  status: String!
+  totalCents: Int!
+  customerName: String
+  createdAt: String!
+}
+
+type PosDashboardInsights {
+  summary: PosInsightSummary!
+
+  """Top 5 of the period by amount."""
+  topProducts: [PosInsightProduct!]!
+
+  """The branch's latest 5 sales, cancelled ones included."""
+  recentSales: [PosInsightSale!]!
+  days: [PosInsightDay!]!
+  heat: [PosInsightHeatCell!]!
+  categories: [PosInsightCategory!]!
+  canSeeCost: Boolean!
+
+  """Whole business, not only this branch."""
+  receivableCents: Int!
+  customersOwing: Int!
+  services: PosInsightServices!
+}
+
+type PosBillingPlan {
+  id: ID!
+  name: String!
+  priceCents: Int!
+  previousPriceCents: Int
+  currency: String!
+  frequency: String!
+  features: JSON
+  bestSeller: Boolean!
+
+  """basic, pro or business"""
+  tier: String!
+}
+
+type PosBillingCard {
+  brand: String
+  last4: String
+  expMonth: String
+  expYear: String
+}
+
+type PosBillingPayment {
+  id: ID!
+  amountCents: Int!
+  status: String!
+  createdAt: String!
+  note: String
+}
+
+type PosBillingUsage {
+  """
+  basic, pro or business: the limits in force now (a trial without a plan: business)
+  """
+  tier: String!
+  branches: Int!
+  registers: Int!
+  staff: Int!
+}
+
+type PosPlanChangePreview {
+  """
+  What is charged to the card today: the prorated difference minus the balance in favor (0 during the trial or when the new plan costs less).
+  """
+  chargeTodayCents: Int!
+
+  """
+  The part of today's difference paid with the customer's balance in favor (Stripe applies it before the card).
+  """
+  fromBalanceCents: Int!
+
+  """The balance in favor the customer has before this change."""
+  balanceInFavorCents: Int!
+
+  """
+  What stays in favor of the business when the new plan costs less (Stripe discounts it from the next charges).
+  """
+  creditCents: Int!
+
+  """Still in the trial: nothing is charged until nextChargeAt."""
+  trialing: Boolean!
+  nextChargeAt: String
+  nextChargeCents: Int!
+}
+
+type PosBilling {
+  status: String
+  trialEndsAt: String
+  graceEndsAt: String
+  currentPeriodEnd: String
+  cancelAtPeriodEnd: Boolean!
+  subscribed: Boolean!
+  currentPlanId: ID
+  currentPlanName: String
+  currentPlanPriceCents: Int
+  currentPlanFrequency: String
+  card: PosBillingCard
+  plans: [PosBillingPlan!]!
+  payments: [PosBillingPayment!]!
+  usage: PosBillingUsage!
+}
+
+type PosCustomerPage {
+  items: [PosCustomerDetail!]!
+  total: Int!
+}
+
+type PosCustomerSummary {
+  receivableCents: Int!
+  customersOwing: Int!
+
+  """The business owes them (cancelled sales already paid)."""
+  creditBalanceCents: Int!
+}
+
+type PosCustomerMovementRow {
+  id: ID!
+  type: String!
+  amountCents: Int!
+  resultingBalanceCents: Int!
+  method: String
+  reference: String
+  note: String
+  saleId: ID
+  saleFolio: String
+  staffName: String
+  authorizedByName: String
+  createdAt: String!
+}
+
+type PosCustomerStatement {
+  customer: PosCustomerDetail!
+  items: [PosCustomerMovementRow!]!
+  total: Int!
+}
+
+type PosPublicLoyaltyCard {
+  serial: String!
+  firstName: String!
+  businessName: String!
+  logoUrl: String
+  cardTitle: String!
+  brandColor: String!
+  stamps: Int!
+  stampsRequired: Int!
+  rewardsAvailable: Int!
+  rewardText: String!
+  terms: String
+
+  """False when the card or the program is off."""
+  active: Boolean!
+}
+
+type PosPublicLoyaltyProgram {
+  businessName: String!
+  logoUrl: String
+  cardTitle: String!
+  brandColor: String!
+  stampsRequired: Int!
+  rewardText: String!
+  terms: String
+}
+
+type PosLoyaltyLookup {
+  card: PosLoyaltyCardInfo!
+  customer: PosCustomerDetail!
+}
+
+type PosLoyaltyCardRow {
+  id: ID!
+  serial: String!
+  customerId: ID
+  customerName: String!
+  customerPhone: String
+  stamps: Int!
+  rewardsAvailable: Int!
+  lifetimeStamps: Int!
+  rewardsRedeemed: Int!
+  isActive: Boolean!
+  updatedAt: String!
+}
+
+type PosLoyaltyCardPage {
+  items: [PosLoyaltyCardRow!]!
+  total: Int!
+
+  """Cards with a reward waiting."""
+  withRewards: Int!
+}
+
+type PosLoyaltyEventRow {
+  id: ID!
+  type: String!
+  stampsDelta: Int!
+  rewardsDelta: Int!
+  resultingStamps: Int!
+  resultingRewards: Int!
+  saleId: ID
+  saleFolio: String
+  staffName: String
+  note: String
+  createdAt: String!
+}
+
+type PosLoyaltyEventPage {
+  items: [PosLoyaltyEventRow!]!
+  total: Int!
+}
+
+type PosAiCreditMovement {
+  id: ID!
+  type: String!
+  referenceType: String
+  amount: Int!
+  balanceAfter: Int
+  notes: String
+  createdAt: String!
+}
+
+type PosAiCreditMovementPage {
+  items: [PosAiCreditMovement!]!
+  total: Int!
+}
+
+type PosAiScanPage {
+  items: [PosAiScanInfo!]!
+  total: Int!
+}
+
+type PosQuickKeys {
+  """Pinned by the branch, in order."""
+  pinned: [PosCatalogItem!]!
+
+  """
+  Best sellers of the branch that are not pinned, filling up to 24 tiles.
+  """
+  top: [PosCatalogItem!]!
+}
+
+type PosActivityDevice {
+  id: ID!
+  name: String
+  label: String
+}
+
+type PosActivityItem {
+  id: ID!
+  createdAt: String!
+  action: String!
+  category: String!
+  summary: String!
+  staffId: ID
+  staffName: String
+  branchName: String
+  registerName: String
+  device: PosActivityDevice
+  amountCents: Int
+  ip: String
+}
+
+type PosActivityPage {
+  items: [PosActivityItem!]!
+  total: Int!
+}
+
+type PosDeviceInfo {
+  id: ID!
+  name: String
+  label: String!
+  lastStaffName: String
+  lastBranchName: String
+  lastIp: String
+  lastSeenAt: String
+  createdAt: String
+
+  """
+  The account last signed in on it (for «close every session of this account»).
+  """
+  lastUserName: String
+
+  """Signed out by the owner and not signed in again since."""
+  revokedAt: String
+  revokedByName: String
+
+  """The device making this request."""
+  isCurrent: Boolean!
+}
+
+input PosServicePaymentsFilter {
+  """YYYY-MM-DD in the business's time zone. Default: today."""
+  from: String
+  to: String
+  status: String
+  staffId: ID
+  shiftId: ID
+
+  """Only the ones Kadesh has to review by hand."""
+  needsReview: Boolean
+
+  """These operations only (at most 20)."""
+  ids: [ID!]
 }
 
 type DonationWallEntry {

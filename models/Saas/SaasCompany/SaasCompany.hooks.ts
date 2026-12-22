@@ -1,4 +1,5 @@
 import { SUBSCRIPTION_STATUS } from "../SaasCompanySubscription/constants";
+import { PLAN_APP } from "../SaasPlan/constants";
 import { Role } from "../../Role/constants";
 import { TRIAL_DAYS_FREE_PLAN } from "../../../utils/constants/constants";
 import { attachUserToCompany } from "../../../utils/access/attachUserToCompany";
@@ -58,7 +59,8 @@ export const saasCompanySubscriptionHook = {
       });
 
       const [freePlan] = await context.sudo().query.SaasPlan.findMany({
-        where: { cost: { equals: 0 } },
+        // Kadesh POS plans are never the free Negocios plan.
+        where: { cost: { equals: 0 }, app: { equals: PLAN_APP.NEGOCIOS } },
         take: 1,
         query:
           "id name cost frequency leadLimit stripePriceId currency planFeatures",

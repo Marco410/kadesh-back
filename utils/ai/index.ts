@@ -39,7 +39,7 @@ import {
   withPromptInjectionGuard,
   wrapUntrustedData,
 } from "./promptSafety";
-import type { AiCompletionResult, AiProviderAdapter } from "./types";
+import type { AiCompletionResult, AiImage, AiProviderAdapter } from "./types";
 
 export {
   AI_BILLING_MODE,
@@ -155,6 +155,22 @@ export type CallCompanyAiParams = {
   /** Si false, no estima ni debita créditos (ping de conexión). Default true. */
   bill?: boolean;
   maxTokens?: number;
+  /** Photos the model reads (vision). Not stored: the call log keeps only the text. */
+  images?: AiImage[];
+  timeoutMs?: number;
+  /**
+   * Flat price instead of tokens (Kadesh POS photos). Only checked here, before calling: the
+   * caller charges it once the answer turned out usable. A company with no API key of its own
+   * runs on Kadesh's (managed) for these calls.
+   */
+  flatCredits?: number;
+  /** Uses only `featurePrompt` as the system prompt, without the sales-assistant profile. */
+  plainSystemPrompt?: boolean;
+  /**
+   * Anthropic model for this call on Kadesh's key (managed), over the platform default. A
+   * company's own key keeps its own model.
+   */
+  managedAnthropicModel?: string;
 };
 
 export type CallCompanyAiResult = {
@@ -214,17 +230,23 @@ export async function callCompanyAi(
     throw new AiNotConfiguredError("No se encontró la empresa");
   }
 
+  const flat = params.flatCredits != null;
+  const hasOwnKey = isAiProviderKey(company.aiProvider) && !!company.aiApiKeyEncrypted;
   const billingMode: AiBillingMode =
-    company.aiBillingMode === AI_BILLING_MODE.MANAGED
+    company.aiBillingMode === AI_BILLING_MODE.MANAGED || (flat && !hasOwnKey)
       ? AI_BILLING_MODE.MANAGED
       : AI_BILLING_MODE.BYOK;
 
   const systemPrompt = withPromptInjectionGuard(
-    buildSystemPrompt(company, params.featurePrompt),
+    params.plainSystemPrompt
+      ? params.featurePrompt.trim()
+      : buildSystemPrompt(company, params.featurePrompt),
   );
   const userPrompt = toGuardedUserPrompt(params.userPrompt);
   const shouldBill =
     billingMode === AI_BILLING_MODE.MANAGED && params.bill !== false;
+  // About what a provider counts for one photo of up to 1600 px.
+  const imageTokens = (params.images?.length ?? 0) * 1_600;
 
   let provider: AiProviderKey | undefined;
   let apiKey: string | undefined;
@@ -236,17 +258,22 @@ export async function callCompanyAi(
       const platform = resolvePlatformProvider();
       provider = platform.provider;
       apiKey = platform.apiKey;
-      modelOverride = platform.model;
+      modelOverride =
+        (provider === AI_PROVIDER.ANTHROPIC ? params.managedAnthropicModel : undefined) || platform.model;
 
       if (shouldBill) {
-        const estimatedCredits = estimateCreditsForPrompt({
-          systemPrompt,
-          userPrompt,
-          maxOutputTokens: params.maxTokens,
-        });
+        const estimatedCredits = flat
+          ? params.flatCredits!
+          : estimateCreditsForPrompt({
+              systemPrompt,
+              userPrompt,
+              maxOutputTokens: params.maxTokens,
+            });
         const credits = await getRemainingCredits(
           params.context,
           params.companyId,
+          // A flat price is a Kadesh POS photo: it runs on the POS credits.
+          { forPos: params.flatCredits != null },
         );
         if (credits.blockingReason || credits.remainingQuota < estimatedCredits) {
           throw new AiInsufficientCreditsError(
@@ -277,7 +304,8 @@ export async function callCompanyAi(
         : adapter.defaultModel);
     const upcomingInputTokens =
       estimateTokensFromText(systemPrompt) +
-      estimateTokensFromText(userPrompt);
+      estimateTokensFromText(userPrompt) +
+      imageTokens;
 
     let completion: AiCompletionResult | undefined;
     const useGeminiFallback =
@@ -301,6 +329,8 @@ export async function callCompanyAi(
             systemPrompt,
             userPrompt,
             maxTokens: params.maxTokens,
+            images: params.images,
+            timeoutMs: params.timeoutMs,
           });
           model = quota.model;
           break;
@@ -335,11 +365,13 @@ export async function callCompanyAi(
         systemPrompt,
         userPrompt,
         maxTokens: params.maxTokens,
+        images: params.images,
+        timeoutMs: params.timeoutMs,
       });
     }
 
     let creditsCharged = 0;
-    if (shouldBill) {
+    if (shouldBill && !flat) {
       creditsCharged = tokensToCredits(completion.usage);
       if (creditsCharged > 0) {
         const consumed = await consumeCompanyCredits(params.context, {

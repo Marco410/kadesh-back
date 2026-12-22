@@ -15,8 +15,9 @@ export type RemainingCreditsResult = CompanyRemainingCreditsResult & {
 export async function getRemainingCredits(
   context: KeystoneContext,
   companyId: string,
+  options: { forPos?: boolean } = {},
 ): Promise<RemainingCreditsResult> {
-  const credits = await getCompanyRemainingCredits(context, companyId);
+  const credits = await getCompanyRemainingCredits(context, companyId, options);
   return {
     ...credits,
     recordId: credits.periodId,
