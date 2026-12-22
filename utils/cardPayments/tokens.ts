@@ -49,7 +49,7 @@ export function expiresAtFrom(tokens: CardTokens, now: Date): Date {
 export async function getAccessToken(deps: TokenDeps, companyId: string): Promise<string> {
   const account = await deps.repo.findByCompany(companyId);
   if (!account || account.status !== POS_CARD_ACCOUNT_STATUS.CONNECTED || !account.accessTokenEnc) {
-    throw new CardAccountError("Conecta tu cuenta de Mercado Pago en Panel → Cobro con tarjeta.", "not_connected");
+    throw new CardAccountError("Conecta tu cuenta de Mercado Pago en Configuración → Cobro con tarjeta.", "not_connected");
   }
   const now = deps.now();
   const expiresAt = account.tokenExpiresAt?.getTime() ?? 0;
@@ -58,7 +58,7 @@ export async function getAccessToken(deps: TokenDeps, companyId: string): Promis
   if (!account.refreshTokenEnc) {
     if (expiresAt > now.getTime()) return deps.decrypt(account.accessTokenEnc);
     await deps.repo.disconnect(account.id, "La autorización de Mercado Pago venció.");
-    throw new CardAccountError("La conexión con Mercado Pago venció. Vuelve a conectarla en Panel → Cobro con tarjeta.", "expired");
+    throw new CardAccountError("La conexión con Mercado Pago venció. Vuelve a conectarla en Configuración → Cobro con tarjeta.", "expired");
   }
   let tokens: CardTokens;
   try {
@@ -69,7 +69,7 @@ export async function getAccessToken(deps: TokenDeps, companyId: string): Promis
       const again = await deps.repo.findByCompany(companyId);
       if (again && again.tokenVersion !== account.tokenVersion && again.accessTokenEnc) return deps.decrypt(again.accessTokenEnc);
       await deps.repo.disconnect(account.id, "Mercado Pago ya no acepta la autorización de esta cuenta.");
-      throw new CardAccountError("Mercado Pago desconectó la cuenta. Vuelve a conectarla en Panel → Cobro con tarjeta.", "revoked");
+      throw new CardAccountError("Mercado Pago desconectó la cuenta. Vuelve a conectarla en Configuración → Cobro con tarjeta.", "revoked");
     }
     // Provider down: the old token still works while it has not expired.
     if (expiresAt > now.getTime()) return deps.decrypt(account.accessTokenEnc);

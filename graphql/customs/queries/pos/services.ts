@@ -21,6 +21,7 @@ import {
   requireServicesOn,
   servicesAvailable,
 } from "../../../../utils/pos/servicePayments";
+import { storeOf } from "../../../../utils/servicePayments/core";
 import { getServiceCatalog, getServiceProvider } from "../../../../utils/servicePayments/provider";
 import { isDayString, localDayRange, localToday } from "../../../../utils/pos/time";
 import { servicePaymentsWhere, type ServicePaymentsFilter as Filter } from "../../../../utils/servicePayments/where";
@@ -157,7 +158,7 @@ const resolver = {
     const provider = getServiceProvider();
     if (!provider) throw posRuleError("Los servicios aún no están disponibles. Escríbenos a soporte.", "not_ready");
     try {
-      return balanceInfo(await provider.getBalance({ reference: account.storeReference }), account);
+      return balanceInfo(await provider.getBalance(storeOf(account)), account);
     } catch {
       throw posRuleError("No pudimos consultar tu saldo. Inténtalo en un momento.", "balance_unavailable");
     }
@@ -167,11 +168,11 @@ const resolver = {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.SALE_CREATE, "Tu rol no puede cobrar servicios.");
     await assertPosReadable(context, actor.companyId);
-    await requireServicesOn(context, actor.companyId);
+    const account = await requireServiceAccount(context, actor.companyId);
     const provider = getServiceProvider();
     if (!provider) throw posRuleError("Los servicios aún no están disponibles. Escríbenos a soporte.", "not_ready");
     try {
-      return (await getServiceCatalog(provider)).map(productInfo);
+      return (await getServiceCatalog(provider, storeOf(account))).map(productInfo);
     } catch {
       throw posRuleError("No pudimos cargar las compañías. Inténtalo en un momento.", "catalog_unavailable");
     }

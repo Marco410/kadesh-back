@@ -1,7 +1,7 @@
 import { POS_SERVICE_CATALOG_TTL_MS } from "../../models/Pos/constants";
 import { MockProvider } from "./mockProvider";
 import { RnpProvider } from "./rnpProvider";
-import type { ServicePaymentProvider, ServiceProduct } from "./types";
+import type { ProviderStore, ServicePaymentProvider, ServiceProduct } from "./types";
 
 /**
  * The active provider, chosen by SERVICE_PAYMENTS_PROVIDER (mock | rnp). Unset: the mock outside
@@ -26,12 +26,15 @@ export function setServiceProviderForTests(provider: ServicePaymentProvider | nu
 
 let catalogCache: { at: number; provider: ServicePaymentProvider; items: ServiceProduct[] } | null = null;
 
-/** The catalog is the same for every store: one call to the provider per hour. */
-export async function getServiceCatalog(provider: ServicePaymentProvider): Promise<ServiceProduct[]> {
+/**
+ * The catalog is the same for every store: one call to the provider per hour, made with the
+ * credentials of the store that asked first.
+ */
+export async function getServiceCatalog(provider: ServicePaymentProvider, store: ProviderStore): Promise<ServiceProduct[]> {
   if (catalogCache && catalogCache.provider === provider && Date.now() - catalogCache.at < POS_SERVICE_CATALOG_TTL_MS) {
     return catalogCache.items;
   }
-  const items = await provider.getCatalog();
+  const items = await provider.getCatalog(store);
   catalogCache = { at: Date.now(), provider, items };
   return items;
 }

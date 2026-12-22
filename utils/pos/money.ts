@@ -16,10 +16,20 @@ export function lineGrossCents(unitPriceCents: number, quantityMilli: number): n
 
 /** Taxes contained in a tax-included amount. */
 export function includedTaxCents(amountCents: number, vatBps: number, iepsBps: number): number {
-  if (amountCents <= 0) return 0;
+  return splitIncludedTax(amountCents, vatBps, iepsBps).taxCents;
+}
+
+/**
+ * The taxes inside a tax-included amount, apart: IEPS on the base, VAT on base + IEPS. The VAT is
+ * what is left (`taxCents − iepsCents`), so the parts always add up to the amount.
+ */
+export function splitIncludedTax(amountCents: number, vatBps: number, iepsBps: number): { baseCents: number; iepsCents: number; vatCents: number; taxCents: number } {
+  if (amountCents <= 0) return { baseCents: amountCents, iepsCents: 0, vatCents: 0, taxCents: 0 };
   const factor = (1 + iepsBps / 10_000) * (1 + vatBps / 10_000);
-  const base = Math.round(amountCents / factor);
-  return amountCents - base;
+  const baseCents = Math.round(amountCents / factor);
+  const taxCents = amountCents - baseCents;
+  const iepsCents = Math.min(taxCents, Math.round((baseCents * iepsBps) / 10_000));
+  return { baseCents, iepsCents, vatCents: taxCents - iepsCents, taxCents };
 }
 
 export type PricedLineInput = {
@@ -35,13 +45,16 @@ export type PricedLine = {
   discountCents: number;
   lineTotalCents: number;
   taxCents: number;
+  /** The IEPS part of `taxCents`. */
+  iepsCents: number;
 };
 
 export function priceLine(input: PricedLineInput): PricedLine {
   const grossCents = lineGrossCents(input.unitPriceCents, input.quantityMilli);
   const discountCents = Math.max(0, Math.min(grossCents, Math.round(input.discountCents || 0)));
   const lineTotalCents = grossCents - discountCents;
-  return { grossCents, discountCents, lineTotalCents, taxCents: includedTaxCents(lineTotalCents, input.vatBps, input.iepsBps) };
+  const taxes = splitIncludedTax(lineTotalCents, input.vatBps, input.iepsBps);
+  return { grossCents, discountCents, lineTotalCents, taxCents: taxes.taxCents, iepsCents: taxes.iepsCents };
 }
 
 export type SaleTotals = {
@@ -51,7 +64,7 @@ export type SaleTotals = {
   totalCents: number;
 };
 
-export function sumSale(lines: PricedLine[]): SaleTotals {
+export function sumSale(lines: Array<Pick<PricedLine, "discountCents" | "lineTotalCents" | "taxCents">>): SaleTotals {
   let totalCents = 0;
   let taxCents = 0;
   let discountCents = 0;

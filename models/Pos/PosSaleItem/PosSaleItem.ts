@@ -1,5 +1,5 @@
 import { list } from "@keystone-6/core";
-import { integer, relationship, text } from "@keystone-6/core/fields";
+import { checkbox, integer, relationship, text } from "@keystone-6/core/fields";
 import { posLedgerAccessWith, posSalesFilter } from "../../../utils/pos/access";
 import { POS_ITEMS_MAX_TAKE } from "../constants";
 import { costFieldAccess, posCompanyField } from "../fields";
@@ -30,7 +30,11 @@ export default list({
     taxBps: integer({ defaultValue: 0 }),
     iepsBps: integer({ defaultValue: 0 }),
     discountCents: integer({ defaultValue: 0 }),
+    /** All the taxes inside the line (IVA + IEPS); `iepsCents` is the IEPS part. */
     taxCents: integer({ defaultValue: 0 }),
+    iepsCents: integer({ defaultValue: 0, validation: { isRequired: true } }),
+    /** Sold as exempt from VAT (not 0 %), copied from the product. */
+    vatExempt: checkbox({ defaultValue: false }),
     lineTotalCents: integer({ validation: { isRequired: true } }),
     /** Quantity already returned (devoluciones), in thousandths; never more than `quantityMilli`. */
     returnedMilli: integer({ defaultValue: 0, validation: { isRequired: true }, graphql: { omit: { create: true, update: true } } }),

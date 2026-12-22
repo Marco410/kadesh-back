@@ -35,7 +35,10 @@ export const POS_TICKET_TYPEDEFS = `
     status: String!
     createdAt: String!
     subtotalCents: Int!
+    "IVA + IEPS inside the total."
     taxCents: Int!
+    "The IEPS part of taxCents (IVA = taxCents - iepsCents)."
+    iepsCents: Int!
     discountCents: Int!
     totalCents: Int!
     changeCents: Int!
@@ -77,6 +80,7 @@ export type PosTicket = {
   createdAt: string;
   subtotalCents: number;
   taxCents: number;
+  iepsCents: number;
   discountCents: number;
   totalCents: number;
   changeCents: number;
@@ -123,6 +127,7 @@ const TICKET_SELECT = {
   createdAt: true,
   subtotalCents: true,
   taxCents: true,
+  iepsCents: true,
   discountCents: true,
   totalCents: true,
   changeCents: true,
@@ -176,6 +181,7 @@ export function rowToTicket(row: any): PosTicket {
     createdAt: new Date(row.createdAt ?? Date.now()).toISOString(),
     subtotalCents: row.subtotalCents,
     taxCents: row.taxCents,
+    iepsCents: row.iepsCents ?? 0,
     discountCents: row.discountCents,
     totalCents: row.totalCents,
     changeCents: row.changeCents,

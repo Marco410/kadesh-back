@@ -40,6 +40,7 @@ export default list({
     unit: select({ type: "string", options: POS_UNIT_OPTIONS, defaultValue: "pz", validation: { isRequired: true } }),
     taxBps: integer({ defaultValue: POS_DEFAULT_TAX_BPS, validation: { isRequired: true }, ui: { description: "IVA en puntos base: 1600 = 16 %, 0 = tasa cero." } }),
     iepsBps: integer({ defaultValue: 0, validation: { isRequired: true }, ui: { description: "IEPS en puntos base." } }),
+    vatExempt: checkbox({ defaultValue: false, ui: { description: "Exento de IVA (distinto de tasa 0 %). Con exento, taxBps es 0." } }),
     satProductKey: text({ ui: { description: "Clave de producto o servicio del SAT (para facturar en fase 4)." } }),
     satUnitKey: text({ ui: { description: "Clave de unidad del SAT, p. ej. H87 (pieza) o KGM." } }),
     sellWithoutStock: checkbox({ defaultValue: false, ui: { description: "Se vende aunque no haya existencia." } }),

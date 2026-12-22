@@ -60,6 +60,7 @@
     "test:pet-place-invitation": "tsx --test utils/pet/petPlaceInvitation.test.ts",
     "test:service-payments": "tsx --test utils/servicePayments/core.test.ts",
     "test:card-payments": "tsx --test utils/cardPayments/core.test.ts",
+    "test:pos-money": "tsx --test utils/pos/money.test.ts",
     "test:whatsapp-templates": "tsx --test utils/whatsapp/templatePayload.test.ts utils/whatsapp/leadContacted.test.ts"
   },
   "dependencies": {

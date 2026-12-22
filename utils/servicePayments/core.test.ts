@@ -15,6 +15,7 @@ import {
   type ServicePaymentRow,
 } from "./core";
 import { MockProvider } from "./mockProvider";
+import type { ProviderStore, SellInput } from "./types";
 import { servicePaymentsWhere } from "./where";
 
 /**
@@ -76,6 +77,7 @@ const account = (companyId = "company-a", storeReference = "STORE-A"): ServiceAc
   id: `account-${companyId}`,
   companyId,
   storeReference,
+  apiKey: `key-${companyId}`,
   isActive: true,
   rechargeCommissionBps: 500,
   billFeeCents: 1200,
@@ -83,11 +85,32 @@ const account = (companyId = "company-a", storeReference = "STORE-A"): ServiceAc
   lowServicesCents: 100_000,
 });
 
+/** The mock, writing down which API key came with each call. */
+class KeyRecordingProvider extends MockProvider {
+  keys: Array<{ call: string; apiKey: string | null }> = [];
+  async getCatalog(store?: ProviderStore) {
+    if (store) this.keys.push({ call: "catalog", apiKey: store.apiKey });
+    return super.getCatalog();
+  }
+  async getBalance(store: ProviderStore) {
+    this.keys.push({ call: "balance", apiKey: store.apiKey });
+    return super.getBalance(store);
+  }
+  async sell(store: ProviderStore, input: SellInput, options: { timeoutMs: number }) {
+    this.keys.push({ call: "sell", apiKey: store.apiKey });
+    return super.sell(store, input, options);
+  }
+  async getStatus(store: ProviderStore, externalId: string, options: { timeoutMs: number }) {
+    this.keys.push({ call: "status", apiKey: store.apiKey });
+    return super.getStatus(store, externalId, options);
+  }
+}
+
 function setup(options: { lateMs?: number } = {}) {
-  const provider = new MockProvider({ latencyMs: 5, lateMs: options.lateMs ?? 150 });
+  const provider = new KeyRecordingProvider({ latencyMs: 5, lateMs: options.lateMs ?? 150 });
   const repo = new MemoryRepo();
   let clock = Date.now();
-  const deps: ServiceDeps = { repo, provider, now: () => new Date(clock), timeouts: { sellMs: 60, statusMs: 60 } };
+  const deps: ServiceDeps = { repo, provider, apiKey: "key-company-a", now: () => new Date(clock), timeouts: { sellMs: 60, statusMs: 60 } };
   const advance = (ms: number) => {
     clock += ms;
   };
@@ -140,7 +163,7 @@ describe("service payments", () => {
 
   it("refuses before sending when the balance does not cover it (a bill needs its $7 too)", async () => {
     const { sell, provider, repo } = setup();
-    provider.setBalance({ reference: "STORE-A" }, { rechargesCents: 1000, servicesCents: 45_600 });
+    provider.setBalance({ reference: "STORE-A", apiKey: null }, { rechargesCents: 1000, servicesCents: 45_600 });
     await assert.rejects(sell(), (e: unknown) => e instanceof ServicePaymentError && e.reason === "insufficient_balance");
     await assert.rejects(
       sell({ productId: "bill-cfe", reference: "123456789012", amountCents: 45_000 }),
@@ -205,7 +228,7 @@ describe("service payments", () => {
 
   it("two registers at once cannot spend the same balance", async () => {
     const { sell, provider, repo } = setup();
-    provider.setBalance({ reference: "STORE-A" }, { rechargesCents: 8000, servicesCents: 0 });
+    provider.setBalance({ reference: "STORE-A", apiKey: null }, { rechargesCents: 8000, servicesCents: 0 });
     const results = await Promise.allSettled([sell({ amountCents: 5000 }), sell({ amountCents: 5000 })]);
     const approved = results.filter((r) => r.status === "fulfilled" && r.value.status === POS_SERVICE_STATUS.APPROVED);
     assert.equal(approved.length, 1, "only one of them goes through");
@@ -218,7 +241,7 @@ describe("service payments", () => {
       assert.match(other.value.message ?? "", /saldo no alcanza/);
     }
     assert.ok(repo.rows.size <= 2);
-    assert.equal((await provider.getBalance({ reference: "STORE-A" })).rechargesCents, 3000);
+    assert.equal((await provider.getBalance({ reference: "STORE-A", apiKey: null })).rechargesCents, 3000);
   });
 
   it("goes to manual review after 30 minutes without an answer", async () => {
@@ -269,5 +292,18 @@ describe("service payments", () => {
     const cashier = servicePaymentsWhere({ companyId: "company-b", staffId: "s", branchIds: ["b1"], canSeeAll: false }, { staffId: "x" }, null);
     assert.equal(cashier.companyId, "company-b");
     assert.equal(cashier.staffId, "s", "a cashier only sees what they charged");
+  });
+
+  it("every call goes with the store's own API key, and the key is never kept in the logs", async () => {
+    const { sell, provider, repo, deps, advance } = setup({ lateMs: 10 * 60_000 });
+    const row = await sell({ reference: "5512342222" });
+    assert.equal(row.status, POS_SERVICE_STATUS.UNCONFIRMED);
+    advance(31_000);
+    await checkServicePayment(deps, (await repo.findById(row.companyId, row.id))!);
+    const calls = new Set(provider.keys.map((k) => k.call));
+    for (const call of ["balance", "sell", "status"]) assert.ok(calls.has(call), `${call} was called`);
+    assert.ok(provider.keys.every((k) => k.apiKey === "key-company-a"), "always the store's key");
+    const stored = JSON.stringify(await repo.findById(row.companyId, row.id));
+    assert.ok(!stored.includes("key-company-a"), "the key is not in the stored row or its log");
   });
 });

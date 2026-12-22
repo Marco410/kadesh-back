@@ -160,6 +160,8 @@ export const ACTIVITY_EVENT = {
   ADMIN_ACCOUNT_MANAGER_ASSIGNED: "admin.account_manager_assigned",
   ADMIN_NOTE_ADDED: "admin.note_added",
   ADMIN_NOTE_DELETED: "admin.note_deleted",
+  // Kadesh POS: services account of a store (reference, API key changed or removed, commission, on/off). Never the key.
+  ADMIN_POS_SERVICE_ACCOUNT_CHANGED: "admin.pos_service_account_changed",
   // Kadesh Pet: alertas de zona de una persona (Operaciones → Kadesh Pet → Alertas de zona).
   ADMIN_ZONE_ALERTS_UPDATED: "admin.zone_alerts_updated",
   ADMIN_PERSON_DATA_EXPORTED: "admin.person_data_exported",
