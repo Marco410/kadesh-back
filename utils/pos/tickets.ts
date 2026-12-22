@@ -4,6 +4,8 @@ import { unwrap } from "./errors";
 
 export const POS_TICKET_TYPEDEFS = `
   type PosTicketLine {
+    "The sale line's id (returns name it)."
+    id: ID!
     variantId: ID
     name: String!
     sku: String
@@ -12,6 +14,8 @@ export const POS_TICKET_TYPEDEFS = `
     unitPriceCents: Int!
     discountCents: Int!
     lineTotalCents: Int!
+    "Already returned (devoluciones), in thousandths."
+    returnedMilli: Int!
   }
 
   type PosTicketPayment {
@@ -19,6 +23,10 @@ export const POS_TICKET_TYPEDEFS = `
     amountCents: Int!
     changeCents: Int!
     reference: String
+    "mercadopago when charged on a connected terminal."
+    provider: String
+    cardLast4: String
+    cardBrand: String
   }
 
   type PosTicket {
@@ -55,6 +63,8 @@ export const POS_TICKET_TYPEDEFS = `
     loyaltyStampsRequired: Int
     loyaltyRewardsAvailable: Int
     loyaltySerial: String
+    "Money already given back through returns."
+    returnedCents: Int!
     lines: [PosTicketLine!]!
     payments: [PosTicketPayment!]!
   }
@@ -90,7 +100,9 @@ export type PosTicket = {
   loyaltyStampsRequired: number | null;
   loyaltyRewardsAvailable: number | null;
   loyaltySerial: string | null;
+  returnedCents: number;
   lines: Array<{
+    id: string;
     variantId: string | null;
     name: string;
     sku: string | null;
@@ -99,8 +111,9 @@ export type PosTicket = {
     unitPriceCents: number;
     discountCents: number;
     lineTotalCents: number;
+    returnedMilli: number;
   }>;
-  payments: Array<{ method: string; amountCents: number; changeCents: number; reference: string | null }>;
+  payments: Array<{ method: string; amountCents: number; changeCents: number; reference: string | null; provider: string | null; cardLast4: string | null; cardBrand: string | null }>;
 };
 
 const TICKET_SELECT = {
@@ -129,6 +142,7 @@ const TICKET_SELECT = {
     },
   },
   loyaltyRedeemed: true,
+  returnedCents: true,
   loyaltyEvents: {
     where: { type: { in: ["stamp", "redeemed"] } },
     select: { type: true, resultingStamps: true, resultingRewards: true },
@@ -138,6 +152,8 @@ const TICKET_SELECT = {
   customerMovements: { where: { type: "sale" }, select: { resultingBalanceCents: true }, take: 1 },
   items: {
     select: {
+      id: true,
+      returnedMilli: true,
       variantId: true,
       name: true,
       sku: true,
@@ -149,7 +165,7 @@ const TICKET_SELECT = {
     },
     orderBy: { id: "asc" },
   },
-  payments: { select: { method: true, amountCents: true, changeCents: true, reference: true }, orderBy: { id: "asc" } },
+  payments: { select: { method: true, amountCents: true, changeCents: true, reference: true, provider: true, cardLast4: true, cardBrand: true }, orderBy: { id: "asc" } },
 } as const;
 
 export function rowToTicket(row: any): PosTicket {
@@ -178,7 +194,10 @@ export function rowToTicket(row: any): PosTicket {
     customerPhone: row.customer?.phone || null,
     customerBalanceCents: row.customerMovements?.[0]?.resultingBalanceCents ?? null,
     ...loyaltyOf(row),
+    returnedCents: row.returnedCents ?? 0,
     lines: (row.items ?? []).map((i: any) => ({
+      id: i.id,
+      returnedMilli: i.returnedMilli ?? 0,
       variantId: i.variantId ?? null,
       name: i.name,
       sku: i.sku || null,
@@ -193,6 +212,9 @@ export function rowToTicket(row: any): PosTicket {
       amountCents: p.amountCents,
       changeCents: p.changeCents ?? 0,
       reference: p.reference || null,
+      provider: p.provider || null,
+      cardLast4: p.cardLast4 || null,
+      cardBrand: p.cardBrand || null,
     })),
   };
 }

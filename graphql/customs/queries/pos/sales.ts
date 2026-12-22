@@ -7,6 +7,7 @@ import { assertPosReadable } from "../../../../utils/pos/app";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { buildShiftSummary, computeShiftNumbers, loadShift } from "../../../../utils/pos/shifts";
 import { reconcileOnRead } from "../../../../utils/pos/servicePayments";
+import { reconcileCardChargesOnRead } from "../../../../utils/pos/cardPayments";
 import { loadTicket } from "../../../../utils/pos/tickets";
 import { daysBetween, isDayString, localDayRange, localToday } from "../../../../utils/pos/time";
 
@@ -108,6 +109,8 @@ const resolver = {
     // Service payments of this shift still waiting for an answer are asked about before counting.
     // «Revisar ahora» asks about every one of them without waiting for the schedule.
     await reconcileOnRead(context, actor.companyId, { shiftId: shift.id, force: !!checkServices });
+    // Card charges at the terminal too: most reads find none and make no provider call.
+    await reconcileCardChargesOnRead(context, actor.companyId, { shiftId: shift.id, force: !!checkServices, take: 5 });
     const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
     return buildShiftSummary(actor, shift, numbers);
   },

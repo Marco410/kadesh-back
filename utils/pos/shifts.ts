@@ -1,18 +1,30 @@
-import { POS_CASH_MOVEMENT_TYPE, POS_CUSTOMER_MOVEMENT_TYPE, POS_PAYMENT_METHOD, POS_SALE_STATUS, POS_SERVICE_STATUS } from "../../models/Pos/constants";
+import {
+  POS_CARD_CHARGE_OPEN,
+  POS_CASH_MOVEMENT_TYPE,
+  POS_CUSTOMER_MOVEMENT_TYPE,
+  POS_PAYMENT_METHOD,
+  POS_RETURN_REFUND_METHOD,
+  POS_RETURN_STATUS,
+  POS_SALE_STATUS,
+  POS_SERVICE_STATUS,
+} from "../../models/Pos/constants";
 import { POS_PERMISSION } from "../../models/Pos/permissions";
 import type { PosActor } from "./actor";
 import { posRuleError, unwrap } from "./errors";
 
 /**
  * The numbers of a shift (X cut while open, Z cut when closing). Five grouped queries, however
- * many sales the shift has: payments by method, cash movements by type, sales by status,
- * customer abonos by method and service payments by status. Cash abonos and approved services
- * (amount + fee, always cash) go into the drawer, so they add to the expected cash.
+ * many sales the shift has: payments by method (and card provider), cash movements by type, sales
+ * by status, customer abonos by method, service payments by status, returns by refund method and
+ * open card charges. Cash abonos and approved services (amount + fee, always cash) go into the
+ * drawer, so they add to the expected cash; cash returns come out of it.
  */
 
 export const POS_SHIFT_SUMMARY_TYPEDEFS = `
   type PosMethodTotal {
     method: String!
+    "Card charged on a connected terminal (mercadopago); null for a card typed by hand or another method."
+    provider: String
     "Received minus change."
     netCents: Int!
     count: Int!
@@ -29,6 +41,16 @@ export const POS_SHIFT_SUMMARY_TYPEDEFS = `
     pendingCount: Int!
     "No answer after 30 minutes: Kadesh reviews them; not in the expected cash."
     reviewCount: Int!
+  }
+
+  type PosShiftReturns {
+    count: Int!
+    "Null in a blind cut."
+    totalCents: Int
+    "cash | card | other | credit. In a blind cut, without the cash line."
+    byMethod: [PosMethodTotal!]!
+    "Card refunds Mercado Pago has not confirmed yet."
+    pendingCount: Int!
   }
 
   type PosShiftSummary {
@@ -55,6 +77,10 @@ export const POS_SHIFT_SUMMARY_TYPEDEFS = `
     customerPayments: [PosMethodTotal!]!
     "Services and top-ups, apart from the sales."
     services: PosShiftServices!
+    "Returns (devoluciones) paid back in this shift, whatever shift the sale was in."
+    returns: PosShiftReturns!
+    "Card charges still at the terminal: the shift cannot close until they end."
+    cardPendingCount: Int!
     "Null when the role does a blind cut (no cash.viewExpected)."
     expectedCashCents: Int
     countedCashCents: Int
@@ -68,16 +94,18 @@ export type ShiftNumbers = {
   cancelledCount: number;
   cashInCents: number;
   cashOutCents: number;
-  byMethod: Array<{ method: string; netCents: number; count: number }>;
+  byMethod: Array<{ method: string; provider: string | null; netCents: number; count: number }>;
   customerPayments: Array<{ method: string; netCents: number; count: number }>;
   services: { count: number; cashCents: number; feesCents: number; pendingCount: number; reviewCount: number };
+  returns: { count: number; totalCents: number; byMethod: Array<{ method: string; provider: string | null; netCents: number; count: number }>; pendingCount: number };
+  cardPendingCount: number;
   expectedCashCents: number;
 };
 
 export async function computeShiftNumbers(prisma: any, shiftId: string, openingCashCents: number): Promise<ShiftNumbers> {
-  const [payments, cashMoves, sales, abonos, servicesRows] = await Promise.all([
+  const [payments, cashMoves, sales, abonos, servicesRows, returnRows, cardPending] = await Promise.all([
     prisma.posPayment.groupBy({
-      by: ["method"],
+      by: ["method", "provider"],
       where: { shiftId, sale: { status: POS_SALE_STATUS.PAID } },
       _sum: { amountCents: true, changeCents: true },
       _count: { _all: true },
@@ -105,10 +133,18 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
       _sum: { amountCents: true, feeCents: true },
       _count: { _all: true },
     }),
+    prisma.posSaleReturn.groupBy({
+      by: ["refundMethod", "status"],
+      where: { shiftId, status: { not: POS_RETURN_STATUS.FAILED } },
+      _sum: { totalCents: true },
+      _count: { _all: true },
+    }),
+    prisma.posCardCharge.count({ where: { shiftId, status: { in: [...POS_CARD_CHARGE_OPEN] } } }),
   ]);
 
   const byMethod = (unwrap(payments) as any[]).map((row) => ({
     method: row.method as string,
+    provider: (row.provider as string | null) ?? null,
     netCents: (row._sum.amountCents ?? 0) - (row._sum.changeCents ?? 0),
     count: row._count._all as number,
   }));
@@ -134,6 +170,7 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
     .filter((row) => row.method)
     .map((row) => ({
       method: row.method as string,
+      provider: null,
       netCents: -(row._sum.amountCents ?? 0),
       count: row._count._all as number,
     }));
@@ -150,7 +187,23 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
       services.pendingCount += n;
     }
   }
-  const cashNet = byMethod.find((m) => m.method === POS_PAYMENT_METHOD.CASH)?.netCents ?? 0;
+  const returns = { count: 0, totalCents: 0, byMethod: [] as ShiftNumbers["returns"]["byMethod"], pendingCount: 0 };
+  for (const row of unwrap(returnRows) as any[]) {
+    const n = row._count._all as number;
+    const cents = row._sum.totalCents ?? 0;
+    returns.count += n;
+    returns.totalCents += cents;
+    if (row.status === POS_RETURN_STATUS.REFUND_PENDING) returns.pendingCount += n;
+    const existing = returns.byMethod.find((m) => m.method === row.refundMethod);
+    if (existing) {
+      existing.netCents += cents;
+      existing.count += n;
+    } else {
+      returns.byMethod.push({ method: row.refundMethod, provider: null, netCents: cents, count: n });
+    }
+  }
+  const cashReturns = returns.byMethod.find((m) => m.method === POS_RETURN_REFUND_METHOD.CASH)?.netCents ?? 0;
+  const cashNet = byMethod.filter((m) => m.method === POS_PAYMENT_METHOD.CASH).reduce((sum, m) => sum + m.netCents, 0);
   const cashAbonos = customerPayments.find((m) => m.method === POS_PAYMENT_METHOD.CASH)?.netCents ?? 0;
   return {
     salesCount,
@@ -161,7 +214,9 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
     byMethod,
     customerPayments,
     services,
-    expectedCashCents: openingCashCents + cashNet + cashAbonos + services.cashCents + cashInCents - cashOutCents,
+    returns,
+    cardPendingCount: unwrap(cardPending) as number,
+    expectedCashCents: openingCashCents + cashNet + cashAbonos + services.cashCents + cashInCents - cashOutCents - cashReturns,
   };
 }
 
@@ -232,6 +287,13 @@ export function buildShiftSummary(actor: PosActor, shift: ShiftRow, numbers: Shi
       ? numbers.customerPayments
       : numbers.customerPayments.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
     services: { ...numbers.services, cashCents: canSee ? numbers.services.cashCents : null },
+    returns: {
+      count: numbers.returns.count,
+      pendingCount: numbers.returns.pendingCount,
+      totalCents: canSee ? numbers.returns.totalCents : null,
+      byMethod: canSee ? numbers.returns.byMethod : numbers.returns.byMethod.filter((m) => m.method !== POS_RETURN_REFUND_METHOD.CASH),
+    },
+    cardPendingCount: numbers.cardPendingCount,
     expectedCashCents: canSee ? numbers.expectedCashCents : null,
     countedCashCents: shift.countedCashCents,
     differenceCents: canSee ? shift.differenceCents : null,

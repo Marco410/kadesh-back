@@ -7027,6 +7027,8 @@ type PosRegister {
   branch: PosBranch
   name: String
   isActive: Boolean
+  cardTerminalId: String
+  cardTerminalLabel: String
   createdAt: DateTime
 }
 
@@ -7043,6 +7045,8 @@ input PosRegisterWhereInput {
   branch: PosBranchWhereInput
   name: StringFilter
   isActive: BooleanFilter
+  cardTerminalId: StringNullableFilter
+  cardTerminalLabel: StringNullableFilter
   createdAt: DateTimeNullableFilter
 }
 
@@ -7050,6 +7054,8 @@ input PosRegisterOrderByInput {
   id: OrderDirection
   name: OrderDirection
   isActive: OrderDirection
+  cardTerminalId: OrderDirection
+  cardTerminalLabel: OrderDirection
   createdAt: OrderDirection
 }
 
@@ -8036,6 +8042,7 @@ type PosSale {
   itemsCount(where: PosSaleItemWhereInput! = {}): Int
   payments(where: PosPaymentWhereInput! = {}, orderBy: [PosPaymentOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosPaymentWhereUniqueInput): [PosPayment!]
   paymentsCount(where: PosPaymentWhereInput! = {}): Int
+  returnedCents: Int
   cancelledAt: DateTime
   cancelReason: String
   cancelledBy: PosStaff
@@ -8072,6 +8079,7 @@ input PosSaleWhereInput {
   loyaltyRedeemed: BooleanFilter
   items: PosSaleItemManyRelationFilter
   payments: PosPaymentManyRelationFilter
+  returnedCents: IntFilter
   cancelledAt: DateTimeNullableFilter
   cancelReason: StringFilter
   cancelledBy: PosStaffWhereInput
@@ -8113,6 +8121,7 @@ input PosSaleOrderByInput {
   totalCents: OrderDirection
   changeCents: OrderDirection
   loyaltyRedeemed: OrderDirection
+  returnedCents: OrderDirection
   cancelledAt: OrderDirection
   cancelReason: OrderDirection
   createdAt: OrderDirection
@@ -8250,6 +8259,7 @@ type PosSaleItem {
   discountCents: Int
   taxCents: Int
   lineTotalCents: Int
+  returnedMilli: Int
 }
 
 input PosSaleItemWhereUniqueInput {
@@ -8275,6 +8285,7 @@ input PosSaleItemWhereInput {
   discountCents: IntNullableFilter
   taxCents: IntNullableFilter
   lineTotalCents: IntFilter
+  returnedMilli: IntFilter
 }
 
 input PosSaleItemOrderByInput {
@@ -8290,6 +8301,7 @@ input PosSaleItemOrderByInput {
   discountCents: OrderDirection
   taxCents: OrderDirection
   lineTotalCents: OrderDirection
+  returnedMilli: OrderDirection
 }
 
 input PosSaleItemUpdateInput {
@@ -8340,6 +8352,14 @@ type PosPayment {
   amountCents: Int
   changeCents: Int
   reference: String
+  provider: String
+  providerOrderId: String
+  providerPaymentId: String
+  providerStatus: String
+  cardLast4: String
+  cardBrand: String
+  authorizationCode: String
+  providerResponse: JSON
   createdAt: DateTime
 }
 
@@ -8359,6 +8379,13 @@ input PosPaymentWhereInput {
   amountCents: IntFilter
   changeCents: IntFilter
   reference: StringFilter
+  provider: StringNullableFilter
+  providerOrderId: StringNullableFilter
+  providerPaymentId: StringNullableFilter
+  providerStatus: StringNullableFilter
+  cardLast4: StringNullableFilter
+  cardBrand: StringNullableFilter
+  authorizationCode: StringNullableFilter
   createdAt: DateTimeNullableFilter
 }
 
@@ -8368,6 +8395,13 @@ input PosPaymentOrderByInput {
   amountCents: OrderDirection
   changeCents: OrderDirection
   reference: OrderDirection
+  provider: OrderDirection
+  providerOrderId: OrderDirection
+  providerPaymentId: OrderDirection
+  providerStatus: OrderDirection
+  cardLast4: OrderDirection
+  cardBrand: OrderDirection
+  authorizationCode: OrderDirection
   createdAt: OrderDirection
 }
 
@@ -8379,6 +8413,14 @@ input PosPaymentUpdateInput {
   amountCents: Int
   changeCents: Int
   reference: String
+  provider: String
+  providerOrderId: String
+  providerPaymentId: String
+  providerStatus: String
+  cardLast4: String
+  cardBrand: String
+  authorizationCode: String
+  providerResponse: JSON
 }
 
 input PosPaymentUpdateArgs {
@@ -8394,6 +8436,14 @@ input PosPaymentCreateInput {
   amountCents: Int
   changeCents: Int
   reference: String
+  provider: String
+  providerOrderId: String
+  providerPaymentId: String
+  providerStatus: String
+  cardLast4: String
+  cardBrand: String
+  authorizationCode: String
+  providerResponse: JSON
 }
 
 type PosCustomer {
@@ -9570,6 +9620,428 @@ input PosServicePaymentCreateInput {
 input PosServiceAccountRelateToOneForCreateInput {
   create: PosServiceAccountCreateInput
   connect: PosServiceAccountWhereUniqueInput
+}
+
+type PosCardProviderAccount {
+  id: ID!
+  company: SaasCompany
+  key: String
+  provider: String
+  status: String
+  providerUserId: String
+  accountLabel: String
+  liveMode: String
+  tokenExpiresAt: DateTime
+  tokenVersion: Int
+  scope: String
+  lastError: String
+  connectedAt: DateTime
+  connectedBy: PosStaff
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosCardProviderAccountWhereUniqueInput {
+  id: ID
+  key: String
+}
+
+input PosCardProviderAccountWhereInput {
+  AND: [PosCardProviderAccountWhereInput!]
+  OR: [PosCardProviderAccountWhereInput!]
+  NOT: [PosCardProviderAccountWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  key: StringFilter
+  provider: StringFilter
+  status: StringFilter
+  providerUserId: StringNullableFilter
+  accountLabel: StringNullableFilter
+  liveMode: StringNullableFilter
+  tokenExpiresAt: DateTimeNullableFilter
+  tokenVersion: IntFilter
+  scope: StringNullableFilter
+  lastError: StringNullableFilter
+  connectedAt: DateTimeNullableFilter
+  connectedBy: PosStaffWhereInput
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosCardProviderAccountOrderByInput {
+  id: OrderDirection
+  key: OrderDirection
+  provider: OrderDirection
+  status: OrderDirection
+  providerUserId: OrderDirection
+  accountLabel: OrderDirection
+  liveMode: OrderDirection
+  tokenExpiresAt: OrderDirection
+  tokenVersion: OrderDirection
+  scope: OrderDirection
+  lastError: OrderDirection
+  connectedAt: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosCardProviderAccountUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  key: String
+  provider: String
+  status: String
+  providerUserId: String
+  accountLabel: String
+  liveMode: String
+  tokenExpiresAt: DateTime
+  tokenVersion: Int
+  scope: String
+  lastError: String
+  connectedAt: DateTime
+  connectedBy: PosStaffRelateToOneForUpdateInput
+}
+
+input PosCardProviderAccountUpdateArgs {
+  where: PosCardProviderAccountWhereUniqueInput!
+  data: PosCardProviderAccountUpdateInput!
+}
+
+input PosCardProviderAccountCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  key: String
+  provider: String
+  status: String
+  providerUserId: String
+  accountLabel: String
+  liveMode: String
+  tokenExpiresAt: DateTime
+  tokenVersion: Int
+  scope: String
+  lastError: String
+  connectedAt: DateTime
+  connectedBy: PosStaffRelateToOneForCreateInput
+}
+
+type PosCardCharge {
+  id: ID!
+  company: SaasCompany
+  account: PosCardProviderAccount
+  provider: String
+  branch: PosBranch
+  register: PosRegister
+  shift: PosShift
+  staff: PosStaff
+  terminalId: String
+  clientUuid: String
+  attemptKey: String
+  saleId: String
+  amountCents: Int
+  saleTotalCents: Int
+  status: String
+  providerOrderId: String
+  providerPaymentId: String
+  providerStatus: String
+  providerStatusDetail: String
+  cardLast4: String
+  cardBrand: String
+  cardType: String
+  installments: Int
+  authorizationCode: String
+  message: String
+  cancelRequested: Boolean
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  finalizeAttempts: Int
+  refundedCents: Int
+  lastCheckedAt: DateTime
+  expiresAt: DateTime
+  resolvedAt: DateTime
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosCardChargeWhereUniqueInput {
+  id: ID
+  saleId: String
+  providerOrderId: String
+}
+
+input PosCardChargeWhereInput {
+  AND: [PosCardChargeWhereInput!]
+  OR: [PosCardChargeWhereInput!]
+  NOT: [PosCardChargeWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  account: PosCardProviderAccountWhereInput
+  provider: StringFilter
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  shift: PosShiftWhereInput
+  staff: PosStaffWhereInput
+  terminalId: StringFilter
+  clientUuid: StringFilter
+  attemptKey: StringFilter
+  saleId: StringFilter
+  amountCents: IntFilter
+  saleTotalCents: IntFilter
+  status: StringFilter
+  providerOrderId: StringNullableFilter
+  providerPaymentId: StringNullableFilter
+  providerStatus: StringNullableFilter
+  providerStatusDetail: StringNullableFilter
+  cardLast4: StringNullableFilter
+  cardBrand: StringNullableFilter
+  cardType: StringNullableFilter
+  installments: IntNullableFilter
+  authorizationCode: StringNullableFilter
+  message: StringNullableFilter
+  cancelRequested: BooleanFilter
+  finalizeAttempts: IntFilter
+  refundedCents: IntFilter
+  lastCheckedAt: DateTimeNullableFilter
+  expiresAt: DateTimeNullableFilter
+  resolvedAt: DateTimeNullableFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosCardChargeOrderByInput {
+  id: OrderDirection
+  provider: OrderDirection
+  terminalId: OrderDirection
+  clientUuid: OrderDirection
+  attemptKey: OrderDirection
+  saleId: OrderDirection
+  amountCents: OrderDirection
+  saleTotalCents: OrderDirection
+  status: OrderDirection
+  providerOrderId: OrderDirection
+  providerPaymentId: OrderDirection
+  providerStatus: OrderDirection
+  providerStatusDetail: OrderDirection
+  cardLast4: OrderDirection
+  cardBrand: OrderDirection
+  cardType: OrderDirection
+  installments: OrderDirection
+  authorizationCode: OrderDirection
+  message: OrderDirection
+  cancelRequested: OrderDirection
+  finalizeAttempts: OrderDirection
+  refundedCents: OrderDirection
+  lastCheckedAt: OrderDirection
+  expiresAt: OrderDirection
+  resolvedAt: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosCardChargeUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  account: PosCardProviderAccountRelateToOneForUpdateInput
+  provider: String
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  terminalId: String
+  clientUuid: String
+  attemptKey: String
+  saleId: String
+  amountCents: Int
+  saleTotalCents: Int
+  status: String
+  providerOrderId: String
+  providerPaymentId: String
+  providerStatus: String
+  providerStatusDetail: String
+  cardLast4: String
+  cardBrand: String
+  cardType: String
+  installments: Int
+  authorizationCode: String
+  message: String
+  cancelRequested: Boolean
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  finalizeAttempts: Int
+  refundedCents: Int
+  lastCheckedAt: DateTime
+  expiresAt: DateTime
+  resolvedAt: DateTime
+}
+
+input PosCardProviderAccountRelateToOneForUpdateInput {
+  create: PosCardProviderAccountCreateInput
+  connect: PosCardProviderAccountWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosCardChargeUpdateArgs {
+  where: PosCardChargeWhereUniqueInput!
+  data: PosCardChargeUpdateInput!
+}
+
+input PosCardChargeCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  account: PosCardProviderAccountRelateToOneForCreateInput
+  provider: String
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  terminalId: String
+  clientUuid: String
+  attemptKey: String
+  saleId: String
+  amountCents: Int
+  saleTotalCents: Int
+  status: String
+  providerOrderId: String
+  providerPaymentId: String
+  providerStatus: String
+  providerStatusDetail: String
+  cardLast4: String
+  cardBrand: String
+  cardType: String
+  installments: Int
+  authorizationCode: String
+  message: String
+  cancelRequested: Boolean
+  providerRequest: JSON
+  providerResponse: JSON
+  providerLog: JSON
+  finalizeAttempts: Int
+  refundedCents: Int
+  lastCheckedAt: DateTime
+  expiresAt: DateTime
+  resolvedAt: DateTime
+}
+
+input PosCardProviderAccountRelateToOneForCreateInput {
+  create: PosCardProviderAccountCreateInput
+  connect: PosCardProviderAccountWhereUniqueInput
+}
+
+type PosSaleReturn {
+  id: ID!
+  company: SaasCompany
+  sale: PosSale
+  shift: PosShift
+  branch: PosBranch
+  register: PosRegister
+  staff: PosStaff
+  authorizedBy: PosStaff
+  cardCharge: PosCardCharge
+  reason: String
+  totalCents: Int
+  refundMethod: String
+  status: String
+  items: JSON
+  providerRefundId: String
+  providerStatus: String
+  providerResponse: JSON
+  message: String
+  createdAt: DateTime
+  updatedAt: DateTime
+}
+
+input PosSaleReturnWhereUniqueInput {
+  id: ID
+}
+
+input PosSaleReturnWhereInput {
+  AND: [PosSaleReturnWhereInput!]
+  OR: [PosSaleReturnWhereInput!]
+  NOT: [PosSaleReturnWhereInput!]
+  id: IDFilter
+  company: SaasCompanyWhereInput
+  sale: PosSaleWhereInput
+  shift: PosShiftWhereInput
+  branch: PosBranchWhereInput
+  register: PosRegisterWhereInput
+  staff: PosStaffWhereInput
+  authorizedBy: PosStaffWhereInput
+  cardCharge: PosCardChargeWhereInput
+  reason: StringFilter
+  totalCents: IntFilter
+  refundMethod: StringFilter
+  status: StringFilter
+  providerRefundId: StringNullableFilter
+  providerStatus: StringNullableFilter
+  message: StringNullableFilter
+  createdAt: DateTimeNullableFilter
+  updatedAt: DateTimeNullableFilter
+}
+
+input PosSaleReturnOrderByInput {
+  id: OrderDirection
+  reason: OrderDirection
+  totalCents: OrderDirection
+  refundMethod: OrderDirection
+  status: OrderDirection
+  providerRefundId: OrderDirection
+  providerStatus: OrderDirection
+  message: OrderDirection
+  createdAt: OrderDirection
+  updatedAt: OrderDirection
+}
+
+input PosSaleReturnUpdateInput {
+  company: SaasCompanyRelateToOneForUpdateInput
+  sale: PosSaleRelateToOneForUpdateInput
+  shift: PosShiftRelateToOneForUpdateInput
+  branch: PosBranchRelateToOneForUpdateInput
+  register: PosRegisterRelateToOneForUpdateInput
+  staff: PosStaffRelateToOneForUpdateInput
+  authorizedBy: PosStaffRelateToOneForUpdateInput
+  cardCharge: PosCardChargeRelateToOneForUpdateInput
+  reason: String
+  totalCents: Int
+  refundMethod: String
+  status: String
+  items: JSON
+  providerRefundId: String
+  providerStatus: String
+  providerResponse: JSON
+  message: String
+}
+
+input PosCardChargeRelateToOneForUpdateInput {
+  create: PosCardChargeCreateInput
+  connect: PosCardChargeWhereUniqueInput
+  disconnect: Boolean
+}
+
+input PosSaleReturnUpdateArgs {
+  where: PosSaleReturnWhereUniqueInput!
+  data: PosSaleReturnUpdateInput!
+}
+
+input PosSaleReturnCreateInput {
+  company: SaasCompanyRelateToOneForCreateInput
+  sale: PosSaleRelateToOneForCreateInput
+  shift: PosShiftRelateToOneForCreateInput
+  branch: PosBranchRelateToOneForCreateInput
+  register: PosRegisterRelateToOneForCreateInput
+  staff: PosStaffRelateToOneForCreateInput
+  authorizedBy: PosStaffRelateToOneForCreateInput
+  cardCharge: PosCardChargeRelateToOneForCreateInput
+  reason: String
+  totalCents: Int
+  refundMethod: String
+  status: String
+  items: JSON
+  providerRefundId: String
+  providerStatus: String
+  providerResponse: JSON
+  message: String
+}
+
+input PosCardChargeRelateToOneForCreateInput {
+  create: PosCardChargeCreateInput
+  connect: PosCardChargeWhereUniqueInput
 }
 
 type SaasPayment {
@@ -16468,6 +16940,24 @@ type Mutation {
   updatePosServicePayments(data: [PosServicePaymentUpdateArgs!]!): [PosServicePayment]
   deletePosServicePayment(where: PosServicePaymentWhereUniqueInput!): PosServicePayment
   deletePosServicePayments(where: [PosServicePaymentWhereUniqueInput!]!): [PosServicePayment]
+  createPosCardProviderAccount(data: PosCardProviderAccountCreateInput!): PosCardProviderAccount
+  createPosCardProviderAccounts(data: [PosCardProviderAccountCreateInput!]!): [PosCardProviderAccount]
+  updatePosCardProviderAccount(where: PosCardProviderAccountWhereUniqueInput!, data: PosCardProviderAccountUpdateInput!): PosCardProviderAccount
+  updatePosCardProviderAccounts(data: [PosCardProviderAccountUpdateArgs!]!): [PosCardProviderAccount]
+  deletePosCardProviderAccount(where: PosCardProviderAccountWhereUniqueInput!): PosCardProviderAccount
+  deletePosCardProviderAccounts(where: [PosCardProviderAccountWhereUniqueInput!]!): [PosCardProviderAccount]
+  createPosCardCharge(data: PosCardChargeCreateInput!): PosCardCharge
+  createPosCardCharges(data: [PosCardChargeCreateInput!]!): [PosCardCharge]
+  updatePosCardCharge(where: PosCardChargeWhereUniqueInput!, data: PosCardChargeUpdateInput!): PosCardCharge
+  updatePosCardCharges(data: [PosCardChargeUpdateArgs!]!): [PosCardCharge]
+  deletePosCardCharge(where: PosCardChargeWhereUniqueInput!): PosCardCharge
+  deletePosCardCharges(where: [PosCardChargeWhereUniqueInput!]!): [PosCardCharge]
+  createPosSaleReturn(data: PosSaleReturnCreateInput!): PosSaleReturn
+  createPosSaleReturns(data: [PosSaleReturnCreateInput!]!): [PosSaleReturn]
+  updatePosSaleReturn(where: PosSaleReturnWhereUniqueInput!, data: PosSaleReturnUpdateInput!): PosSaleReturn
+  updatePosSaleReturns(data: [PosSaleReturnUpdateArgs!]!): [PosSaleReturn]
+  deletePosSaleReturn(where: PosSaleReturnWhereUniqueInput!): PosSaleReturn
+  deletePosSaleReturns(where: [PosSaleReturnWhereUniqueInput!]!): [PosSaleReturn]
   createSaasPayment(data: SaasPaymentCreateInput!): SaasPayment
   createSaasPayments(data: [SaasPaymentCreateInput!]!): [SaasPayment]
   updateSaasPayment(where: SaasPaymentWhereUniqueInput!, data: SaasPaymentUpdateInput!): SaasPayment
@@ -16955,6 +17445,14 @@ type Mutation {
   """
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
+  posCardConnectUrl: String!
+  posCardDisconnect: PosCardAccountInfo!
+  posCardSetTerminalIntegrated(terminalId: String!): Boolean!
+  posSetRegisterTerminal(registerId: ID!, terminalId: String): Boolean!
+  posStartCardCharge(input: PosStartCardChargeInput!): PosCardChargeView!
+  posCancelCardCharge(id: ID!): PosCardChargeView!
+  posSimulateCardCharge(id: ID!, status: String!): PosCardChargeView!
+  posReturnSale(input: PosReturnSaleInput!): PosReturnResult!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -17298,6 +17796,15 @@ type Query {
   posServicePayment(where: PosServicePaymentWhereUniqueInput!): PosServicePayment
   posServicePayments(where: PosServicePaymentWhereInput! = {}, orderBy: [PosServicePaymentOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosServicePaymentWhereUniqueInput): [PosServicePayment!]
   posServicePaymentsCount(where: PosServicePaymentWhereInput! = {}): Int
+  posCardProviderAccount(where: PosCardProviderAccountWhereUniqueInput!): PosCardProviderAccount
+  posCardProviderAccounts(where: PosCardProviderAccountWhereInput! = {}, orderBy: [PosCardProviderAccountOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCardProviderAccountWhereUniqueInput): [PosCardProviderAccount!]
+  posCardProviderAccountsCount(where: PosCardProviderAccountWhereInput! = {}): Int
+  posCardCharge(where: PosCardChargeWhereUniqueInput!): PosCardCharge
+  posCardCharges(where: PosCardChargeWhereInput! = {}, orderBy: [PosCardChargeOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosCardChargeWhereUniqueInput): [PosCardCharge!]
+  posCardChargesCount(where: PosCardChargeWhereInput! = {}): Int
+  posSaleReturn(where: PosSaleReturnWhereUniqueInput!): PosSaleReturn
+  posSaleReturns(where: PosSaleReturnWhereInput! = {}, orderBy: [PosSaleReturnOrderByInput!]! = [], take: Int! = 100, skip: Int! = 0, cursor: PosSaleReturnWhereUniqueInput): [PosSaleReturn!]
+  posSaleReturnsCount(where: PosSaleReturnWhereInput! = {}): Int
   saasPayment(where: SaasPaymentWhereUniqueInput!): SaasPayment
   saasPayments(where: SaasPaymentWhereInput! = {}, orderBy: [SaasPaymentOrderByInput!]! = [], take: Int, skip: Int! = 0, cursor: SaasPaymentWhereUniqueInput): [SaasPayment!]
   saasPaymentsCount(where: SaasPaymentWhereInput! = {}): Int
@@ -17617,6 +18124,11 @@ type Query {
   posServiceCatalog: [PosServiceProduct!]!
   posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
   posServiceOperationsExport(filter: PosServicePaymentsFilter): [PosServicePaymentView!]!
+  posCardAccount: PosCardAccountInfo!
+  posCardTerminals: [PosCardTerminal!]!
+  posCardChargeStatus(id: ID!, withTicket: Boolean): PosCardChargeView!
+  posCardChargesReport(filter: PosCardChargesFilter, take: Int, skip: Int, forExport: Boolean): PosCardChargesReport!
+  posReturnsOfSale(saleId: ID!): [PosSaleReturnView!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -18814,6 +19326,8 @@ type RunStoreSubscriptionsResult {
 }
 
 type PosTicketLine {
+  """The sale line's id (returns name it)."""
+  id: ID!
   variantId: ID
   name: String!
   sku: String
@@ -18822,6 +19336,9 @@ type PosTicketLine {
   unitPriceCents: Int!
   discountCents: Int!
   lineTotalCents: Int!
+
+  """Already returned (devoluciones), in thousandths."""
+  returnedMilli: Int!
 }
 
 type PosTicketPayment {
@@ -18829,6 +19346,11 @@ type PosTicketPayment {
   amountCents: Int!
   changeCents: Int!
   reference: String
+
+  """mercadopago when charged on a connected terminal."""
+  provider: String
+  cardLast4: String
+  cardBrand: String
 }
 
 type PosTicket {
@@ -18871,6 +19393,9 @@ type PosTicket {
   loyaltyStampsRequired: Int
   loyaltyRewardsAvailable: Int
   loyaltySerial: String
+
+  """Money already given back through returns."""
+  returnedCents: Int!
   lines: [PosTicketLine!]!
   payments: [PosTicketPayment!]!
 }
@@ -18911,6 +19436,11 @@ type PosCatalogItem {
 type PosMethodTotal {
   method: String!
 
+  """
+  Card charged on a connected terminal (mercadopago); null for a card typed by hand or another method.
+  """
+  provider: String
+
   """Received minus change."""
   netCents: Int!
   count: Int!
@@ -18933,6 +19463,19 @@ type PosShiftServices {
   No answer after 30 minutes: Kadesh reviews them; not in the expected cash.
   """
   reviewCount: Int!
+}
+
+type PosShiftReturns {
+  count: Int!
+
+  """Null in a blind cut."""
+  totalCents: Int
+
+  """cash | card | other | credit. In a blind cut, without the cash line."""
+  byMethod: [PosMethodTotal!]!
+
+  """Card refunds Mercado Pago has not confirmed yet."""
+  pendingCount: Int!
 }
 
 type PosShiftSummary {
@@ -18969,6 +19512,16 @@ type PosShiftSummary {
 
   """Services and top-ups, apart from the sales."""
   services: PosShiftServices!
+
+  """
+  Returns (devoluciones) paid back in this shift, whatever shift the sale was in.
+  """
+  returns: PosShiftReturns!
+
+  """
+  Card charges still at the terminal: the shift cannot close until they end.
+  """
+  cardPendingCount: Int!
 
   """Null when the role does a blind cut (no cash.viewExpected)."""
   expectedCashCents: Int
@@ -19205,6 +19758,101 @@ type PosServicePayResult {
   The balances after the operation (null when the provider could not be asked).
   """
   balance: PosServiceBalance
+}
+
+type PosCardAccountInfo {
+  """The server can talk to Mercado Pago (its app is configured)."""
+  available: Boolean!
+
+  """connected | disconnected"""
+  status: String!
+  connected: Boolean!
+
+  """The Mercado Pago account's e-mail or nickname."""
+  accountLabel: String
+
+  """A test account (sandbox)."""
+  testMode: Boolean!
+  connectedAt: String
+
+  """Why it disconnected, when Mercado Pago refused the token."""
+  lastError: String
+
+  """
+  The person may connect, disconnect and set terminals (settings.manage).
+  """
+  canManage: Boolean!
+}
+
+type PosCardTerminal {
+  """Mercado Pago's id: TYPE__SERIAL."""
+  id: ID!
+
+  """PDV (integrated), STANDALONE, SELF_SERVICE or UNDEFINED."""
+  operatingMode: String
+  integrated: Boolean!
+
+  """
+  Assigned to a store and a point of sale (caja) in Mercado Pago: needed for the integrated mode.
+  """
+  assigned: Boolean!
+  registerId: ID
+  registerName: String
+}
+
+"""
+A card charge as the register and the panel read it. Not the generated PosCardCharge list type.
+"""
+type PosCardChargeView {
+  id: ID!
+  clientUuid: String!
+  attemptKey: String!
+
+  """
+  pending | waiting | approved | paid | rejected | canceled | expired | error | review
+  """
+  status: String!
+
+  """What the provider says: created, at_terminal, processed…"""
+  providerStatus: String
+  amountCents: Int!
+  saleTotalCents: Int!
+  message: String
+  cancelRequested: Boolean!
+  cardLast4: String
+  cardBrand: String
+  cardType: String
+  installments: Int
+  terminalId: String!
+
+  """The sale, once saved (status paid)."""
+  saleId: ID
+  folio: String
+  refundedCents: Int!
+  providerOrderId: String
+  registerName: String
+  staffName: String
+  createdAt: String!
+  expiresAt: String
+
+  """
+  The ticket of the sale, only on the answer that saved it (or when asked by the register).
+  """
+  ticket: PosTicket
+}
+
+type PosCardChargePage {
+  items: [PosCardChargeView!]!
+  total: Int!
+}
+
+type PosCardChargeTotals {
+  paidCount: Int!
+  paidCents: Int!
+  rejectedCount: Int!
+  canceledCount: Int!
+  refundedCents: Int!
+  reviewCount: Int!
 }
 
 type PosActivateResult {
@@ -19547,6 +20195,52 @@ input PosServiceSettingsInput {
   billFeeCents: Int!
   lowRechargesCents: Int!
   lowServicesCents: Int!
+}
+
+input PosStartCardChargeInput {
+  """The sale, as for posCheckout."""
+  checkout: PosCheckoutInput!
+
+  """Which payment of checkout.payments goes to the terminal (a card one)."""
+  terminalPaymentIndex: Int!
+
+  """New for each press of Cobrar; the same on a retry of that press."""
+  attemptKey: String!
+}
+
+input PosReturnLineInput {
+  """The ticket line (PosTicketLine.id)."""
+  itemId: ID!
+
+  """Thousandths, as in the sale."""
+  quantityMilli: Int!
+
+  """Put it back on the shelf (stock goes up). False for a damaged product."""
+  restock: Boolean!
+}
+
+input PosReturnSaleInput {
+  saleId: ID!
+  lines: [PosReturnLineInput!]!
+
+  """cash | card | other | credit"""
+  refundMethod: String!
+  reason: String!
+
+  """
+  The open shift of this register: required for cash; recorded otherwise.
+  """
+  shiftId: ID
+  supervisorPin: String
+}
+
+type PosReturnResult {
+  id: ID!
+
+  """done | refund_pending | failed"""
+  status: String!
+  totalCents: Int!
+  message: String
 }
 
 input StartDonationInput {
@@ -22687,6 +23381,11 @@ type PosContextRegister {
   openShiftId: ID
   openShiftStaffId: ID
   openShiftStaffName: String
+
+  """
+  The card terminal this register charges on (Mercado Pago). Null: card payments are typed by hand.
+  """
+  cardTerminalId: String
 }
 
 type PosContextBranch {
@@ -22723,6 +23422,16 @@ type PosContext {
   Services and top-ups (RNP) are on for this business: the register shows its button.
   """
   servicesActive: Boolean
+
+  """
+  The business connected its Mercado Pago account: registers with a terminal charge cards on it.
+  """
+  cardTerminalsActive: Boolean
+
+  """
+  Test account (or the local mock): the register offers to act as the terminal.
+  """
+  cardTestMode: Boolean
 }
 
 type PosCatalogPage {
@@ -23209,6 +23918,50 @@ input PosServicePaymentsFilter {
 
   """These operations only (at most 20)."""
   ids: [ID!]
+}
+
+input PosCardChargesFilter {
+  """YYYY-MM-DD, in the business's time zone (inclusive)."""
+  from: String
+  to: String
+  terminalId: String
+  registerId: ID
+
+  """
+  pending | waiting | approved | paid | rejected | canceled | expired | error | review
+  """
+  status: String
+}
+
+type PosCardChargesReport {
+  items: [PosCardChargeView!]!
+  total: Int!
+  totals: PosCardChargeTotals!
+}
+
+type PosReturnItem {
+  saleItemId: ID!
+  name: String!
+  quantityMilli: Int!
+  amountCents: Int!
+  restock: Boolean!
+}
+
+type PosSaleReturnView {
+  id: ID!
+  createdAt: String!
+  totalCents: Int!
+
+  """cash | card | other | credit"""
+  refundMethod: String!
+
+  """done | refund_pending | failed"""
+  status: String!
+  reason: String!
+  message: String
+  staffName: String
+  authorizedByName: String
+  items: [PosReturnItem!]!
 }
 
 type DonationWallEntry {

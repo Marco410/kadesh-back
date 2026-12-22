@@ -18,6 +18,7 @@ import { assertPosWritable } from "../../../../utils/pos/app";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { buildShiftSummary, computeShiftNumbers, loadShift } from "../../../../utils/pos/shifts";
 import { reconcileOnRead } from "../../../../utils/pos/servicePayments";
+import { reconcileCardChargesOnRead } from "../../../../utils/pos/cardPayments";
 
 /**
  * Shifts and cash.
@@ -223,6 +224,8 @@ const resolver = {
     // Every service payment of this shift still waiting for an answer is asked about now (not
     // inside the transaction: the provider may take seconds). One still without answer blocks below.
     await reconcileOnRead(context, actor.companyId, { shiftId: shift.id, force: true });
+    // Same for card charges at the terminal: an approved one saves its sale now, into this cut.
+    await reconcileCardChargesOnRead(context, actor.companyId, { shiftId: shift.id, force: true, take: 5 });
 
     // The cut is counted holding the shift row (FOR UPDATE): a sale, cancellation, cash movement
     // or abono in flight finishes first and is counted; one that comes later sees the shift
@@ -244,6 +247,12 @@ const resolver = {
               ? "Hay un pago de servicio esperando respuesta de la compañía. Espera a que se confirme para cerrar el turno."
               : `Hay ${numbers.services.pendingCount} pagos de servicio esperando respuesta de la compañía. Espera a que se confirmen para cerrar el turno.`,
             "services_pending",
+          );
+        }
+        if (numbers.cardPendingCount > 0) {
+          throw posRuleError(
+            "Hay un cobro con tarjeta esperando en la terminal. Termínalo o cancélalo para cerrar el turno.",
+            "card_pending",
           );
         }
         const differenceCents = countedCashCents - numbers.expectedCashCents;

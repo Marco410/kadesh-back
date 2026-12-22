@@ -59,6 +59,7 @@
     "test:meta-feed": "tsx --test utils/store/metaFeed.test.ts utils/store/feedImages.test.ts",
     "test:pet-place-invitation": "tsx --test utils/pet/petPlaceInvitation.test.ts",
     "test:service-payments": "tsx --test utils/servicePayments/core.test.ts",
+    "test:card-payments": "tsx --test utils/cardPayments/core.test.ts",
     "test:whatsapp-templates": "tsx --test utils/whatsapp/templatePayload.test.ts utils/whatsapp/leadContacted.test.ts"
   },
   "dependencies": {

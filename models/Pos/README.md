@@ -78,6 +78,24 @@ Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 - **Corte**: sección aparte (`services` en el resumen del turno): operaciones, efectivo cobrado (monto + cuota) y cuotas. No se cierra el turno con operaciones por confirmar. La utilidad cuenta solo la cuota y la comisión, menos el costo de RNP.
 - **Reporte**: `posServiceOperations` (50 por página) y `posServiceOperationsExport` (hasta 5,000 filas, `reports.view`), por fecha, estado y cajero.
 
+## Cobro con terminal Mercado Pago Point
+
+- Cada negocio conecta **su** cuenta de Mercado Pago por OAuth (`/integrations/mercadopago/callback`, PKCE). El dinero llega directo a esa cuenta; Kadesh nunca lo recibe. Todas las llamadas a Mercado Pago salen del back.
+- **Proveedor** (`utils/cardPayments/`): la interfaz `CardProvider` tiene `MercadoPagoProvider` (Orders API, `type: point`) y `MockCardProvider`. Se elige con `CARD_PAYMENTS_PROVIDER=mercadopago|mock`; sin la variable es `mock` fuera de producción y `mercadopago` en producción solo si hay `MP_CLIENT_ID`.
+- **`PosCardProviderAccount`**: una por empresa (`key` = companyId). Tokens cifrados con `AI_ENCRYPTION_KEY`; se renuevan solos cuando faltan menos de 15 días (`tokenVersion` evita dos renovaciones a la vez). Si Mercado Pago rechaza el token (`invalid_grant`) la cuenta queda desconectada con `lastError` y el panel pide reconectar. Una cuenta de Mercado Pago solo puede estar en un negocio.
+- **`PosRegister.cardTerminalId`**: la terminal (modo integrado/PDV) de esa caja. Se elige en Panel → Cobro con tarjeta (`settings.manage`).
+- **`PosCardCharge`**: un intento de cobro en la terminal. Se guarda antes de llamar a Mercado Pago; `external_reference` = su id y la llave de idempotencia es la del intento (`attemptKey`), así que un doble clic o una respuesta perdida nunca crea una segunda orden. Estados: `pending → waiting → approved → paid`, o `rejected`, `canceled`, `expired` (la orden vence a los 2 min), `error`, `review`. Una caja tiene a lo más un cobro abierto.
+- **La venta se guarda solo al aprobar**: `posStartCardCharge` valida el carrito con `prepareCheckout` (no escribe) y guarda el checkout en el cobro; al aprobar, `commitCheckout` lo guarda con `force` (folio, stock, fiado y sellos en la misma sentencia) y llena los campos del proveedor en `PosPayment`. Rechazado o cancelado: no hay venta y la caja conserva el carrito. Si guardar falla 5 veces el cobro pasa a `review` (cobrado sin venta: lo revisa soporte).
+- **Cómo se entera**: webhook `POST /webhooks/mercadopago` (firma HMAC `x-signature`, siempre se vuelve a leer la orden con GET) y, como respaldo, la caja pregunta cada 3 s solo mientras «Cobra en la terminal» está abierto y la pestaña visible; el back responde de la base y solo le pregunta a Mercado Pago si pasaron 10 s sin webhook (una vez cada 10 s por cobro). El corte y el cierre también revisan los cobros abiertos del turno. No hay job programado.
+- **Corte**: la tarjeta se separa por proveedor (Mercado Pago u otra terminal); el corte ciego no muestra montos. No se cierra el turno con un cobro en la terminal.
+- **Reporte**: `posCardChargesReport` (50 por página, hasta 5,000 para Excel; `reports.view`) por fecha, caja y estado, con totales.
+
+## Devoluciones
+
+- `posReturnSale` (`sale.create`; sin `sale.cancel` pide PIN): devuelve parte o todo de una venta pagada. Por línea: cantidad y si regresa al inventario (movimiento `return` en el kárdex). El monto lo calcula el back con los descuentos de la venta (`utils/pos/returnAmounts.ts`) y `returnedMilli`/`returnedCents` impiden devolver más de lo vendido, aun con dos cajas a la vez.
+- Cómo sale el dinero: `cash` (resta del efectivo esperado del turno abierto), `card` (reembolso de Mercado Pago a esa tarjeta, hasta 90 días; se manda después de guardar con el id de la devolución como llave; si Mercado Pago lo rechaza la devolución se deshace y queda `failed`), `credit` (baja el saldo de fiado) u `other` (solo se registra).
+- `PosSaleReturn` guarda líneas, motivo, quién autorizó y el estado del reembolso. Una venta cobrada en la terminal o con devoluciones no se cancela: se devuelve.
+
 ## Mi negocio: logo, color y ticket
 
 - **`PosBusinessSettings`**: uno por empresa (`key` = companyId), escrito solo por `posSaveBusinessSettings` (`settings.manage`). `brandColor` pinta la app y el ticket en pantalla (null = carmín de Kadesh; el front oscurece un color demasiado claro para letra blanca). Razón social y RFC, y qué lleva el ticket: logo, razón social y RFC, dirección y teléfono de la sucursal, y un QR al pie (la tarjeta de lealtad del cliente si la venta lleva una; si no, una liga del negocio).

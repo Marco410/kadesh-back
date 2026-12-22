@@ -14,6 +14,7 @@ import registerWhatsAppWebhook from "./webhooks/whatsapp";
 import registerClickUpWebhook from "./webhooks/clickup";
 import registerMetaDataDeletionWebhook from "./webhooks/metaDataDeletion";
 import registerStripeWebhook from "./webhooks/stripe";
+import registerMercadoPagoRoutes from "./webhooks/mercadoPago";
 import registerMetaCatalogFeed from "./feeds/metaCatalogFeed";
 import { logPlatformWhatsappStatus } from "./utils/notifications/whatsapp";
 
@@ -231,6 +232,8 @@ export default withSessionGuards(withAuth(
         registerClickUpWebhook(app, context);
         registerMetaDataDeletionWebhook(app, context);
         registerStripeWebhook(app, context);
+        // Kadesh POS: card terminals (Mercado Pago OAuth callback and order notifications).
+        registerMercadoPagoRoutes(app, context);
         // Feed de la tienda de Kadesh Pet para el catálogo de Meta y URLs estables de sus fotos.
         registerMetaCatalogFeed(app, context);
       },
