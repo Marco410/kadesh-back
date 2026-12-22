@@ -17582,7 +17582,11 @@ type Query {
   posCatalog(branchId: ID!, q: String, categoryId: ID, includeInactive: Boolean, take: Int, skip: Int): PosCatalogPage!
   posFindByBarcode(branchId: ID!, code: String!): PosCatalogItem
   posCatalogVariant(branchId: ID!, variantId: ID!): PosCatalogItem
-  posShiftSummary(shiftId: ID!): PosShiftSummary!
+
+  """
+  checkServices: asks the company now about every service payment of the shift still waiting for an answer («Revisar ahora»).
+  """
+  posShiftSummary(shiftId: ID!, checkServices: Boolean): PosShiftSummary!
   posShiftSales(shiftId: ID!, take: Int, skip: Int): PosShiftSalesPage!
   posTicket(saleId: ID!): PosTicket
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
@@ -23202,6 +23206,9 @@ input PosServicePaymentsFilter {
 
   """Only the ones Kadesh has to review by hand."""
   needsReview: Boolean
+
+  """These operations only (at most 20)."""
+  ids: [ID!]
 }
 
 type DonationWallEntry {

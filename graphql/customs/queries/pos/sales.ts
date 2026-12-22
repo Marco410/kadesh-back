@@ -84,7 +84,8 @@ const typeDefs = `
 `;
 
 const definition = `
-  posShiftSummary(shiftId: ID!): PosShiftSummary!
+  "checkServices: asks the company now about every service payment of the shift still waiting for an answer («Revisar ahora»)."
+  posShiftSummary(shiftId: ID!, checkServices: Boolean): PosShiftSummary!
   posShiftSales(shiftId: ID!, take: Int, skip: Int): PosShiftSalesPage!
   posTicket(saleId: ID!): PosTicket
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
@@ -94,7 +95,7 @@ const definition = `
 const MAX_REPORT_DAYS = 92;
 
 const resolver = {
-  posShiftSummary: async (_root: unknown, { shiftId }: { shiftId: string }, context: KeystoneContext) => {
+  posShiftSummary: async (_root: unknown, { shiftId, checkServices }: { shiftId: string; checkServices?: boolean | null }, context: KeystoneContext) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
     const prisma = posPrisma(context);
@@ -105,7 +106,8 @@ const resolver = {
     }
     if (shift.branchId && !canUseBranch(actor, shift.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
     // Service payments of this shift still waiting for an answer are asked about before counting.
-    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id });
+    // «Revisar ahora» asks about every one of them without waiting for the schedule.
+    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id, force: !!checkServices });
     const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
     return buildShiftSummary(actor, shift, numbers);
   },

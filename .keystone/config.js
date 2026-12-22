@@ -70468,7 +70468,8 @@ var typeDefs168 = `
   }
 `;
 var definition167 = `
-  posShiftSummary(shiftId: ID!): PosShiftSummary!
+  "checkServices: asks the company now about every service payment of the shift still waiting for an answer (\xABRevisar ahora\xBB)."
+  posShiftSummary(shiftId: ID!, checkServices: Boolean): PosShiftSummary!
   posShiftSales(shiftId: ID!, take: Int, skip: Int): PosShiftSalesPage!
   posTicket(saleId: ID!): PosTicket
   posSalesReport(branchId: ID!, from: String, to: String): PosSalesReport!
@@ -70476,7 +70477,7 @@ var definition167 = `
 `;
 var MAX_REPORT_DAYS = 92;
 var resolver167 = {
-  posShiftSummary: async (_root, { shiftId }, context) => {
+  posShiftSummary: async (_root, { shiftId, checkServices }, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
     const prisma = posPrisma(context);
@@ -70486,7 +70487,7 @@ var resolver167 = {
       throw posRuleError("Solo puedes ver el corte de tu turno.", "forbidden");
     }
     if (shift.branchId && !canUseBranch(actor, shift.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
-    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id });
+    await reconcileOnRead(context, actor.companyId, { shiftId: shift.id, force: !!checkServices });
     const numbers = await computeShiftNumbers(prisma, shift.id, shift.openingCashCents);
     return buildShiftSummary(actor, shift, numbers);
   },
@@ -71671,6 +71672,7 @@ function servicePaymentsWhere(viewer, filter, range) {
   if (filter.shiftId) where.shiftId = filter.shiftId;
   if (filter.status && STATUSES2.has(filter.status)) where.status = filter.status;
   if (filter.needsReview) where.needsManualReview = true;
+  if (filter.ids?.length) where.id = { in: filter.ids.slice(0, 20) };
   if (range && !filter.shiftId) where.createdAt = range;
   return where;
 }
@@ -71686,6 +71688,8 @@ var typeDefs174 = `
     shiftId: ID
     "Only the ones Kadesh has to review by hand."
     needsReview: Boolean
+    "These operations only (at most 20)."
+    ids: [ID!]
   }
 `;
 var definition173 = `

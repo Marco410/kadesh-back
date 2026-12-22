@@ -44,6 +44,8 @@ const typeDefs = `
     shiftId: ID
     "Only the ones Kadesh has to review by hand."
     needsReview: Boolean
+    "These operations only (at most 20)."
+    ids: [ID!]
   }
 `;
 

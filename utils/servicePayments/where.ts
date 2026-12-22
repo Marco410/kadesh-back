@@ -8,6 +8,8 @@ export type ServicePaymentsFilter = {
   staffId?: string | null;
   shiftId?: string | null;
   needsReview?: boolean | null;
+  /** These operations only (at most 20): the register asks how the ones it was waiting for ended. */
+  ids?: string[] | null;
 };
 
 export type ServicePaymentsViewer = {
@@ -38,6 +40,7 @@ export function servicePaymentsWhere(
   if (filter.shiftId) where.shiftId = filter.shiftId;
   if (filter.status && STATUSES.has(filter.status)) where.status = filter.status;
   if (filter.needsReview) where.needsManualReview = true;
+  if (filter.ids?.length) where.id = { in: filter.ids.slice(0, 20) };
   // A shift's own operations are asked without dates (the register restores its pending ones).
   if (range && !filter.shiftId) where.createdAt = range;
   return where;
