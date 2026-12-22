@@ -49,6 +49,8 @@ export default list({
     loyaltyRedeemed: checkbox({ defaultValue: false }),
     items: relationship({ ref: "PosSaleItem.sale", many: true }),
     payments: relationship({ ref: "PosPayment.sale", many: true }),
+    /** Money already given back through returns (devoluciones). */
+    returnedCents: integer({ defaultValue: 0, validation: { isRequired: true }, graphql: { omit: { create: true, update: true } } }),
     cancelledAt: timestamp(),
     cancelReason: text(),
     cancelledBy: relationship({ ref: "PosStaff", many: false }),

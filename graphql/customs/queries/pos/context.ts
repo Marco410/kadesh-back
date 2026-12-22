@@ -9,6 +9,7 @@ import { registerDeviceClaim } from "../../../../utils/pos/registerDevice";
 import { getPosAppState } from "../../../../utils/pos/app";
 import { readBusinessInfo } from "../../../../utils/pos/business";
 import { loadServiceAccount, servicesAvailable } from "../../../../utils/pos/servicePayments";
+import { cardTerminalsAvailable, cardTestMode, loadCardAccount } from "../../../../utils/pos/cardPayments";
 import { posPrisma, unwrap } from "../../../../utils/pos/errors";
 
 /**
@@ -45,6 +46,8 @@ const typeDefs = `
     openShiftId: ID
     openShiftStaffId: ID
     openShiftStaffName: String
+    "The card terminal this register charges on (Mercado Pago). Null: card payments are typed by hand."
+    cardTerminalId: String
   }
 
   type PosContextBranch {
@@ -72,6 +75,10 @@ const typeDefs = `
     business: PosBusinessInfo
     "Services and top-ups (RNP) are on for this business: the register shows its button."
     servicesActive: Boolean
+    "The business connected its Mercado Pago account: registers with a terminal charge cards on it."
+    cardTerminalsActive: Boolean
+    "Test account (or the local mock): the register offers to act as the terminal."
+    cardTestMode: Boolean
   }
 `;
 
@@ -115,7 +122,7 @@ const resolver = {
     if (lockedDevice) branchWhere.registers = { some: { id: device!.rid } };
     else if (actor?.branchIds) branchWhere.id = { in: actor.branchIds };
     const registerWhere: Record<string, unknown> = lockedDevice ? { isActive: true, id: device!.rid } : { isActive: true };
-    const [branches, openShifts, business, serviceAccount] = await Promise.all([
+    const [branches, openShifts, business, serviceAccount, cardAccount] = await Promise.all([
       prisma.posBranch.findMany({
         where: branchWhere,
         orderBy: { createdAt: "asc" },
@@ -129,7 +136,7 @@ const resolver = {
           phone: true,
           ticketHeader: true,
           ticketFooter: true,
-          registers: { where: registerWhere, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, name: true } },
+          registers: { where: registerWhere, orderBy: { createdAt: "asc" }, take: 50, select: { id: true, name: true, cardTerminalId: true } },
         },
       }),
       prisma.posShift.findMany({
@@ -143,6 +150,8 @@ const resolver = {
       }),
       // Cached a minute: no query on most opens.
       loadServiceAccount(context, companyId).catch(() => null),
+      // Cached a minute too.
+      loadCardAccount(context, companyId).catch(() => null),
     ]);
     const shiftByRegister = new Map<string, any>((unwrap(openShifts) as any[]).map((s) => [s.registerId, s]));
 
@@ -165,9 +174,11 @@ const resolver = {
       registerDeviceId,
       business,
       servicesActive: serviceAccount ? servicesAvailable(serviceAccount) : false,
+      cardTerminalsActive: cardTerminalsAvailable(cardAccount),
+      cardTestMode: cardTestMode(cardAccount),
       branches: (unwrap(branches) as any[]).map((b) => ({
         ...b,
-        registers: b.registers.map((r: { id: string; name: string }) => {
+        registers: b.registers.map((r: { id: string; name: string; cardTerminalId: string | null }) => {
           const shift = shiftByRegister.get(r.id);
           return {
             id: r.id,
@@ -175,6 +186,7 @@ const resolver = {
             openShiftId: shift?.id ?? null,
             openShiftStaffId: shift?.staffId ?? null,
             openShiftStaffName: shift?.staff?.displayName ?? null,
+            cardTerminalId: r.cardTerminalId ?? null,
           };
         }),
       })),

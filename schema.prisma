@@ -1290,6 +1290,9 @@ model SaasCompany {
   from_PosDevice_company              PosDevice[]                  @relation("PosDevice_company")
   from_PosServiceAccount_company      PosServiceAccount[]          @relation("PosServiceAccount_company")
   from_PosServicePayment_company      PosServicePayment[]          @relation("PosServicePayment_company")
+  from_PosCardProviderAccount_company PosCardProviderAccount[]     @relation("PosCardProviderAccount_company")
+  from_PosCardCharge_company          PosCardCharge[]              @relation("PosCardCharge_company")
+  from_PosSaleReturn_company          PosSaleReturn[]              @relation("PosSaleReturn_company")
   from_SaasReferralCommission_company SaasReferralCommission[]     @relation("SaasReferralCommission_company")
   from_TechLeadStageChange_company    TechLeadStageChange[]        @relation("TechLeadStageChange_company")
   from_UserActivityDay_company        UserActivityDay[]            @relation("UserActivityDay_company")
@@ -1493,6 +1496,8 @@ model PosBranch {
   from_PosActivity_branch         PosActivity[]         @relation("PosActivity_branch")
   from_PosDevice_lastBranch       PosDevice[]           @relation("PosDevice_lastBranch")
   from_PosServicePayment_branch   PosServicePayment[]   @relation("PosServicePayment_branch")
+  from_PosCardCharge_branch       PosCardCharge[]       @relation("PosCardCharge_branch")
+  from_PosSaleReturn_branch       PosSaleReturn[]       @relation("PosSaleReturn_branch")
 
   @@index([companyId])
 }
@@ -1505,14 +1510,19 @@ model PosRegister {
   branchId                        String?             @map("branch")
   name                            String              @default("")
   isActive                        Boolean             @default(true)
+  cardTerminalId                  String?
+  cardTerminalLabel               String?
   createdAt                       DateTime?           @default(now())
   from_PosShift_register          PosShift[]          @relation("PosShift_register")
   from_PosSale_register           PosSale[]           @relation("PosSale_register")
   from_PosActivity_register       PosActivity[]       @relation("PosActivity_register")
   from_PosServicePayment_register PosServicePayment[] @relation("PosServicePayment_register")
+  from_PosCardCharge_register     PosCardCharge[]     @relation("PosCardCharge_register")
+  from_PosSaleReturn_register     PosSaleReturn[]     @relation("PosSaleReturn_register")
 
   @@index([companyId])
   @@index([branchId])
+  @@index([cardTerminalId])
 }
 
 model PosRole {
@@ -1531,37 +1541,41 @@ model PosRole {
 }
 
 model PosStaff {
-  id                                    String                @id @default(cuid())
-  company                               SaasCompany?          @relation("PosStaff_company", fields: [companyId], references: [id])
-  companyId                             String?               @map("company")
-  displayName                           String                @default("")
-  role                                  PosRole?              @relation("PosStaff_role", fields: [roleId], references: [id])
-  roleId                                String?               @map("role")
-  user                                  User?                 @relation("PosStaff_user", fields: [userId], references: [id])
-  userId                                String?               @map("user")
-  pinLookup                             String?
-  pinSetAt                              DateTime?
-  branches                              PosBranch[]           @relation("PosStaff_branches")
-  maxDiscountPercent                    Int?                  @default(0)
-  isActive                              Boolean               @default(true)
-  createdAt                             DateTime?             @default(now())
-  from_PosStockMovement_staff           PosStockMovement[]    @relation("PosStockMovement_staff")
-  from_PosStockMovement_authorizedBy    PosStockMovement[]    @relation("PosStockMovement_authorizedBy")
-  from_PosShift_staff                   PosShift[]            @relation("PosShift_staff")
-  from_PosShift_closedBy                PosShift[]            @relation("PosShift_closedBy")
-  from_PosCashMovement_staff            PosCashMovement[]     @relation("PosCashMovement_staff")
-  from_PosCashMovement_authorizedBy     PosCashMovement[]     @relation("PosCashMovement_authorizedBy")
-  from_PosSale_staff                    PosSale[]             @relation("PosSale_staff")
-  from_PosSale_authorizedBy             PosSale[]             @relation("PosSale_authorizedBy")
-  from_PosSale_cancelledBy              PosSale[]             @relation("PosSale_cancelledBy")
-  from_PosCustomerMovement_staff        PosCustomerMovement[] @relation("PosCustomerMovement_staff")
-  from_PosCustomerMovement_authorizedBy PosCustomerMovement[] @relation("PosCustomerMovement_authorizedBy")
-  from_PosLoyaltyEvent_staff            PosLoyaltyEvent[]     @relation("PosLoyaltyEvent_staff")
-  from_PosAiScan_staff                  PosAiScan[]           @relation("PosAiScan_staff")
-  from_PosAiScan_appliedBy              PosAiScan[]           @relation("PosAiScan_appliedBy")
-  from_PosActivity_staff                PosActivity[]         @relation("PosActivity_staff")
-  from_PosDevice_lastStaff              PosDevice[]           @relation("PosDevice_lastStaff")
-  from_PosServicePayment_staff          PosServicePayment[]   @relation("PosServicePayment_staff")
+  id                                      String                   @id @default(cuid())
+  company                                 SaasCompany?             @relation("PosStaff_company", fields: [companyId], references: [id])
+  companyId                               String?                  @map("company")
+  displayName                             String                   @default("")
+  role                                    PosRole?                 @relation("PosStaff_role", fields: [roleId], references: [id])
+  roleId                                  String?                  @map("role")
+  user                                    User?                    @relation("PosStaff_user", fields: [userId], references: [id])
+  userId                                  String?                  @map("user")
+  pinLookup                               String?
+  pinSetAt                                DateTime?
+  branches                                PosBranch[]              @relation("PosStaff_branches")
+  maxDiscountPercent                      Int?                     @default(0)
+  isActive                                Boolean                  @default(true)
+  createdAt                               DateTime?                @default(now())
+  from_PosStockMovement_staff             PosStockMovement[]       @relation("PosStockMovement_staff")
+  from_PosStockMovement_authorizedBy      PosStockMovement[]       @relation("PosStockMovement_authorizedBy")
+  from_PosShift_staff                     PosShift[]               @relation("PosShift_staff")
+  from_PosShift_closedBy                  PosShift[]               @relation("PosShift_closedBy")
+  from_PosCashMovement_staff              PosCashMovement[]        @relation("PosCashMovement_staff")
+  from_PosCashMovement_authorizedBy       PosCashMovement[]        @relation("PosCashMovement_authorizedBy")
+  from_PosSale_staff                      PosSale[]                @relation("PosSale_staff")
+  from_PosSale_authorizedBy               PosSale[]                @relation("PosSale_authorizedBy")
+  from_PosSale_cancelledBy                PosSale[]                @relation("PosSale_cancelledBy")
+  from_PosCustomerMovement_staff          PosCustomerMovement[]    @relation("PosCustomerMovement_staff")
+  from_PosCustomerMovement_authorizedBy   PosCustomerMovement[]    @relation("PosCustomerMovement_authorizedBy")
+  from_PosLoyaltyEvent_staff              PosLoyaltyEvent[]        @relation("PosLoyaltyEvent_staff")
+  from_PosAiScan_staff                    PosAiScan[]              @relation("PosAiScan_staff")
+  from_PosAiScan_appliedBy                PosAiScan[]              @relation("PosAiScan_appliedBy")
+  from_PosActivity_staff                  PosActivity[]            @relation("PosActivity_staff")
+  from_PosDevice_lastStaff                PosDevice[]              @relation("PosDevice_lastStaff")
+  from_PosServicePayment_staff            PosServicePayment[]      @relation("PosServicePayment_staff")
+  from_PosCardProviderAccount_connectedBy PosCardProviderAccount[] @relation("PosCardProviderAccount_connectedBy")
+  from_PosCardCharge_staff                PosCardCharge[]          @relation("PosCardCharge_staff")
+  from_PosSaleReturn_staff                PosSaleReturn[]          @relation("PosSaleReturn_staff")
+  from_PosSaleReturn_authorizedBy         PosSaleReturn[]          @relation("PosSaleReturn_authorizedBy")
 
   @@unique([companyId, pinLookup])
   @@unique([companyId, userId])
@@ -1751,6 +1765,8 @@ model PosShift {
   from_PosPayment_shift          PosPayment[]          @relation("PosPayment_shift")
   from_PosCustomerMovement_shift PosCustomerMovement[] @relation("PosCustomerMovement_shift")
   from_PosServicePayment_shift   PosServicePayment[]   @relation("PosServicePayment_shift")
+  from_PosCardCharge_shift       PosCardCharge[]       @relation("PosCardCharge_shift")
+  from_PosSaleReturn_shift       PosSaleReturn[]       @relation("PosSaleReturn_shift")
 
   @@unique([openKey])
   @@index([companyId])
@@ -1812,12 +1828,14 @@ model PosSale {
   loyaltyRedeemed            Boolean               @default(false)
   items                      PosSaleItem[]         @relation("PosSaleItem_sale")
   payments                   PosPayment[]          @relation("PosPayment_sale")
+  returnedCents              Int                   @default(0)
   cancelledAt                DateTime?
   cancelReason               String                @default("")
   cancelledBy                PosStaff?             @relation("PosSale_cancelledBy", fields: [cancelledById], references: [id])
   cancelledById              String?               @map("cancelledBy")
   createdAt                  DateTime?             @default(now())
   from_PosStockMovement_sale PosStockMovement[]    @relation("PosStockMovement_sale")
+  from_PosSaleReturn_sale    PosSaleReturn[]       @relation("PosSaleReturn_sale")
 
   @@unique([branchId, folio])
   @@index([companyId])
@@ -1852,6 +1870,7 @@ model PosSaleItem {
   discountCents  Int?         @default(0)
   taxCents       Int?         @default(0)
   lineTotalCents Int
+  returnedMilli  Int          @default(0)
 
   @@index([companyId])
   @@index([saleId])
@@ -1859,23 +1878,32 @@ model PosSaleItem {
 }
 
 model PosPayment {
-  id          String       @id @default(cuid())
-  company     SaasCompany? @relation("PosPayment_company", fields: [companyId], references: [id])
-  companyId   String?      @map("company")
-  sale        PosSale?     @relation("PosPayment_sale", fields: [saleId], references: [id])
-  saleId      String?      @map("sale")
-  shift       PosShift?    @relation("PosPayment_shift", fields: [shiftId], references: [id])
-  shiftId     String?      @map("shift")
-  method      String
-  amountCents Int
-  changeCents Int          @default(0)
-  reference   String       @default("")
-  createdAt   DateTime?    @default(now())
+  id                String       @id @default(cuid())
+  company           SaasCompany? @relation("PosPayment_company", fields: [companyId], references: [id])
+  companyId         String?      @map("company")
+  sale              PosSale?     @relation("PosPayment_sale", fields: [saleId], references: [id])
+  saleId            String?      @map("sale")
+  shift             PosShift?    @relation("PosPayment_shift", fields: [shiftId], references: [id])
+  shiftId           String?      @map("shift")
+  method            String
+  amountCents       Int
+  changeCents       Int          @default(0)
+  reference         String       @default("")
+  provider          String?
+  providerOrderId   String?
+  providerPaymentId String?
+  providerStatus    String?
+  cardLast4         String?
+  cardBrand         String?
+  authorizationCode String?
+  providerResponse  Json?
+  createdAt         DateTime?    @default(now())
 
   @@index([companyId])
   @@index([saleId])
   @@index([shiftId])
   @@index([shiftId, method])
+  @@index([providerOrderId])
 }
 
 model PosCustomer {
@@ -2207,6 +2235,138 @@ model PosServicePayment {
   @@index([staffId])
   @@index([companyId, createdAt])
   @@index([status, nextCheckAt])
+}
+
+model PosCardProviderAccount {
+  id                         String          @id @default(cuid())
+  company                    SaasCompany?    @relation("PosCardProviderAccount_company", fields: [companyId], references: [id])
+  companyId                  String?         @map("company")
+  key                        String          @unique @default("")
+  provider                   String          @default("mercadopago")
+  status                     String          @default("disconnected")
+  providerUserId             String?
+  accountLabel               String?
+  liveMode                   String?         @default("live")
+  accessTokenEnc             String?
+  refreshTokenEnc            String?
+  tokenExpiresAt             DateTime?
+  tokenVersion               Int             @default(0)
+  scope                      String?
+  oauthState                 String?         @unique
+  oauthVerifierEnc           String?
+  oauthStateExpiresAt        DateTime?
+  lastError                  String?
+  connectedAt                DateTime?
+  connectedBy                PosStaff?       @relation("PosCardProviderAccount_connectedBy", fields: [connectedById], references: [id])
+  connectedById              String?         @map("connectedBy")
+  createdAt                  DateTime?       @default(now())
+  updatedAt                  DateTime?       @updatedAt
+  from_PosCardCharge_account PosCardCharge[] @relation("PosCardCharge_account")
+
+  @@index([companyId])
+  @@index([providerUserId])
+  @@index([connectedById])
+}
+
+model PosCardCharge {
+  id                            String                  @id @default(cuid())
+  company                       SaasCompany?            @relation("PosCardCharge_company", fields: [companyId], references: [id])
+  companyId                     String?                 @map("company")
+  account                       PosCardProviderAccount? @relation("PosCardCharge_account", fields: [accountId], references: [id])
+  accountId                     String?                 @map("account")
+  provider                      String                  @default("mercadopago")
+  branch                        PosBranch?              @relation("PosCardCharge_branch", fields: [branchId], references: [id])
+  branchId                      String?                 @map("branch")
+  register                      PosRegister?            @relation("PosCardCharge_register", fields: [registerId], references: [id])
+  registerId                    String?                 @map("register")
+  shift                         PosShift?               @relation("PosCardCharge_shift", fields: [shiftId], references: [id])
+  shiftId                       String?                 @map("shift")
+  staff                         PosStaff?               @relation("PosCardCharge_staff", fields: [staffId], references: [id])
+  staffId                       String?                 @map("staff")
+  terminalId                    String                  @default("")
+  clientUuid                    String                  @default("")
+  attemptKey                    String                  @default("")
+  saleId                        String                  @unique @default("")
+  amountCents                   Int
+  saleTotalCents                Int
+  status                        String                  @default("pending")
+  providerOrderId               String?                 @unique
+  providerPaymentId             String?
+  providerStatus                String?
+  providerStatusDetail          String?
+  cardLast4                     String?
+  cardBrand                     String?
+  cardType                      String?
+  installments                  Int?
+  authorizationCode             String?
+  message                       String?
+  cancelRequested               Boolean                 @default(false)
+  checkout                      Json?
+  providerRequest               Json?
+  providerResponse              Json?
+  providerLog                   Json?
+  finalizeAttempts              Int                     @default(0)
+  refundedCents                 Int                     @default(0)
+  lastCheckedAt                 DateTime?
+  expiresAt                     DateTime?
+  resolvedAt                    DateTime?
+  createdAt                     DateTime?               @default(now())
+  updatedAt                     DateTime?               @updatedAt
+  from_PosSaleReturn_cardCharge PosSaleReturn[]         @relation("PosSaleReturn_cardCharge")
+
+  @@unique([companyId, attemptKey])
+  @@index([companyId])
+  @@index([accountId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([shiftId])
+  @@index([staffId])
+  @@index([companyId, createdAt])
+  @@index([registerId, status])
+  @@index([shiftId, status])
+  @@index([companyId, clientUuid])
+}
+
+model PosSaleReturn {
+  id               String         @id @default(cuid())
+  company          SaasCompany?   @relation("PosSaleReturn_company", fields: [companyId], references: [id])
+  companyId        String?        @map("company")
+  sale             PosSale?       @relation("PosSaleReturn_sale", fields: [saleId], references: [id])
+  saleId           String?        @map("sale")
+  shift            PosShift?      @relation("PosSaleReturn_shift", fields: [shiftId], references: [id])
+  shiftId          String?        @map("shift")
+  branch           PosBranch?     @relation("PosSaleReturn_branch", fields: [branchId], references: [id])
+  branchId         String?        @map("branch")
+  register         PosRegister?   @relation("PosSaleReturn_register", fields: [registerId], references: [id])
+  registerId       String?        @map("register")
+  staff            PosStaff?      @relation("PosSaleReturn_staff", fields: [staffId], references: [id])
+  staffId          String?        @map("staff")
+  authorizedBy     PosStaff?      @relation("PosSaleReturn_authorizedBy", fields: [authorizedById], references: [id])
+  authorizedById   String?        @map("authorizedBy")
+  cardCharge       PosCardCharge? @relation("PosSaleReturn_cardCharge", fields: [cardChargeId], references: [id])
+  cardChargeId     String?        @map("cardCharge")
+  reason           String         @default("")
+  totalCents       Int
+  refundMethod     String
+  status           String         @default("done")
+  items            Json?          @default("[]")
+  providerRefundId String?
+  providerStatus   String?
+  providerResponse Json?
+  message          String?
+  createdAt        DateTime?      @default(now())
+  updatedAt        DateTime?      @updatedAt
+
+  @@index([companyId])
+  @@index([saleId])
+  @@index([shiftId])
+  @@index([branchId])
+  @@index([registerId])
+  @@index([staffId])
+  @@index([authorizedById])
+  @@index([cardChargeId])
+  @@index([shiftId, refundMethod])
+  @@index([companyId, createdAt])
 }
 
 model SaasPayment {

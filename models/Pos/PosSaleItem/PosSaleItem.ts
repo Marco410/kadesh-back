@@ -32,5 +32,7 @@ export default list({
     discountCents: integer({ defaultValue: 0 }),
     taxCents: integer({ defaultValue: 0 }),
     lineTotalCents: integer({ validation: { isRequired: true } }),
+    /** Quantity already returned (devoluciones), in thousandths; never more than `quantityMilli`. */
+    returnedMilli: integer({ defaultValue: 0, validation: { isRequired: true }, graphql: { omit: { create: true, update: true } } }),
   },
 });

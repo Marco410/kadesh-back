@@ -18,7 +18,8 @@ import { loadTicket, type PosTicket } from "../../../../utils/pos/tickets";
  * customer's balance goes down by what that sale charged, with a `cancellation` account movement.
  * A loyalty stamp the sale gave is taken back (and the day freed for another visit), a reward it
  * used is given back, with a `void` event on the card. Without `sale.cancel`, a
- * supervisor PIN.
+ * supervisor PIN. A sale charged on the card terminal, or with returns, is not cancelled: its
+ * money and stock go back through posReturnSale.
  *
  * Queries: actor 1, sale 1, statement 1, ticket 1.
  */
@@ -43,6 +44,7 @@ s AS (
   UPDATE "PosSale"
   SET "status" = 'cancelled', "cancelledAt" = now(), "cancelReason" = $3::text, "cancelledBy" = $4::text
   WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'paid'
+    AND "returnedCents" = 0
     AND EXISTS (SELECT 1 FROM lockshift)
   RETURNING "id", "branch", "shift"
 ),
@@ -154,12 +156,27 @@ const resolver = {
     const sale = unwrap(
       await prisma.posSale.findFirst({
         where: { id: saleId, companyId: actor.companyId },
-        select: { id: true, folio: true, status: true, branchId: true, totalCents: true, shift: { select: { status: true } } },
+        select: {
+          id: true,
+          folio: true,
+          status: true,
+          branchId: true,
+          totalCents: true,
+          returnedCents: true,
+          shift: { select: { status: true } },
+          payments: { where: { provider: { not: null } }, select: { id: true }, take: 1 },
+        },
       }),
     ) as any;
     if (!sale) throw posRuleError("No encontramos esa venta.", "no_sale");
     if (sale.branchId) requireBranch(actor, sale.branchId);
     if (sale.status !== "paid") throw posRuleError("Esta venta ya estaba cancelada.", "already_cancelled");
+    // Money charged on the terminal only goes back with a refund, and a return already put
+    // products back: both are handled by «Devolver», never by cancelling the whole sale.
+    if (sale.payments?.length) {
+      throw posRuleError("Esta venta se cobró en la terminal Mercado Pago: usa «Devolver productos» para regresar el dinero a la tarjeta.", "card_paid");
+    }
+    if (sale.returnedCents > 0) throw posRuleError("Esta venta ya tiene devoluciones: devuelve el resto con «Devolver productos».", "has_returns");
     if (sale.shift?.status !== POS_SHIFT_STATUS.OPEN) {
       throw posRuleError("El turno de esta venta ya se cerró: regístrala como devolución.", "shift_closed");
     }
@@ -175,7 +192,7 @@ const resolver = {
     const result = unwrap(
       await prisma.$queryRawUnsafe(CANCEL_SQL, sale.id, actor.companyId, cleanReason, actor.staffId, authorizedById),
     ) as any[];
-    if (!result[0]) throw posRuleError("Esta venta ya estaba cancelada.", "already_cancelled");
+    if (!result[0]) throw posRuleError("Esta venta ya estaba cancelada o tuvo una devolución hace un momento.", "already_cancelled");
 
     void logActivity(context, {
       type: ACTIVITY_EVENT.POS_SALE_CANCELLED,
