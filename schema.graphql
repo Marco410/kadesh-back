@@ -18054,6 +18054,7 @@ type Query {
   passwordResetTokenStatus(token: String!): String!
   myAccountHasPassword: Boolean!
   petReunionStories(take: Int): [PetReunionStory!]!
+  petHomeCases(take: Int, skip: Int, storiesFirst: Boolean): PetHomeCasesResult!
   petEventsFeed(input: PetEventsFeedInput!): PetEventsFeedResult!
   petEventFacets: [PetEventStateFacet!]!
   adminPetEventAlertPreview(id: ID!): PetEventAlertPreview
@@ -22642,6 +22643,32 @@ type PetReunionStory {
   city: String
   state: String
   coverUrl: String
+}
+
+type PetHomeCase {
+  id: ID!
+  slug: String
+
+  """Nombre, o la descripción («Perra café») si no se sabe."""
+  displayName: String!
+
+  """reunited | adopted | other_home"""
+  outcome: String!
+  closedAt: String
+
+  """
+  Solo con storyConsent. Recortada a 280 caracteres, sin teléfonos, correos ni enlaces.
+  """
+  story: String
+  city: String
+  state: String
+  coverUrl: String
+}
+
+type PetHomeCasesResult {
+  """Todos los casos cerrados con hogar (sin repetidos unidos a otro)."""
+  total: Int!
+  cases: [PetHomeCase!]!
 }
 
 type RescueAlly {
