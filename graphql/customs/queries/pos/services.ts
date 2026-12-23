@@ -20,7 +20,9 @@ import {
   reconcileOnRead,
   requireServicesOn,
   servicesAvailable,
+  depositInfo,
 } from "../../../../utils/pos/servicePayments";
+import { readServiceRequest } from "../../../../utils/pos/serviceRequest";
 import { storeOf } from "../../../../utils/servicePayments/core";
 import { getServiceCatalog, getServiceProvider } from "../../../../utils/servicePayments/provider";
 import { isDayString, localDayRange, localToday } from "../../../../utils/pos/time";
@@ -52,6 +54,8 @@ const typeDefs = `
 
 const definition = `
   posServiceSettings: PosServiceAccountInfo!
+  "The request to turn services on (services.manage)."
+  posServiceRequest: PosServiceRequestInfo!
   posServiceBalance: PosServiceBalance!
   posServiceCatalog: [PosServiceProduct!]!
   posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
@@ -141,6 +145,7 @@ const resolver = {
     return {
       active,
       storeReference: active ? account.storeReference : null,
+      ...(active ? depositInfo(account) : {}),
       rechargeCommissionBps: account.rechargeCommissionBps,
       billFeeCents: account.billFeeCents,
       lowRechargesCents: account.lowRechargesCents,
@@ -148,6 +153,13 @@ const resolver = {
       billProviderCostCents: POS_SERVICE_BILL_PROVIDER_COST_CENTS,
       canManage: actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE),
     };
+  },
+
+  posServiceRequest: async (_root: unknown, _args: unknown, context: KeystoneContext) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el dueño o un gerente ven la solicitud de servicios.");
+    await assertPosReadable(context, actor.companyId);
+    return readServiceRequest(context, actor);
   },
 
   posServiceBalance: async (_root: unknown, _args: unknown, context: KeystoneContext) => {

@@ -3,6 +3,7 @@ import {
   POS_ACTIVITY,
   POS_SERVICE_ATTEMPTS_PER_MINUTE,
   POS_SERVICE_MAX_FEE_CENTS,
+  POS_SERVICE_REQUEST_ATTEMPTS,
   POS_SHIFT_STATUS,
 } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
@@ -13,6 +14,7 @@ import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import {
   balanceInfo,
   clearServiceAccountCache,
+  depositInfo,
   loadPaymentNames,
   paymentInfo,
   prismaServicePaymentRepo,
@@ -21,6 +23,7 @@ import {
   requireServicesOn,
   toServiceError,
 } from "../../../../utils/pos/servicePayments";
+import { notifyServiceRequest, saveServiceRequest } from "../../../../utils/pos/serviceRequest";
 import {
   findProduct,
   refreshServicePayment,
@@ -68,9 +71,12 @@ const definition = `
   "Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is."
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
+  "Asks Kadesh to turn services on, or corrects the name of a request still open. The email is the signed-in account's."
+  posRequestServices(fullName: String!): PosServiceRequestInfo!
 `;
 
 const attemptsPerCompany = createRateLimiter(POS_SERVICE_ATTEMPTS_PER_MINUTE);
+const requestsPerCompany = createRateLimiter(POS_SERVICE_REQUEST_ATTEMPTS);
 const UUID_RE = /^[0-9a-zA-Z-]{8,64}$/;
 
 function requireProvider(): ServicePaymentProvider {
@@ -185,6 +191,24 @@ const resolver = {
     return paymentResult(context, actor, row);
   },
 
+  posRequestServices: async (_root: unknown, { fullName }: { fullName: string }, context: KeystoneContext) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el dueño o un gerente piden activar servicios y recargas.");
+    await assertPosWritable(context, actor.companyId);
+    if (!requestsPerCompany.hit(actor.companyId).ok) throw posRuleError("Demasiados intentos. Espera unos minutos.", "rate_limited");
+    const { request, isNew, accountId } = await saveServiceRequest(context, actor, fullName);
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SERVICES_REQUESTED,
+      summary: isNew ? "Pidió activar servicios y recargas" : "Corrigió la solicitud de servicios y recargas",
+      entityType: "PosServiceAccount",
+      entityId: accountId,
+    });
+    if (isNew) {
+      void notifyServiceRequest(context, { companyId: actor.companyId, accountId, fullName: request.fullName, email: request.email });
+    }
+    return request;
+  },
+
   posSaveServiceSettings: async (
     _root: unknown,
     { input }: { input: { billFeeCents: number; lowRechargesCents: number; lowServicesCents: number } },
@@ -221,6 +245,7 @@ const resolver = {
     return {
       active: true,
       storeReference: account.storeReference,
+      ...depositInfo(account),
       rechargeCommissionBps: account.rechargeCommissionBps,
       ...input,
       billProviderCostCents: 700,

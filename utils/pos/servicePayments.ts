@@ -44,11 +44,23 @@ export const POS_SERVICE_TYPEDEFS = `
     lowServices: Boolean!
   }
 
+  type PosDepositAccount {
+    bank: String!
+    holder: String!
+    clabe: String!
+  }
+
   type PosServiceAccountInfo {
     "Services are on for this business."
     active: Boolean!
     "The store's reference with RNP: the concept of its deposits."
     storeReference: String
+    "What goes in the concept of its deposits: the portal's bank reference, or the store's reference."
+    depositReference: String
+    "Where it transfers to top up its recharges balance. Null until Kadesh types it."
+    rechargesDeposit: PosDepositAccount
+    "Where it transfers to top up its services balance."
+    servicesDeposit: PosDepositAccount
     rechargeCommissionBps: Int!
     billFeeCents: Int!
     lowRechargesCents: Int!
@@ -57,6 +69,20 @@ export const POS_SERVICE_TYPEDEFS = `
     billProviderCostCents: Int!
     "The person may change the fee, the commission and the alerts (services.manage)."
     canManage: Boolean!
+  }
+
+  "The business's request to turn services on, and how it is going."
+  type PosServiceRequestInfo {
+    "none | requested | in_review | active | paused"
+    state: String!
+    requestedAt: String
+    reviewStartedAt: String
+    activatedAt: String
+    "Who asked, as saved with the request; before it, the signed-in account's own name and email."
+    fullName: String!
+    email: String!
+    "The register can charge services now. False while active when the provider's reference or key is missing."
+    canCharge: Boolean!
   }
 
   "A service payment as the register and the panel read it. Not the generated PosServicePayment list type, which has other fields."
@@ -122,14 +148,23 @@ export function clearServiceAccountCache(companyId?: string | null): void {
 }
 
 /**
- * A business's services settings as stored, or the defaults when it has no row yet: services are on
- * for every business unless Kadesh's team turns them off. `id` is null until the first save, and
+ * A business's services settings as stored, or the defaults when it has no row yet. Services are
+ * locked until Kadesh activates the store (`activatedAt`). `id` is null until the first save, and
  * `storeReference` and `apiKeyEnc` are null until Kadesh types what RNP gave the store. The cache
  * keeps the API key encrypted: it is decrypted only for a call (`withCredentials`).
  */
 export type StoredServiceAccount = Omit<ServiceAccount, "storeReference" | "apiKey"> & {
   storeReference: string | null;
   apiKeyEnc: string | null;
+  /** The store's deposits: the concept and the two accounts it transfers to. */
+  portalBankReference: string | null;
+  depositRechargesBank: string | null;
+  depositRechargesHolder: string | null;
+  depositRechargesClabe: string | null;
+  depositServicesBank: string | null;
+  depositServicesHolder: string | null;
+  depositServicesClabe: string | null;
+  activatedAt: Date | null;
 };
 
 export const DEFAULT_SERVICE_ACCOUNT = {
@@ -140,9 +175,39 @@ export const DEFAULT_SERVICE_ACCOUNT = {
   lowServicesCents: 100_000,
 } as const;
 
-/** On for this business and a provider is configured on this server. */
-export function servicesAvailable(account: Pick<StoredServiceAccount, "isActive">): boolean {
-  return account.isActive && getServiceProvider() !== null;
+/** Activated by Kadesh, not paused, and a provider is configured on this server. */
+export function servicesAvailable(account: Pick<StoredServiceAccount, "isActive" | "activatedAt">): boolean {
+  return !!account.activatedAt && account.isActive && getServiceProvider() !== null;
+}
+
+const DEPOSIT_SELECT = {
+  portalBankReference: true,
+  depositRechargesBank: true,
+  depositRechargesHolder: true,
+  depositRechargesClabe: true,
+  depositServicesBank: true,
+  depositServicesHolder: true,
+  depositServicesClabe: true,
+} as const;
+
+const NO_DEPOSIT = {
+  portalBankReference: null,
+  depositRechargesBank: null,
+  depositRechargesHolder: null,
+  depositRechargesClabe: null,
+  depositServicesBank: null,
+  depositServicesHolder: null,
+  depositServicesClabe: null,
+};
+
+/** How the store deposits, as its own people see it. */
+export function depositInfo(account: StoredServiceAccount) {
+  const view = (bank: string | null, holder: string | null, clabe: string | null) => (bank && holder && clabe ? { bank, holder, clabe } : null);
+  return {
+    depositReference: account.portalBankReference || account.storeReference,
+    rechargesDeposit: view(account.depositRechargesBank, account.depositRechargesHolder, account.depositRechargesClabe),
+    servicesDeposit: view(account.depositServicesBank, account.depositServicesHolder, account.depositServicesClabe),
+  };
 }
 
 export async function loadServiceAccount(context: KeystoneContext, companyId: string): Promise<StoredServiceAccount> {
@@ -155,6 +220,8 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
         id: true,
         storeReference: true,
         apiKeyEnc: true,
+        ...DEPOSIT_SELECT,
+        activatedAt: true,
         isActive: true,
         rechargeCommissionBps: true,
         billFeeCents: true,
@@ -165,7 +232,7 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
   ) as Omit<StoredServiceAccount, "companyId"> | null;
   const account: StoredServiceAccount = row
     ? { ...row, companyId, storeReference: row.storeReference?.trim() || null, apiKeyEnc: row.apiKeyEnc || null }
-    : { id: null, companyId, storeReference: null, apiKeyEnc: null, ...DEFAULT_SERVICE_ACCOUNT };
+    : { id: null, companyId, storeReference: null, apiKeyEnc: null, activatedAt: null, ...NO_DEPOSIT, ...DEFAULT_SERVICE_ACCOUNT };
   if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.clear();
   accountCache.set(companyId, { at: Date.now(), account });
   return account;
@@ -187,7 +254,7 @@ export async function requireServicesOn(context: KeystoneContext, companyId: str
  * which business.
  */
 export function withCredentials(account: StoredServiceAccount): ServiceAccount | null {
-  const { apiKeyEnc, ...rest } = account;
+  const { apiKeyEnc, activatedAt: _activatedAt, ...rest } = account;
   if (getServiceProvider() instanceof MockProvider) {
     return { ...rest, storeReference: account.storeReference ?? `MOCK-${account.companyId}`, apiKey: null };
   }

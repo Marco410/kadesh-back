@@ -37,7 +37,7 @@ const typeDefs = `
   type AdminAttentionItem {
     companyId: ID!
     companyName: String!
-    """trial_ending | trial_expired | past_due | unpaid | no_credits | sync_failures | checkout_failed | inactive | churn_risk | upsell | app_errors"""
+    """trial_ending | trial_expired | past_due | unpaid | no_credits | sync_failures | checkout_failed | inactive | churn_risk | upsell | app_errors | services_request"""
     reason: String!
     detail: String
     """high | medium | low"""
@@ -376,6 +376,30 @@ const resolver = {
         detail: `${row._count._all} errores en el panel en 24 h`,
         severity: "medium",
         at: toIso(row._max.createdAt),
+      });
+    }
+
+    // Kadesh POS: stores waiting for the team to turn services and top-ups on. Oldest first.
+    const serviceRequests: Array<{ companyId: string | null; requestedAt: Date | null; reviewStartedAt: Date | null; company: { name: string } | null }> =
+      await optionalRead(
+        () =>
+          prisma.posServiceAccount.findMany({
+            where: { requestedAt: { not: null }, activatedAt: null },
+            orderBy: { requestedAt: "asc" },
+            take: ATTENTION_LIMIT,
+            select: { companyId: true, requestedAt: true, reviewStartedAt: true, company: { select: { name: true } } },
+          }),
+        [],
+      );
+    for (const row of Array.isArray(serviceRequests) ? serviceRequests : []) {
+      if (!row.companyId || !row.requestedAt) continue;
+      attention.push({
+        companyId: row.companyId,
+        companyName: row.company?.name ?? "Empresa",
+        reason: "services_request",
+        detail: `${row.reviewStartedAt ? "En trámite" : "Sin atender"} · la envió el ${formatDay(row.requestedAt)}`,
+        severity: row.reviewStartedAt ? "medium" : "high",
+        at: toIso(row.requestedAt),
       });
     }
 

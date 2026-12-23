@@ -375,6 +375,7 @@ export const POS_ACTIVITY = {
   LOYALTY_ADJUSTED: { key: "loyalty.adjusted", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
   // Services and top-ups (RNP)
   SERVICE_PAYMENT_REVIEW: { key: "services.payment_review", category: POS_ACTIVITY_CATEGORY.CASH },
+  SERVICES_REQUESTED: { key: "services.requested", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   SERVICE_SETTINGS_CHANGED: { key: "services.settings_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   // Card terminal (Mercado Pago)
   CARD_ACCOUNT_CONNECTED: { key: "card.account_connected", category: POS_ACTIVITY_CATEGORY.SETTINGS },
@@ -458,6 +459,8 @@ export const POS_SERVICE_CATALOG_TTL_MS = 60 * 60_000;
 export const POS_SERVICE_PAGE_TAKE = 50;
 export const POS_SERVICE_EXPORT_MAX_ROWS = 5000;
 /** Debt lookups and sales per register (a script cannot drain a balance or hammer the provider). */
+/** Requests to turn services on, per business (the first one and its corrections). */
+export const POS_SERVICE_REQUEST_ATTEMPTS = { limit: 5, windowMs: 10 * 60_000 };
 export const POS_SERVICE_ATTEMPTS_PER_MINUTE = { limit: 20, windowMs: 60_000 };
 
 /* ---------- Card payments through a connected terminal (Mercado Pago Point) ---------- */

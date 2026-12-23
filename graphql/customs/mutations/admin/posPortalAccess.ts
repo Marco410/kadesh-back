@@ -5,7 +5,8 @@ import { isPlatformAdmin } from "../../../../utils/access/tenant";
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { decrypt, encrypt } from "../../../../utils/helpers/encryption";
 import { unwrap } from "../../../../utils/pos/errors";
-import { DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
+import { clearServiceAccountCache, DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
+import { notifyServicesActivated } from "../../../../utils/pos/serviceRequest";
 
 /**
  * A store's sign-in to the top-ups portal, from Negocios → empresa → Kadesh POS. Platform admins
@@ -15,6 +16,10 @@ import { DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
  * The password is encrypted before it is written. Saving never returns it; reading it back is a
  * separate mutation, one store at a time, so that every view leaves a trace. The password is never
  * logged or put in an error.
+ *
+ * The three values together activate services and top-ups in the store's POS (`activatedAt`);
+ * removing any of them locks it again. Activating tells the store in its POS bell. `adminStartPosServiceReview` tells the store that its
+ * request is being worked on.
  */
 
 const typeDefs = `
@@ -24,6 +29,9 @@ const typeDefs = `
     portalUsername: String
     portalBankReference: String
     portalPasswordSetAt: String
+    reviewStartedAt: String
+    "Services are unlocked in the store's POS since then. Null = locked."
+    activatedAt: String
   }
 
   input AdminPosPortalAccessInput {
@@ -40,12 +48,15 @@ const typeDefs = `
   type Mutation {
     adminSavePosPortalAccess(input: AdminPosPortalAccessInput!): AdminPosPortalAccess!
     adminRevealPosPortalPassword(companyId: ID!): String!
+    adminStartPosServiceReview(companyId: ID!): AdminPosPortalAccess!
   }
 `;
 
 const definition = `
   adminSavePosPortalAccess(input: AdminPosPortalAccessInput!): AdminPosPortalAccess!
   adminRevealPosPortalPassword(companyId: ID!): String!
+  "Marks the store's request as being worked on."
+  adminStartPosServiceReview(companyId: ID!): AdminPosPortalAccess!
 `;
 
 const MAX_USERNAME = 120;
@@ -65,6 +76,8 @@ type Row = {
   portalUsername: string | null;
   portalBankReference: string | null;
   portalPasswordSetAt: Date | null;
+  reviewStartedAt: Date | null;
+  activatedAt: Date | null;
 };
 
 const SELECT = {
@@ -72,7 +85,20 @@ const SELECT = {
   portalUsername: true,
   portalBankReference: true,
   portalPasswordSetAt: true,
+  reviewStartedAt: true,
+  activatedAt: true,
 } as const;
+
+function view(row: Row) {
+  return {
+    id: row.id,
+    portalUsername: row.portalUsername,
+    portalBankReference: row.portalBankReference,
+    portalPasswordSetAt: row.portalPasswordSetAt?.toISOString() ?? null,
+    reviewStartedAt: row.reviewStartedAt?.toISOString() ?? null,
+    activatedAt: row.activatedAt?.toISOString() ?? null,
+  };
+}
 
 function fail(message: string, code = "BAD_USER_INPUT"): never {
   throw new GraphQLError(message, { extensions: { code } });
@@ -117,10 +143,18 @@ const resolver = {
       passwordData = { portalPasswordEnc: null, portalPasswordSetAt: null };
     }
 
+    const hasPassword = !!password || (!!current?.portalPasswordSetAt && !input.removePassword);
+    const complete = !!username && !!bankReference && hasPassword;
+    const activates = complete && !current?.activatedAt;
+    const locks = !complete && !!current?.activatedAt;
     const data = {
       portalUsername: username || null,
       portalBankReference: bankReference || null,
       ...passwordData,
+      ...(current?.reviewStartedAt ? {} : { reviewStartedAt: new Date() }),
+      // Activating also undoes an old pause: the store has to see it on.
+      ...(activates ? { activatedAt: new Date(), isActive: true } : {}),
+      ...(locks ? { activatedAt: null } : {}),
     };
     let row: Row;
     try {
@@ -139,7 +173,12 @@ const resolver = {
       fail("No se pudo guardar. Intenta de nuevo.", "INTERNAL_SERVER_ERROR");
     }
 
+    clearServiceAccountCache(companyId);
+    if (activates) void notifyServicesActivated(context, companyId);
+
     const changes: string[] = [];
+    if (activates) changes.push("activó servicios y recargas");
+    if (locks) changes.push("bloqueó servicios y recargas");
     if (username !== (current?.portalUsername ?? "")) changes.push(username ? "cambió el usuario" : "quitó el usuario");
     if (password) changes.push(current?.portalPasswordSetAt ? "cambió la contraseña" : "guardó la contraseña");
     else if (input.removePassword && current?.portalPasswordSetAt) changes.push("quitó la contraseña");
@@ -157,12 +196,33 @@ const resolver = {
       });
     }
 
-    return {
-      id: row.id,
-      portalUsername: row.portalUsername,
-      portalBankReference: row.portalBankReference,
-      portalPasswordSetAt: row.portalPasswordSetAt?.toISOString() ?? null,
-    };
+    return view(row);
+  },
+
+  adminStartPosServiceReview: async (_root: unknown, { companyId }: { companyId: string }, context: KeystoneContext) => {
+    requirePlatformAdmin(context);
+    const prisma = context.sudo().prisma as any;
+    // Only an open request moves forward: a second click or an activated store changes nothing.
+    const { count } = unwrap(
+      await prisma.posServiceAccount.updateMany({
+        where: { key: companyId, requestedAt: { not: null }, reviewStartedAt: null, activatedAt: null },
+        data: { reviewStartedAt: new Date() },
+      }),
+    ) as { count: number };
+    const row = unwrap(
+      await prisma.posServiceAccount.findUnique({ where: { key: companyId }, select: { ...SELECT, company: { select: { name: true } } } }),
+    ) as (Row & { company: { name: string } | null }) | null;
+    if (!row) fail("Esta empresa no ha enviado su solicitud.");
+    if (count) {
+      void logActivity(context, {
+        type: ACTIVITY_EVENT.ADMIN_POS_PORTAL_ACCESS_CHANGED,
+        companyId,
+        entityType: "PosServiceAccount",
+        entityId: row.id,
+        summary: `Puso en trámite servicios y recargas de ${row.company?.name ?? "una tienda"}`,
+      });
+    }
+    return view(row);
   },
 
   adminRevealPosPortalPassword: async (_root: unknown, { companyId }: { companyId: string }, context: KeystoneContext) => {

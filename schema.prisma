@@ -2199,6 +2199,17 @@ model PosServiceAccount {
   portalPasswordEnc              String?
   portalPasswordSetAt            DateTime?
   portalBankReference            String?
+  depositRechargesBank           String?
+  depositRechargesHolder         String?
+  depositRechargesClabe          String?
+  depositServicesBank            String?
+  depositServicesHolder          String?
+  depositServicesClabe           String?
+  requestedAt                    DateTime?
+  requestName                    String?
+  requestEmail                   String?
+  reviewStartedAt                DateTime?
+  activatedAt                    DateTime?
   isActive                       Boolean             @default(true)
   rechargeCommissionBps          Int                 @default(0)
   billFeeCents                   Int                 @default(1000)

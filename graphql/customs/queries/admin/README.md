@@ -34,6 +34,7 @@ KPIs de Inicio: empresas por estado, pruebas por vencer (≤3 días), pagos con 
 
 | `reason` | Cuándo |
 |---|---|
+| `services_request` | Tienda del POS que pidió servicios y recargas y sigue sin activar (alta si nadie la atiende, media si está en trámite) |
 | `past_due`, `unpaid` | Estado vigente con problema de pago |
 | `trial_expired` | Prueba terminada sin pasar a pago |
 | `trial_ending` | Prueba que vence en ≤3 días |

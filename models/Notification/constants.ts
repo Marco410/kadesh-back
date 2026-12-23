@@ -1,12 +1,14 @@
-/** Producto al que pertenece una notificación (Kadesh Pet o Kadesh Negocios). */
+/** Producto en cuya campana sale una notificación (Kadesh Pet, Kadesh Negocios o Kadesh POS). */
 export const NOTIFICATION_PRODUCT = {
   PET: "pet",
   SAAS: "saas",
+  POS: "pos",
 } as const;
 
 export const NOTIFICATION_PRODUCT_OPTIONS = [
   { label: "Kadesh Pet", value: NOTIFICATION_PRODUCT.PET },
   { label: "Kadesh Negocios", value: NOTIFICATION_PRODUCT.SAAS },
+  { label: "Kadesh POS", value: NOTIFICATION_PRODUCT.POS },
 ];
 
 /**
@@ -111,6 +113,10 @@ export const NOTIFICATION_TYPE = {
   DONATION_ADMIN_RECEIVED: "donation.admin_received",
   /** Someone asked for a free diagnosis on kadesh.com.mx/servicios. Goes to platform admins. */
   SERVICES_DIAGNOSIS_REQUESTED: "services.diagnosis_requested",
+  /** Kadesh POS: a business asked to turn services and top-ups on. Goes to platform admins. */
+  POS_SERVICES_REQUESTED: "pos.services_requested",
+  /** Kadesh POS: Kadesh activated services and top-ups. Goes to the store's owner and managers. */
+  POS_SERVICES_ACTIVATED: "pos.services_activated",
 } as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPE)[keyof typeof NOTIFICATION_TYPE];

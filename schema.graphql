@@ -9465,6 +9465,17 @@ type PosServiceAccount {
   portalUsername: String
   portalPasswordSetAt: DateTime
   portalBankReference: String
+  depositRechargesBank: String
+  depositRechargesHolder: String
+  depositRechargesClabe: String
+  depositServicesBank: String
+  depositServicesHolder: String
+  depositServicesClabe: String
+  requestedAt: DateTime
+  requestName: String
+  requestEmail: String
+  reviewStartedAt: DateTime
+  activatedAt: DateTime
   isActive: Boolean
   rechargeCommissionBps: Int
   billFeeCents: Int
@@ -9492,6 +9503,17 @@ input PosServiceAccountWhereInput {
   portalUsername: StringNullableFilter
   portalPasswordSetAt: DateTimeNullableFilter
   portalBankReference: StringNullableFilter
+  depositRechargesBank: StringNullableFilter
+  depositRechargesHolder: StringNullableFilter
+  depositRechargesClabe: StringNullableFilter
+  depositServicesBank: StringNullableFilter
+  depositServicesHolder: StringNullableFilter
+  depositServicesClabe: StringNullableFilter
+  requestedAt: DateTimeNullableFilter
+  requestName: StringNullableFilter
+  requestEmail: StringNullableFilter
+  reviewStartedAt: DateTimeNullableFilter
+  activatedAt: DateTimeNullableFilter
   isActive: BooleanFilter
   rechargeCommissionBps: IntFilter
   billFeeCents: IntFilter
@@ -9510,6 +9532,17 @@ input PosServiceAccountOrderByInput {
   portalUsername: OrderDirection
   portalPasswordSetAt: OrderDirection
   portalBankReference: OrderDirection
+  depositRechargesBank: OrderDirection
+  depositRechargesHolder: OrderDirection
+  depositRechargesClabe: OrderDirection
+  depositServicesBank: OrderDirection
+  depositServicesHolder: OrderDirection
+  depositServicesClabe: OrderDirection
+  requestedAt: OrderDirection
+  requestName: OrderDirection
+  requestEmail: OrderDirection
+  reviewStartedAt: OrderDirection
+  activatedAt: OrderDirection
   isActive: OrderDirection
   rechargeCommissionBps: OrderDirection
   billFeeCents: OrderDirection
@@ -17426,6 +17459,9 @@ type Mutation {
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
   adminSavePosPortalAccess(input: AdminPosPortalAccessInput!): AdminPosPortalAccess!
   adminRevealPosPortalPassword(companyId: ID!): String!
+
+  """Marks the store's request as being worked on."""
+  adminStartPosServiceReview(companyId: ID!): AdminPosPortalAccess!
   adminSetCompanySuspension(companyId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminSetUserSuspension(userId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminRevokeSessions(userId: ID, companyId: ID): AdminControlResult!
@@ -17553,6 +17589,11 @@ type Mutation {
   """
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
+
+  """
+  Asks Kadesh to turn services on, or corrects the name of a request still open. The email is the signed-in account's.
+  """
+  posRequestServices(fullName: String!): PosServiceRequestInfo!
   posCardConnectUrl: String!
   posCardDisconnect: PosCardAccountInfo!
   posCardSetTerminalIntegrated(terminalId: String!): Boolean!
@@ -17566,6 +17607,9 @@ type Mutation {
   """How many products changed."""
   posApplyVatRate(input: PosApplyVatRateInput!): Int!
   posSavePaymentMethods(input: PosPaymentMethodsInput!): PosBusinessInfo!
+
+  """Returns how many are still unread."""
+  posMarkNoticesRead(id: ID): Int!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -17609,6 +17653,9 @@ type Mutation {
   publishRescuePet(petId: ID!, status: String!, location: PetLastSeenLocationInput, notes: String): PublishRescuePetResult!
   completeRescueAdoption(petId: ID!, email: String!): CompleteRescueAdoptionResult!
   deleteWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String): DeleteWhatsAppConversationResult!
+
+  """Returns the id of the store's services account."""
+  adminSavePosDepositAccounts(input: AdminPosDepositAccountsInput!): ID!
   adminAdjustPaws(userId: ID!, amount: Int!, reason: String!): AdminOpsActionResult!
   adminReviewStoreTransfer(orderId: ID!, approve: Boolean!, note: String): AdminStoreActionResult!
   adminUpdateStoreShipment(shipmentId: ID!, input: AdminStoreShipmentInput!): AdminStoreActionResult!
@@ -18234,6 +18281,9 @@ type Query {
   posActivityLog(staffId: ID, category: String, branchId: ID, deviceId: ID, days: Int, take: Int, skip: Int): PosActivityPage!
   posDeviceList: [PosDeviceInfo!]!
   posServiceSettings: PosServiceAccountInfo!
+
+  """The request to turn services on (services.manage)."""
+  posServiceRequest: PosServiceRequestInfo!
   posServiceBalance: PosServiceBalance!
   posServiceCatalog: [PosServiceProduct!]!
   posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
@@ -18245,6 +18295,8 @@ type Query {
   posReturnsOfSale(saleId: ID!): [PosSaleReturnView!]!
   posVatReport(from: String!, to: String!): [PosVatReportRow!]!
   posLiveMonitor(branchId: ID!): PosLiveMonitor!
+  posUnreadNotices: Int!
+  posNotices(take: Int): [PosNotice!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -19829,12 +19881,31 @@ type PosServiceBalance {
   lowServices: Boolean!
 }
 
+type PosDepositAccount {
+  bank: String!
+  holder: String!
+  clabe: String!
+}
+
 type PosServiceAccountInfo {
   """Services are on for this business."""
   active: Boolean!
 
   """The store's reference with RNP: the concept of its deposits."""
   storeReference: String
+
+  """
+  What goes in the concept of its deposits: the portal's bank reference, or the store's reference.
+  """
+  depositReference: String
+
+  """
+  Where it transfers to top up its recharges balance. Null until Kadesh types it.
+  """
+  rechargesDeposit: PosDepositAccount
+
+  """Where it transfers to top up its services balance."""
+  servicesDeposit: PosDepositAccount
   rechargeCommissionBps: Int!
   billFeeCents: Int!
   lowRechargesCents: Int!
@@ -19847,6 +19918,26 @@ type PosServiceAccountInfo {
   The person may change the fee, the commission and the alerts (services.manage).
   """
   canManage: Boolean!
+}
+
+"""The business's request to turn services on, and how it is going."""
+type PosServiceRequestInfo {
+  """none | requested | in_review | active | paused"""
+  state: String!
+  requestedAt: String
+  reviewStartedAt: String
+  activatedAt: String
+
+  """
+  Who asked, as saved with the request; before it, the signed-in account's own name and email.
+  """
+  fullName: String!
+  email: String!
+
+  """
+  The register can charge services now. False while active when the provider's reference or key is missing.
+  """
+  canCharge: Boolean!
 }
 
 """
@@ -21023,12 +21114,30 @@ input AdminPosServiceAccountInput {
   removeApiKey: Boolean
 }
 
+input AdminPosDepositAccountInput {
+  bank: String
+  holder: String
+
+  """18 digits; spaces are ignored."""
+  clabe: String
+}
+
+input AdminPosDepositAccountsInput {
+  companyId: ID!
+  recharges: AdminPosDepositAccountInput!
+  services: AdminPosDepositAccountInput!
+}
+
 """A store's sign-in to the top-ups portal, without its password."""
 type AdminPosPortalAccess {
   id: ID!
   portalUsername: String
   portalBankReference: String
   portalPasswordSetAt: String
+  reviewStartedAt: String
+
+  """Services are unlocked in the store's POS since then. Null = locked."""
+  activatedAt: String
 }
 
 input AdminPosPortalAccessInput {
@@ -21683,7 +21792,7 @@ type AdminAttentionItem {
   companyName: String!
 
   """
-  trial_ending | trial_expired | past_due | unpaid | no_credits | sync_failures | checkout_failed | inactive | churn_risk | upsell | app_errors
+  trial_ending | trial_expired | past_due | unpaid | no_credits | sync_failures | checkout_failed | inactive | churn_risk | upsell | app_errors | services_request
   """
   reason: String!
   detail: String
@@ -24334,6 +24443,17 @@ type PosLiveMonitor {
   cashMovements: [PosLiveCashMovement!]!
   lowStock: [PosLowStockRow!]!
   lowStockCount: Int!
+}
+
+type PosNotice {
+  id: ID!
+  title: String!
+  body: String
+
+  """A path of the POS."""
+  url: String
+  readAt: String
+  createdAt: String!
 }
 
 type DonationWallEntry {

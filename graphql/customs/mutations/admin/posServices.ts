@@ -6,6 +6,7 @@ import { logActivity } from "../../../../utils/activity/logActivity";
 import { encrypt } from "../../../../utils/helpers/encryption";
 import { unwrap } from "../../../../utils/pos/errors";
 import { clearServiceAccountCache, DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
+import { notifyServicesActivated } from "../../../../utils/pos/serviceRequest";
 
 /**
  * A store's services account with Red Nacional de Pagos, from Negocios → empresa → Kadesh POS.
@@ -128,8 +129,8 @@ const resolver = {
 
     const current = (await prisma.posServiceAccount.findUnique({
       where: { key: companyId },
-      select: { ...SELECT, apiKeyEnc: true },
-    })) as (Row & { apiKeyEnc: string | null }) | null;
+      select: { ...SELECT, apiKeyEnc: true, activatedAt: true },
+    })) as (Row & { apiKeyEnc: string | null; activatedAt: Date | null }) | null;
     const currentReference = current?.storeReference?.trim() || "";
     const keepsKey = !!current?.apiKeyEnc && !input.removeApiKey;
     const willHaveKey = !!newKey || keepsKey;
@@ -178,6 +179,9 @@ const resolver = {
       fail("No se pudo guardar. Intenta de nuevo.", "INTERNAL_SERVER_ERROR");
     }
     clearServiceAccountCache(companyId);
+    // Already activated, and only now it can charge (its key arrived or the pause ended): tell the store.
+    const couldCharge = !!current?.isActive && !!current.apiKeyEnc;
+    if (current?.activatedAt && !couldCharge && input.isActive && willHaveKey) void notifyServicesActivated(context, companyId);
 
     const changes: string[] = [];
     if (!current || current.isActive !== input.isActive) changes.push(input.isActive ? "prendió servicios" : "apagó servicios");
