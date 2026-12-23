@@ -7245,6 +7245,7 @@ type PosCategory {
   id: ID!
   company: SaasCompany
   name: String
+  icon: String
   color: String
   isActive: Boolean
   createdAt: DateTime
@@ -7261,6 +7262,7 @@ input PosCategoryWhereInput {
   id: IDFilter
   company: SaasCompanyWhereInput
   name: StringFilter
+  icon: StringFilter
   color: StringFilter
   isActive: BooleanFilter
   createdAt: DateTimeNullableFilter
@@ -7269,6 +7271,7 @@ input PosCategoryWhereInput {
 input PosCategoryOrderByInput {
   id: OrderDirection
   name: OrderDirection
+  icon: OrderDirection
   color: OrderDirection
   isActive: OrderDirection
   createdAt: OrderDirection
@@ -7277,6 +7280,7 @@ input PosCategoryOrderByInput {
 input PosCategoryUpdateInput {
   company: SaasCompanyRelateToOneForUpdateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7289,6 +7293,7 @@ input PosCategoryUpdateArgs {
 input PosCategoryCreateInput {
   company: SaasCompanyRelateToOneForCreateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7297,6 +7302,7 @@ type PosBrand {
   id: ID!
   company: SaasCompany
   name: String
+  icon: String
   color: String
   isActive: Boolean
   createdAt: DateTime
@@ -7313,6 +7319,7 @@ input PosBrandWhereInput {
   id: IDFilter
   company: SaasCompanyWhereInput
   name: StringFilter
+  icon: StringFilter
   color: StringFilter
   isActive: BooleanFilter
   createdAt: DateTimeNullableFilter
@@ -7321,6 +7328,7 @@ input PosBrandWhereInput {
 input PosBrandOrderByInput {
   id: OrderDirection
   name: OrderDirection
+  icon: OrderDirection
   color: OrderDirection
   isActive: OrderDirection
   createdAt: OrderDirection
@@ -7329,6 +7337,7 @@ input PosBrandOrderByInput {
 input PosBrandUpdateInput {
   company: SaasCompanyRelateToOneForUpdateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7341,6 +7350,7 @@ input PosBrandUpdateArgs {
 input PosBrandCreateInput {
   company: SaasCompanyRelateToOneForCreateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7360,6 +7370,8 @@ type PosProduct {
   satUnitKey: String
   sellWithoutStock: Boolean
   image: ImageFieldOutput
+  icon: String
+  color: String
   category: PosCategory
   brand: PosBrand
   variants(where: PosVariantWhereInput! = {}, orderBy: [PosVariantOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosVariantWhereUniqueInput): [PosVariant!]
@@ -7391,6 +7403,8 @@ input PosProductWhereInput {
   satProductKey: StringFilter
   satUnitKey: StringFilter
   sellWithoutStock: BooleanFilter
+  icon: StringFilter
+  color: StringFilter
   category: PosCategoryWhereInput
   brand: PosBrandWhereInput
   variants: PosVariantManyRelationFilter
@@ -7419,6 +7433,8 @@ input PosProductOrderByInput {
   satProductKey: OrderDirection
   satUnitKey: OrderDirection
   sellWithoutStock: OrderDirection
+  icon: OrderDirection
+  color: OrderDirection
   needsReview: OrderDirection
   isActive: OrderDirection
   createdAt: OrderDirection
@@ -7438,6 +7454,8 @@ input PosProductUpdateInput {
   satUnitKey: String
   sellWithoutStock: Boolean
   image: ImageFieldInput
+  icon: String
+  color: String
   category: PosCategoryRelateToOneForUpdateInput
   brand: PosBrandRelateToOneForUpdateInput
   variants: PosVariantRelateToManyForUpdateInput
@@ -7482,6 +7500,8 @@ input PosProductCreateInput {
   satUnitKey: String
   sellWithoutStock: Boolean
   image: ImageFieldInput
+  icon: String
+  color: String
   category: PosCategoryRelateToOneForCreateInput
   brand: PosBrandRelateToOneForCreateInput
   variants: PosVariantRelateToManyForCreateInput
@@ -9100,6 +9120,14 @@ type PosBusinessSettings {
   ticketQrLabel: String
   vatMode: String
   defaultVatBps: Int
+  payCash: Boolean
+  payCard: Boolean
+  payCardTerminal: Boolean
+  payTransfer: Boolean
+  transferHolder: String
+  transferBank: String
+  transferClabe: String
+  transferCard: String
   createdAt: DateTime
   updatedAt: DateTime
 }
@@ -9128,6 +9156,14 @@ input PosBusinessSettingsWhereInput {
   ticketQrLabel: StringFilter
   vatMode: StringFilter
   defaultVatBps: IntFilter
+  payCash: BooleanFilter
+  payCard: BooleanFilter
+  payCardTerminal: BooleanFilter
+  payTransfer: BooleanFilter
+  transferHolder: StringFilter
+  transferBank: StringFilter
+  transferClabe: StringFilter
+  transferCard: StringFilter
   createdAt: DateTimeNullableFilter
   updatedAt: DateTimeNullableFilter
 }
@@ -9147,6 +9183,14 @@ input PosBusinessSettingsOrderByInput {
   ticketQrLabel: OrderDirection
   vatMode: OrderDirection
   defaultVatBps: OrderDirection
+  payCash: OrderDirection
+  payCard: OrderDirection
+  payCardTerminal: OrderDirection
+  payTransfer: OrderDirection
+  transferHolder: OrderDirection
+  transferBank: OrderDirection
+  transferClabe: OrderDirection
+  transferCard: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
 }
@@ -9166,6 +9210,14 @@ input PosBusinessSettingsUpdateInput {
   ticketQrLabel: String
   vatMode: String
   defaultVatBps: Int
+  payCash: Boolean
+  payCard: Boolean
+  payCardTerminal: Boolean
+  payTransfer: Boolean
+  transferHolder: String
+  transferBank: String
+  transferClabe: String
+  transferCard: String
 }
 
 input PosBusinessSettingsUpdateArgs {
@@ -9188,6 +9240,14 @@ input PosBusinessSettingsCreateInput {
   ticketQrLabel: String
   vatMode: String
   defaultVatBps: Int
+  payCash: Boolean
+  payCard: Boolean
+  payCardTerminal: Boolean
+  payTransfer: Boolean
+  transferHolder: String
+  transferBank: String
+  transferClabe: String
+  transferCard: String
 }
 
 type PosActivity {
@@ -9402,6 +9462,20 @@ type PosServiceAccount {
   storeReference: String
   apiKeyLast4: String
   apiKeySetAt: DateTime
+  portalUsername: String
+  portalPasswordSetAt: DateTime
+  portalBankReference: String
+  depositRechargesBank: String
+  depositRechargesHolder: String
+  depositRechargesClabe: String
+  depositServicesBank: String
+  depositServicesHolder: String
+  depositServicesClabe: String
+  requestedAt: DateTime
+  requestName: String
+  requestEmail: String
+  reviewStartedAt: DateTime
+  activatedAt: DateTime
   isActive: Boolean
   rechargeCommissionBps: Int
   billFeeCents: Int
@@ -9426,6 +9500,20 @@ input PosServiceAccountWhereInput {
   storeReference: StringFilter
   apiKeyLast4: StringNullableFilter
   apiKeySetAt: DateTimeNullableFilter
+  portalUsername: StringNullableFilter
+  portalPasswordSetAt: DateTimeNullableFilter
+  portalBankReference: StringNullableFilter
+  depositRechargesBank: StringNullableFilter
+  depositRechargesHolder: StringNullableFilter
+  depositRechargesClabe: StringNullableFilter
+  depositServicesBank: StringNullableFilter
+  depositServicesHolder: StringNullableFilter
+  depositServicesClabe: StringNullableFilter
+  requestedAt: DateTimeNullableFilter
+  requestName: StringNullableFilter
+  requestEmail: StringNullableFilter
+  reviewStartedAt: DateTimeNullableFilter
+  activatedAt: DateTimeNullableFilter
   isActive: BooleanFilter
   rechargeCommissionBps: IntFilter
   billFeeCents: IntFilter
@@ -9441,6 +9529,20 @@ input PosServiceAccountOrderByInput {
   storeReference: OrderDirection
   apiKeyLast4: OrderDirection
   apiKeySetAt: OrderDirection
+  portalUsername: OrderDirection
+  portalPasswordSetAt: OrderDirection
+  portalBankReference: OrderDirection
+  depositRechargesBank: OrderDirection
+  depositRechargesHolder: OrderDirection
+  depositRechargesClabe: OrderDirection
+  depositServicesBank: OrderDirection
+  depositServicesHolder: OrderDirection
+  depositServicesClabe: OrderDirection
+  requestedAt: OrderDirection
+  requestName: OrderDirection
+  requestEmail: OrderDirection
+  reviewStartedAt: OrderDirection
+  activatedAt: OrderDirection
   isActive: OrderDirection
   rechargeCommissionBps: OrderDirection
   billFeeCents: OrderDirection
@@ -9507,6 +9609,12 @@ type PosServicePayment {
   providerRequest: JSON
   providerResponse: JSON
   providerLog: JSON
+  providerSaleId: String
+  redeemCode: String
+  providerDate: String
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
+  resolvedAfterClose: Boolean
   resolvedAt: DateTime
   createdAt: DateTime
   updatedAt: DateTime
@@ -9547,6 +9655,12 @@ input PosServicePaymentWhereInput {
   needsManualReview: BooleanFilter
   checkAttempts: IntFilter
   nextCheckAt: DateTimeNullableFilter
+  providerSaleId: StringNullableFilter
+  redeemCode: StringNullableFilter
+  providerDate: StringNullableFilter
+  balanceBeforeCents: IntNullableFilter
+  balanceAfterCents: IntNullableFilter
+  resolvedAfterClose: BooleanFilter
   resolvedAt: DateTimeNullableFilter
   createdAt: DateTimeNullableFilter
   updatedAt: DateTimeNullableFilter
@@ -9573,6 +9687,12 @@ input PosServicePaymentOrderByInput {
   needsManualReview: OrderDirection
   checkAttempts: OrderDirection
   nextCheckAt: OrderDirection
+  providerSaleId: OrderDirection
+  redeemCode: OrderDirection
+  providerDate: OrderDirection
+  balanceBeforeCents: OrderDirection
+  balanceAfterCents: OrderDirection
+  resolvedAfterClose: OrderDirection
   resolvedAt: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
@@ -9607,6 +9727,12 @@ input PosServicePaymentUpdateInput {
   providerRequest: JSON
   providerResponse: JSON
   providerLog: JSON
+  providerSaleId: String
+  redeemCode: String
+  providerDate: String
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
+  resolvedAfterClose: Boolean
   resolvedAt: DateTime
 }
 
@@ -9650,6 +9776,12 @@ input PosServicePaymentCreateInput {
   providerRequest: JSON
   providerResponse: JSON
   providerLog: JSON
+  providerSaleId: String
+  redeemCode: String
+  providerDate: String
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
+  resolvedAfterClose: Boolean
   resolvedAt: DateTime
 }
 
@@ -17355,6 +17487,16 @@ type Mutation {
   adminExtendTrial(companyId: ID!, days: Int, until: String): AdminOpsActionResult!
   adminSetCompanyAccountManager(companyId: ID!, userId: ID): AdminOpsActionResult!
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+
+  """
+  Asks RNP for the store's balances with its saved access. Free: it sells nothing.
+  """
+  adminTestPosServiceConnection(companyId: ID!): AdminPosServiceConnection!
+  adminSavePosPortalAccess(input: AdminPosPortalAccessInput!): AdminPosPortalAccess!
+  adminRevealPosPortalPassword(companyId: ID!): String!
+
+  """Marks the store's request as being worked on."""
+  adminStartPosServiceReview(companyId: ID!): AdminPosPortalAccess!
   adminSetCompanySuspension(companyId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminSetUserSuspension(userId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminRevokeSessions(userId: ID, companyId: ID): AdminControlResult!
@@ -17481,7 +17623,17 @@ type Mutation {
   Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is.
   """
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
+
+  """
+  The owner or a manager says how an operation the company never answered ended. Only once.
+  """
+  posResolveServicePayment(paymentId: ID!, outcome: PosServiceOutcome!, folio: String, note: String): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
+
+  """
+  Asks Kadesh to turn services on, or corrects the name of a request still open. The email is the signed-in account's.
+  """
+  posRequestServices(fullName: String!): PosServiceRequestInfo!
   posCardConnectUrl: String!
   posCardDisconnect: PosCardAccountInfo!
   posCardSetTerminalIntegrated(terminalId: String!): Boolean!
@@ -17494,6 +17646,10 @@ type Mutation {
 
   """How many products changed."""
   posApplyVatRate(input: PosApplyVatRateInput!): Int!
+  posSavePaymentMethods(input: PosPaymentMethodsInput!): PosBusinessInfo!
+
+  """Returns how many are still unread."""
+  posMarkNoticesRead(id: ID): Int!
   startDonation(input: StartDonationInput!): StartDonationResult!
   settleDonation(donationId: ID!): Boolean!
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
@@ -17537,6 +17693,9 @@ type Mutation {
   publishRescuePet(petId: ID!, status: String!, location: PetLastSeenLocationInput, notes: String): PublishRescuePetResult!
   completeRescueAdoption(petId: ID!, email: String!): CompleteRescueAdoptionResult!
   deleteWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String): DeleteWhatsAppConversationResult!
+
+  """Returns the id of the store's services account."""
+  adminSavePosDepositAccounts(input: AdminPosDepositAccountsInput!): ID!
   adminAdjustPaws(userId: ID!, amount: Int!, reason: String!): AdminOpsActionResult!
   adminReviewStoreTransfer(orderId: ID!, approve: Boolean!, note: String): AdminStoreActionResult!
   adminUpdateStoreShipment(shipmentId: ID!, input: AdminStoreShipmentInput!): AdminStoreActionResult!
@@ -18162,6 +18321,9 @@ type Query {
   posActivityLog(staffId: ID, category: String, branchId: ID, deviceId: ID, days: Int, take: Int, skip: Int): PosActivityPage!
   posDeviceList: [PosDeviceInfo!]!
   posServiceSettings: PosServiceAccountInfo!
+
+  """The request to turn services on (services.manage)."""
+  posServiceRequest: PosServiceRequestInfo!
   posServiceBalance: PosServiceBalance!
   posServiceCatalog: [PosServiceProduct!]!
   posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
@@ -18172,6 +18334,9 @@ type Query {
   posCardChargesReport(filter: PosCardChargesFilter, take: Int, skip: Int, forExport: Boolean): PosCardChargesReport!
   posReturnsOfSale(saleId: ID!): [PosSaleReturnView!]!
   posVatReport(from: String!, to: String!): [PosVatReportRow!]!
+  posLiveMonitor(branchId: ID!): PosLiveMonitor!
+  posUnreadNotices: Int!
+  posNotices(take: Int): [PosNotice!]!
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -19479,6 +19644,14 @@ type PosCatalogItem {
 
   """Signed URL of the product photo; null without one."""
   imageUrl: String
+
+  """
+  Icon key shown without a photo: the product's own, its category's or its brand's.
+  """
+  icon: String
+
+  """Color (#RRGGBB) shown without a photo, resolved like the icon."""
+  color: String
 }
 
 type PosMethodTotal {
@@ -19508,9 +19681,12 @@ type PosShiftServices {
   pendingCount: Int!
 
   """
-  No answer after 30 minutes: Kadesh reviews them; not in the expected cash.
+  Without an answer from the company: the owner or a manager settles them. Not in the expected cash.
   """
   reviewCount: Int!
+
+  """Their amounts + fees: cash already in the drawer. Null in a blind cut."""
+  reviewCents: Int
 }
 
 type PosShiftReturns {
@@ -19710,6 +19886,18 @@ type PosBusinessInfo {
 
   """VAT of new products, in basis points (1600 or 800)."""
   defaultVatBps: Int!
+
+  """Payment methods the register offers (fiado depends on the customer)."""
+  payCash: Boolean!
+  payCard: Boolean!
+  payCardTerminal: Boolean!
+  payTransfer: Boolean!
+
+  """Account customers transfer to; null while it is not set."""
+  transferHolder: String
+  transferBank: String
+  transferClabe: String
+  transferCard: String
 }
 
 type PosServiceProduct {
@@ -19736,12 +19924,31 @@ type PosServiceBalance {
   lowServices: Boolean!
 }
 
+type PosDepositAccount {
+  bank: String!
+  holder: String!
+  clabe: String!
+}
+
 type PosServiceAccountInfo {
   """Services are on for this business."""
   active: Boolean!
 
   """The store's reference with RNP: the concept of its deposits."""
   storeReference: String
+
+  """
+  What goes in the concept of its deposits: the portal's bank reference, or the store's reference.
+  """
+  depositReference: String
+
+  """
+  Where it transfers to top up its recharges balance. Null until Kadesh types it.
+  """
+  rechargesDeposit: PosDepositAccount
+
+  """Where it transfers to top up its services balance."""
+  servicesDeposit: PosDepositAccount
   rechargeCommissionBps: Int!
   billFeeCents: Int!
   lowRechargesCents: Int!
@@ -19754,6 +19961,26 @@ type PosServiceAccountInfo {
   The person may change the fee, the commission and the alerts (services.manage).
   """
   canManage: Boolean!
+}
+
+"""The business's request to turn services on, and how it is going."""
+type PosServiceRequestInfo {
+  """none | requested | in_review | active | paused"""
+  state: String!
+  requestedAt: String
+  reviewStartedAt: String
+  activatedAt: String
+
+  """
+  Who asked, as saved with the request; before it, the signed-in account's own name and email.
+  """
+  fullName: String!
+  email: String!
+
+  """
+  The register can charge services now. False while active when the provider's reference or key is missing.
+  """
+  canCharge: Boolean!
 }
 
 """
@@ -19779,7 +20006,20 @@ type PosServicePaymentView {
 
   """The provider never got it: a new attempt is safe."""
   retryable: Boolean!
+
+  """
+  No answer and no way to ask: the owner or a manager settles it (posResolveServicePayment).
+  """
   needsManualReview: Boolean!
+
+  """What the customer redeems (gift cards)."""
+  redeemCode: String
+
+  """
+  The balance that paid it, before the sale and after it. Only with services.manage.
+  """
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
 
   """When the register may ask again (unconfirmed only)."""
   nextCheckAt: String
@@ -20036,6 +20276,12 @@ input PosProductInput {
   sellWithoutStock: Boolean
   categoryId: ID
   brandId: ID
+
+  """
+  Own icon and color. Left out: unchanged. Empty: those of its category or brand.
+  """
+  icon: String
+  color: String
   isActive: Boolean
   variants: [PosVariantInput!]!
 }
@@ -20248,6 +20494,16 @@ input PosServicePayInput {
   productId: ID!
   reference: String!
   amountCents: Int!
+
+  """
+  The customer's email for the receipt of a bill or a gift card. Without it, the store's is used.
+  """
+  email: String
+}
+
+enum PosServiceOutcome {
+  approved
+  rejected
 }
 
 """
@@ -20320,6 +20576,27 @@ input PosApplyVatRateInput {
 
   """Only this category's products; null for all."""
   categoryId: ID
+}
+
+input PosPaymentMethodsInput {
+  payCash: Boolean!
+
+  """Card charged outside the POS, typed by hand."""
+  payCard: Boolean!
+
+  """
+  Card on the register's Mercado Pago terminal (only where one is assigned).
+  """
+  payCardTerminal: Boolean!
+  payTransfer: Boolean!
+  transferHolder: String
+  transferBank: String
+
+  """18 digits; spaces are ignored."""
+  transferClabe: String
+
+  """15 or 16 digits; spaces are ignored."""
+  transferCard: String
 }
 
 input StartDonationInput {
@@ -20890,7 +21167,9 @@ input AdminPosServiceAccountInput {
   companyId: ID!
   isActive: Boolean!
 
-  """The reference RNP gave the store. Empty while it is not registered."""
+  """
+  Old reference of the store. Its deposits use the portal's (portalBankReference). Leave it out to keep it.
+  """
   storeReference: String
 
   """Commission RNP pays the store on top-ups, in basis points (500 = 5 %)."""
@@ -20901,6 +21180,57 @@ input AdminPosServiceAccountInput {
 
   """Removes the stored API key (the store stops selling with RNP)."""
   removeApiKey: Boolean
+}
+
+type AdminPosServiceConnection {
+  ok: Boolean!
+
+  """What to do when it failed."""
+  message: String
+  rechargesCents: Int
+  servicesCents: Int
+}
+
+input AdminPosDepositAccountInput {
+  bank: String
+  holder: String
+
+  """18 digits; spaces are ignored."""
+  clabe: String
+}
+
+input AdminPosDepositAccountsInput {
+  companyId: ID!
+  recharges: AdminPosDepositAccountInput!
+  services: AdminPosDepositAccountInput!
+}
+
+"""A store's sign-in to the top-ups portal, without its password."""
+type AdminPosPortalAccess {
+  id: ID!
+  portalUsername: String
+  portalBankReference: String
+  portalPasswordSetAt: String
+  reviewStartedAt: String
+
+  """Services are unlocked in the store's POS since then. Null = locked."""
+  activatedAt: String
+}
+
+input AdminPosPortalAccessInput {
+  companyId: ID!
+  username: String
+
+  """
+  Concept or bank reference for the store's deposits, as the portal gave it.
+  """
+  bankReference: String
+
+  """A new password. Leave it out to keep the stored one."""
+  password: String
+
+  """Removes the stored password."""
+  removePassword: Boolean
 }
 
 type AdminControlResult {
@@ -21539,7 +21869,7 @@ type AdminAttentionItem {
   companyName: String!
 
   """
-  trial_ending | trial_expired | past_due | unpaid | no_credits | sync_failures | checkout_failed | inactive | churn_risk | upsell | app_errors
+  trial_ending | trial_expired | past_due | unpaid | no_credits | sync_failures | checkout_failed | inactive | churn_risk | upsell | app_errors | services_request
   """
   reason: String!
   detail: String
@@ -24050,7 +24380,9 @@ input PosServicePaymentsFilter {
   staffId: ID
   shiftId: ID
 
-  """Only the ones Kadesh has to review by hand."""
+  """
+  Only the ones the owner or a manager has to settle. Without dates, it takes them all.
+  """
   needsReview: Boolean
 
   """These operations only (at most 20)."""
@@ -24115,6 +24447,92 @@ type PosVatReportRow {
   iepsCents: Int!
   vatCents: Int!
   totalCents: Int!
+}
+
+type PosLiveSale {
+  id: ID!
+  folio: String!
+  status: String!
+  totalCents: Int!
+  createdAt: String!
+  staffName: String
+  shiftId: ID
+
+  """Lines of the ticket."""
+  itemCount: Int!
+  methods: [String!]!
+}
+
+type PosLiveShift {
+  shiftId: ID!
+  registerName: String
+
+  """Who opened the shift."""
+  staffName: String
+  openedAt: String
+
+  """Null without cash.viewExpected."""
+  openingCashCents: Int
+
+  """Null without cash.viewExpected."""
+  expectedCashCents: Int
+}
+
+type PosLiveCashMovement {
+  id: ID!
+  type: String!
+  amountCents: Int!
+  reason: String
+  staffName: String
+  createdAt: String!
+}
+
+type PosLiveMonitor {
+  branchId: ID!
+  timeZone: String!
+  today: String!
+  updatedAt: String!
+  salesCount: Int!
+  totalCents: Int!
+  lastWeekDay: String!
+  lastWeekSoFarCents: Int!
+  hours: [PosDashboardHour!]!
+  canSeeCost: Boolean!
+
+  """
+  Only with cost.view: profit of the lines that have a cost, without VAT.
+  """
+  profitCents: Int
+
+  """Only with cost.view: cost of those same lines, without VAT."""
+  costCents: Int
+  byMethod: [PosMethodTotal!]!
+
+  """
+  The latest sales, cancelled ones included; they may be from a day before.
+  """
+  recentSales: [PosLiveSale!]!
+
+  """Today's top 5 by amount."""
+  topProducts: [PosInsightProduct!]!
+  openShifts: [PosLiveShift!]!
+  canSeeCash: Boolean!
+
+  """Today's latest cash in and out. Empty without cash.viewExpected."""
+  cashMovements: [PosLiveCashMovement!]!
+  lowStock: [PosLowStockRow!]!
+  lowStockCount: Int!
+}
+
+type PosNotice {
+  id: ID!
+  title: String!
+  body: String
+
+  """A path of the POS."""
+  url: String
+  readAt: String
+  createdAt: String!
 }
 
 type DonationWallEntry {

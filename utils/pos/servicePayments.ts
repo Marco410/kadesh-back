@@ -1,6 +1,13 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
-import { POS_SERVICE_RECONCILE_TAKE, POS_SERVICE_STATUS, type PosServiceStatus } from "../../models/Pos/constants";
+import {
+  POS_ACTIVITY,
+  POS_SERVICE_INTERRUPTED_AFTER_MS,
+  POS_SERVICE_RECONCILE_TAKE,
+  POS_SERVICE_STATUS,
+  type PosServiceStatus,
+} from "../../models/Pos/constants";
 import { isUniqueViolation } from "../store/orders";
+import { logPosActivity, mxn } from "./activity";
 import { posPrisma, posRuleError, unwrap } from "./errors";
 import {
   profitOf,
@@ -13,7 +20,7 @@ import {
 import { decrypt } from "../helpers/encryption";
 import { MockProvider } from "../servicePayments/mockProvider";
 import { getServiceProvider } from "../servicePayments/provider";
-import type { ProviderBalance, ServiceProduct } from "../servicePayments/types";
+import type { ProviderBalance, ProviderCredentials, ServiceProduct } from "../servicePayments/types";
 
 /**
  * Database side of services and top-ups (PosServiceAccount, PosServicePayment): the Prisma
@@ -44,11 +51,23 @@ export const POS_SERVICE_TYPEDEFS = `
     lowServices: Boolean!
   }
 
+  type PosDepositAccount {
+    bank: String!
+    holder: String!
+    clabe: String!
+  }
+
   type PosServiceAccountInfo {
     "Services are on for this business."
     active: Boolean!
     "The store's reference with RNP: the concept of its deposits."
     storeReference: String
+    "What goes in the concept of its deposits: the portal's bank reference, or the store's reference."
+    depositReference: String
+    "Where it transfers to top up its recharges balance. Null until Kadesh types it."
+    rechargesDeposit: PosDepositAccount
+    "Where it transfers to top up its services balance."
+    servicesDeposit: PosDepositAccount
     rechargeCommissionBps: Int!
     billFeeCents: Int!
     lowRechargesCents: Int!
@@ -57,6 +76,20 @@ export const POS_SERVICE_TYPEDEFS = `
     billProviderCostCents: Int!
     "The person may change the fee, the commission and the alerts (services.manage)."
     canManage: Boolean!
+  }
+
+  "The business's request to turn services on, and how it is going."
+  type PosServiceRequestInfo {
+    "none | requested | in_review | active | paused"
+    state: String!
+    requestedAt: String
+    reviewStartedAt: String
+    activatedAt: String
+    "Who asked, as saved with the request; before it, the signed-in account's own name and email."
+    fullName: String!
+    email: String!
+    "The register can charge services now. False while active when the provider's reference or key is missing."
+    canCharge: Boolean!
   }
 
   "A service payment as the register and the panel read it. Not the generated PosServicePayment list type, which has other fields."
@@ -77,7 +110,13 @@ export const POS_SERVICE_TYPEDEFS = `
     message: String
     "The provider never got it: a new attempt is safe."
     retryable: Boolean!
+    "No answer and no way to ask: the owner or a manager settles it (posResolveServicePayment)."
     needsManualReview: Boolean!
+    "What the customer redeems (gift cards)."
+    redeemCode: String
+    "The balance that paid it, before the sale and after it. Only with services.manage."
+    balanceBeforeCents: Int
+    balanceAfterCents: Int
     "When the register may ask again (unconfirmed only)."
     nextCheckAt: String
     createdAt: String!
@@ -122,14 +161,26 @@ export function clearServiceAccountCache(companyId?: string | null): void {
 }
 
 /**
- * A business's services settings as stored, or the defaults when it has no row yet: services are on
- * for every business unless Kadesh's team turns them off. `id` is null until the first save, and
- * `storeReference` and `apiKeyEnc` are null until Kadesh types what RNP gave the store. The cache
- * keeps the API key encrypted: it is decrypted only for a call (`withCredentials`).
+ * A business's services settings as stored, or the defaults when it has no row yet. Services are
+ * locked until Kadesh activates the store (`activatedAt`). `id` is null until the first save, and
+ * the store's access is null until Kadesh types what RNP gave the store. The cache keeps the
+ * password and the API key encrypted: they are decrypted only for a call (`withCredentials`).
  */
-export type StoredServiceAccount = Omit<ServiceAccount, "storeReference" | "apiKey"> & {
+export type StoredServiceAccount = Omit<ServiceAccount, "storeReference" | "credentials"> & {
   storeReference: string | null;
   apiKeyEnc: string | null;
+  /** The store's user and password with the provider: the same ones of its portal. */
+  portalUsername: string | null;
+  portalPasswordEnc: string | null;
+  /** The store's deposits: the concept and the two accounts it transfers to. */
+  portalBankReference: string | null;
+  depositRechargesBank: string | null;
+  depositRechargesHolder: string | null;
+  depositRechargesClabe: string | null;
+  depositServicesBank: string | null;
+  depositServicesHolder: string | null;
+  depositServicesClabe: string | null;
+  activatedAt: Date | null;
 };
 
 export const DEFAULT_SERVICE_ACCOUNT = {
@@ -140,9 +191,39 @@ export const DEFAULT_SERVICE_ACCOUNT = {
   lowServicesCents: 100_000,
 } as const;
 
-/** On for this business and a provider is configured on this server. */
-export function servicesAvailable(account: Pick<StoredServiceAccount, "isActive">): boolean {
-  return account.isActive && getServiceProvider() !== null;
+/** Activated by Kadesh, not paused, and a provider is configured on this server. */
+export function servicesAvailable(account: Pick<StoredServiceAccount, "isActive" | "activatedAt">): boolean {
+  return !!account.activatedAt && account.isActive && getServiceProvider() !== null;
+}
+
+const DEPOSIT_SELECT = {
+  portalBankReference: true,
+  depositRechargesBank: true,
+  depositRechargesHolder: true,
+  depositRechargesClabe: true,
+  depositServicesBank: true,
+  depositServicesHolder: true,
+  depositServicesClabe: true,
+} as const;
+
+const NO_DEPOSIT = {
+  portalBankReference: null,
+  depositRechargesBank: null,
+  depositRechargesHolder: null,
+  depositRechargesClabe: null,
+  depositServicesBank: null,
+  depositServicesHolder: null,
+  depositServicesClabe: null,
+};
+
+/** How the store deposits, as its own people see it. */
+export function depositInfo(account: StoredServiceAccount) {
+  const view = (bank: string | null, holder: string | null, clabe: string | null) => (bank && holder && clabe ? { bank, holder, clabe } : null);
+  return {
+    depositReference: account.portalBankReference || account.storeReference,
+    rechargesDeposit: view(account.depositRechargesBank, account.depositRechargesHolder, account.depositRechargesClabe),
+    servicesDeposit: view(account.depositServicesBank, account.depositServicesHolder, account.depositServicesClabe),
+  };
 }
 
 export async function loadServiceAccount(context: KeystoneContext, companyId: string): Promise<StoredServiceAccount> {
@@ -155,6 +236,11 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
         id: true,
         storeReference: true,
         apiKeyEnc: true,
+        portalUsername: true,
+        portalPasswordEnc: true,
+        requestEmail: true,
+        ...DEPOSIT_SELECT,
+        activatedAt: true,
         isActive: true,
         rechargeCommissionBps: true,
         billFeeCents: true,
@@ -165,7 +251,18 @@ export async function loadServiceAccount(context: KeystoneContext, companyId: st
   ) as Omit<StoredServiceAccount, "companyId"> | null;
   const account: StoredServiceAccount = row
     ? { ...row, companyId, storeReference: row.storeReference?.trim() || null, apiKeyEnc: row.apiKeyEnc || null }
-    : { id: null, companyId, storeReference: null, apiKeyEnc: null, ...DEFAULT_SERVICE_ACCOUNT };
+    : {
+        id: null,
+        companyId,
+        storeReference: null,
+        apiKeyEnc: null,
+        portalUsername: null,
+        portalPasswordEnc: null,
+        requestEmail: null,
+        activatedAt: null,
+        ...NO_DEPOSIT,
+        ...DEFAULT_SERVICE_ACCOUNT,
+      };
   if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.clear();
   accountCache.set(companyId, { at: Date.now(), account });
   return account;
@@ -181,36 +278,40 @@ export async function requireServicesOn(context: KeystoneContext, companyId: str
 }
 
 /**
- * The store's reference and its own API key, ready for a call, or null when RNP has not registered
- * it yet (no reference or no key) or the stored key cannot be read. The mock needs neither, so
- * outside production every business can try it. The key is never logged: a failure says only
- * which business.
+ * The store's access, ready for a call, or null while any of the three values RNP asks for (user,
+ * password and API key) is missing or cannot be read. The mock needs none, so outside production
+ * every business can try it. They are never logged: a failure says only which business. The
+ * reference is only the concept of the store's deposits: no call carries it.
  */
 export function withCredentials(account: StoredServiceAccount): ServiceAccount | null {
-  const { apiKeyEnc, ...rest } = account;
+  const { apiKeyEnc, portalUsername, portalPasswordEnc, activatedAt: _activatedAt, ...rest } = account;
+  const reference = account.portalBankReference || account.storeReference;
   if (getServiceProvider() instanceof MockProvider) {
-    return { ...rest, storeReference: account.storeReference ?? `MOCK-${account.companyId}`, apiKey: null };
+    return { ...rest, storeReference: reference ?? `MOCK-${account.companyId}`, credentials: null };
   }
-  if (!account.storeReference || !apiKeyEnc) return null;
-  let apiKey: string;
-  try {
-    apiKey = decrypt(apiKeyEnc);
-  } catch {
-    console.error("[services] the stored API key cannot be decrypted", { companyId: account.companyId });
-    return null;
-  }
-  return { ...rest, storeReference: account.storeReference, apiKey };
+  const credentials = readCredentials({ companyId: account.companyId, apiKeyEnc, portalUsername, portalPasswordEnc });
+  return credentials && { ...rest, storeReference: reference ?? account.companyId, credentials };
 }
 
-/**
- * The business's account, ready to talk to the provider: on, and with the reference and API key
- * RNP gave the store.
- */
+/** The three stored values, decrypted. Null when one is missing or cannot be read. */
+export function readCredentials(
+  row: Pick<StoredServiceAccount, "companyId" | "apiKeyEnc" | "portalUsername" | "portalPasswordEnc">,
+): ProviderCredentials | null {
+  if (!row.portalUsername || !row.portalPasswordEnc || !row.apiKeyEnc) return null;
+  try {
+    return { user: row.portalUsername, password: decrypt(row.portalPasswordEnc), apiKey: decrypt(row.apiKeyEnc) };
+  } catch {
+    console.error("[services] the store's access cannot be decrypted", { companyId: row.companyId });
+    return null;
+  }
+}
+
+/** The business's account, ready to talk to the provider: on, and with the access RNP gave the store. */
 export async function requireServiceAccount(context: KeystoneContext, companyId: string): Promise<ServiceAccount> {
   const account = withCredentials(await requireServicesOn(context, companyId));
   if (!account) {
     throw posRuleError(
-      "Tu tienda aún no tiene su referencia de servicios. Escríbenos a soporte para activarla.",
+      "Falta terminar la conexión de servicios en tu tienda. Escríbenos a soporte.",
       "services_not_registered",
     );
   }
@@ -248,11 +349,38 @@ export async function reconcileOnRead(
     if (!servicesAvailable(stored)) return;
     const account = withCredentials(stored);
     if (!account) return;
-    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider, apiKey: account.apiKey };
+    const deps = {
+      repo: prismaServicePaymentRepo(context, account.id),
+      provider,
+      credentials: account.credentials,
+      onReview: reviewLogger(context),
+    };
     await reconcileServicePayments(deps, companyId, new Date(), POS_SERVICE_RECONCILE_TAKE, options);
   } catch (error) {
     console.error("[reconcileOnRead]", error);
   }
+}
+
+/**
+ * Writes in the owner's activity log that an operation was left for them to settle. In the name of
+ * whoever charged it: the one reading when it is found out has nothing to do with it.
+ */
+export function reviewLogger(context: KeystoneContext): (row: ServicePaymentRow) => void {
+  return (row) =>
+    logPosActivity(
+      context,
+      { companyId: row.companyId, userId: null, staffId: row.staffId, staffName: "" },
+      {
+        action: POS_ACTIVITY.SERVICE_PAYMENT_REVIEW,
+        summary: `Pago de ${row.carrier || "servicio"} por ${mxn(row.amountCents + row.feeCents)} sin respuesta de la compañía: falta confirmar si se aplicó`,
+        branchId: row.branchId,
+        registerId: row.registerId,
+        deviceId: null,
+        entityType: "PosServicePayment",
+        entityId: row.id,
+        amountCents: row.amountCents + row.feeCents,
+      },
+    );
 }
 
 export function toServiceError(error: unknown): never {
@@ -300,6 +428,12 @@ const ROW_SELECT = {
   providerRequest: true,
   providerResponse: true,
   providerLog: true,
+  providerSaleId: true,
+  redeemCode: true,
+  providerDate: true,
+  balanceBeforeCents: true,
+  balanceAfterCents: true,
+  resolvedAfterClose: true,
   createdAt: true,
   resolvedAt: true,
   shiftId: true,
@@ -312,8 +446,9 @@ function fromDb(row: any): ServicePaymentRow {
   return { ...row, providerLog: Array.isArray(row.providerLog) ? row.providerLog : [] };
 }
 
-export function prismaServicePaymentRepo(context: KeystoneContext, accountId: string | null = null): ServicePaymentRepo {
-  const prisma = posPrisma(context);
+/** `tx`: the client of a transaction, when the write belongs to one. */
+export function prismaServicePaymentRepo(context: KeystoneContext, accountId: string | null = null, tx: any = null): ServicePaymentRepo {
+  const prisma = tx ?? posPrisma(context);
   const findByClientUuid = async (companyId: string, clientUuid: string) => {
     const row = unwrap(await prisma.posServicePayment.findFirst({ where: { companyId, clientUuid }, select: ROW_SELECT }));
     return row ? fromDb(row) : null;
@@ -350,6 +485,7 @@ export function prismaServicePaymentRepo(context: KeystoneContext, accountId: st
               checkAttempts: row.checkAttempts,
               providerRequest: row.providerRequest as any,
               providerLog: row.providerLog as any,
+              balanceBeforeCents: row.balanceBeforeCents,
             },
             select: ROW_SELECT,
           }),
@@ -380,6 +516,15 @@ export function prismaServicePaymentRepo(context: KeystoneContext, accountId: st
       const row = unwrap(await prisma.posServicePayment.findFirst({ where: { id, companyId }, select: ROW_SELECT }));
       return row ? fromDb(row) : null;
     },
+    async findRecent(companyId, reference, since) {
+      return unwrap(
+        await prisma.posServicePayment.findFirst({
+          where: { companyId, reference, createdAt: { gt: since }, status: { not: POS_SERVICE_STATUS.REJECTED } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, createdAt: true },
+        }),
+      ) as { id: string; createdAt: Date } | null;
+    },
     async findDue(companyId, now, take, options = {}) {
       const rows = unwrap(
         await prisma.posServicePayment.findMany({
@@ -388,7 +533,7 @@ export function prismaServicePaymentRepo(context: KeystoneContext, accountId: st
             ...(options.shiftId ? { shiftId: options.shiftId } : {}),
             OR: [
               { status: POS_SERVICE_STATUS.UNCONFIRMED, needsManualReview: false, ...(options.force ? {} : { nextCheckAt: { lte: now } }) },
-              { status: POS_SERVICE_STATUS.PENDING, createdAt: { lt: new Date(now.getTime() - 60_000) } },
+              { status: POS_SERVICE_STATUS.PENDING, createdAt: { lt: new Date(now.getTime() - POS_SERVICE_INTERRUPTED_AFTER_MS) } },
             ],
           },
           orderBy: { nextCheckAt: "asc" },
@@ -405,7 +550,18 @@ export function prismaServicePaymentRepo(context: KeystoneContext, accountId: st
 
 export type PaymentNames = { staffName?: string | null; registerName?: string | null; branchName?: string | null };
 
-export function paymentInfo(row: ServicePaymentRow, names: PaymentNames, canSeeProfit: boolean) {
+/** A call still going on is looked at every 30 seconds: each look only reads the row. */
+const IN_FLIGHT_CHECK_MS = 30_000;
+
+function nextLook(row: Pick<ServicePaymentRow, "createdAt">, now: number): Date {
+  const start = new Date(row.createdAt).getTime();
+  return new Date(start + (Math.floor(Math.max(0, now - start) / IN_FLIGHT_CHECK_MS) + 1) * IN_FLIGHT_CHECK_MS);
+}
+
+/** `canResolve`: the person settles the ones without an answer, so they see the balances around it. */
+export function paymentInfo(row: ServicePaymentRow, names: PaymentNames, canSeeProfit: boolean, canResolve = false) {
+  // The provider's call is still going on. For the store it is one more "por confirmar".
+  const inFlight = row.status === POS_SERVICE_STATUS.PENDING;
   return {
     id: row.id,
     clientUuid: row.clientUuid,
@@ -416,12 +572,19 @@ export function paymentInfo(row: ServicePaymentRow, names: PaymentNames, canSeeP
     amountCents: row.amountCents,
     feeCents: row.feeCents,
     totalCents: row.amountCents + row.feeCents,
-    status: row.status as PosServiceStatus,
+    status: (inFlight ? POS_SERVICE_STATUS.UNCONFIRMED : row.status) as PosServiceStatus,
     folio: row.folio,
-    message: row.message,
+    message: inFlight ? "La compañía está tardando en contestar." : row.message,
     retryable: row.retryable,
     needsManualReview: row.needsManualReview,
-    nextCheckAt: row.status === POS_SERVICE_STATUS.UNCONFIRMED && row.nextCheckAt ? new Date(row.nextCheckAt).toISOString() : null,
+    redeemCode: row.status === POS_SERVICE_STATUS.APPROVED ? row.redeemCode : null,
+    balanceBeforeCents: canResolve ? row.balanceBeforeCents : null,
+    balanceAfterCents: canResolve ? row.balanceAfterCents : null,
+    nextCheckAt: inFlight
+      ? nextLook(row, Date.now()).toISOString()
+      : row.status === POS_SERVICE_STATUS.UNCONFIRMED && row.nextCheckAt
+        ? new Date(row.nextCheckAt).toISOString()
+        : null,
     createdAt: new Date(row.createdAt).toISOString(),
     resolvedAt: row.resolvedAt ? new Date(row.resolvedAt).toISOString() : null,
     staffName: names.staffName ?? null,

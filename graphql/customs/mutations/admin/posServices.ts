@@ -4,17 +4,25 @@ import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { isPlatformAdmin } from "../../../../utils/access/tenant";
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { encrypt } from "../../../../utils/helpers/encryption";
-import { clearServiceAccountCache, DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
+import { unwrap } from "../../../../utils/pos/errors";
+import { clearServiceAccountCache, DEFAULT_SERVICE_ACCOUNT, readCredentials } from "../../../../utils/pos/servicePayments";
+import { notifyServicesActivated } from "../../../../utils/pos/serviceRequest";
+import { RnpProvider } from "../../../../utils/servicePayments/rnpProvider";
+import { ProviderNotReadyError } from "../../../../utils/servicePayments/types";
 
 /**
- * A store's services account with Red Nacional de Pagos, from Negocios → empresa → Integraciones.
+ * A store's services account with Red Nacional de Pagos, from Negocios → empresa → Kadesh POS.
  * Platform admins only: businesses never see or change it.
  *
- * RNP registers each store: Kadesh sends the store's data and the commission assigned to it, and
- * RNP answers with the store's reference and its own API key. This saves the three of them and
- * turns the service on or off. The API key is encrypted before it is written and is never
- * returned, logged or put in an error: the answer only says whether there is one, its last four
- * characters and when it was set.
+ * Kadesh creates each store in RNP's portal (PDV), which gives its user, password and bank
+ * reference (`adminSavePosPortalAccess`); RNP turns on its web service sales; and the API key is made
+ * from that user's session. This saves the API key and the commission, and turns the service on or
+ * off. The API key is encrypted before it is written and is never returned, logged or put in an
+ * error: the answer only says whether there is one, its last four characters and when it was set.
+ *
+ * `adminTestPosServiceConnection` asks RNP for the store's balance with the saved access: free,
+ * sells nothing, and works before RNP is the active provider. It does not prove that web service
+ * sales are on for that user: only RNP can confirm that.
  */
 
 const typeDefs = `
@@ -34,7 +42,7 @@ const typeDefs = `
   input AdminPosServiceAccountInput {
     companyId: ID!
     isActive: Boolean!
-    "The reference RNP gave the store. Empty while it is not registered."
+    "Old reference of the store. Its deposits use the portal's (portalBankReference). Leave it out to keep it."
     storeReference: String
     "Commission RNP pays the store on top-ups, in basis points (500 = 5 %)."
     rechargeCommissionBps: Int!
@@ -44,13 +52,24 @@ const typeDefs = `
     removeApiKey: Boolean
   }
 
+  type AdminPosServiceConnection {
+    ok: Boolean!
+    "What to do when it failed."
+    message: String
+    rechargesCents: Int
+    servicesCents: Int
+  }
+
   type Mutation {
     adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+    adminTestPosServiceConnection(companyId: ID!): AdminPosServiceConnection!
   }
 `;
 
 const definition = `
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+  "Asks RNP for the store's balances with its saved access. Free: it sells nothing."
+  adminTestPosServiceConnection(companyId: ID!): AdminPosServiceConnection!
 `;
 
 const MAX_REFERENCE = 64;
@@ -115,8 +134,7 @@ const resolver = {
     const company = await prisma.saasCompany.findUnique({ where: { id: companyId }, select: { id: true, name: true } });
     if (!company) fail("No encontramos la empresa.");
 
-    const reference = (input.storeReference ?? "").trim();
-    if (reference.length > MAX_REFERENCE) fail(`La referencia tiene más de ${MAX_REFERENCE} caracteres.`);
+    if ((input.storeReference ?? "").trim().length > MAX_REFERENCE) fail(`La referencia tiene más de ${MAX_REFERENCE} caracteres.`);
     const bps = input.rechargeCommissionBps;
     if (!Number.isInteger(bps) || bps < 0 || bps > MAX_COMMISSION_BPS) fail("La comisión va de 0 a 6.99 %.");
     const newKey = (input.apiKey ?? "").trim();
@@ -127,18 +145,12 @@ const resolver = {
 
     const current = (await prisma.posServiceAccount.findUnique({
       where: { key: companyId },
-      select: { ...SELECT, apiKeyEnc: true },
-    })) as (Row & { apiKeyEnc: string | null }) | null;
+      select: { ...SELECT, apiKeyEnc: true, activatedAt: true },
+    })) as (Row & { apiKeyEnc: string | null; activatedAt: Date | null }) | null;
     const currentReference = current?.storeReference?.trim() || "";
+    const reference = input.storeReference == null ? currentReference : input.storeReference.trim();
     const keepsKey = !!current?.apiKeyEnc && !input.removeApiKey;
     const willHaveKey = !!newKey || keepsKey;
-
-    // The reference and the key come together from RNP: one without the other cannot sell.
-    if (reference && !willHaveKey) fail("Falta la API Key que RNP dio para esta tienda.");
-    if (!reference && willHaveKey) fail("Falta la referencia que RNP dio para esta tienda.");
-    if (reference && currentReference && reference !== currentReference && !newKey) {
-      fail("Cambiaste la referencia: escribe también la API Key que RNP dio con ella.");
-    }
 
     let apiKeyData: Record<string, unknown> = {};
     if (newKey) {
@@ -156,24 +168,30 @@ const resolver = {
 
     const data = {
       isActive: input.isActive,
-      storeReference: reference || null,
+      storeReference: reference, // the column is not nullable: empty = none
       rechargeCommissionBps: bps,
       ...apiKeyData,
     };
     let row: Row;
     try {
-      row = await prisma.posServiceAccount.upsert({
-        where: { key: companyId },
-        create: { key: companyId, company: { connect: { id: companyId } }, ...DEFAULT_SERVICE_ACCOUNT, ...data },
-        update: data,
-        select: SELECT,
-      });
+      // Keystone's client returns Prisma errors instead of throwing them.
+      row = unwrap(
+        await prisma.posServiceAccount.upsert({
+          where: { key: companyId },
+          create: { key: companyId, company: { connect: { id: companyId } }, ...DEFAULT_SERVICE_ACCOUNT, ...data },
+          update: data,
+          select: SELECT,
+        }),
+      );
     } catch (error) {
       // Prisma errors can echo the arguments: never let the key reach a log or the answer.
       console.error("[adminSavePosServiceAccount] could not save", { companyId, code: (error as any)?.code ?? null });
       fail("No se pudo guardar. Intenta de nuevo.", "INTERNAL_SERVER_ERROR");
     }
     clearServiceAccountCache(companyId);
+    // Already activated, and only now it can charge (its key arrived or the pause ended): tell the store.
+    const couldCharge = !!current?.isActive && !!current.apiKeyEnc;
+    if (current?.activatedAt && !couldCharge && input.isActive && willHaveKey) void notifyServicesActivated(context, companyId);
 
     const changes: string[] = [];
     if (!current || current.isActive !== input.isActive) changes.push(input.isActive ? "prendió servicios" : "apagó servicios");
@@ -202,6 +220,32 @@ const resolver = {
       });
     }
     return view(row);
+  },
+
+  adminTestPosServiceConnection: async (_root: unknown, { companyId }: { companyId: string }, context: KeystoneContext) => {
+    if (!isPlatformAdmin(context.session as any)) fail("Solo un administrador de Kadesh prueba la conexión de una tienda.", "FORBIDDEN");
+    const failed = (message: string) => ({ ok: false, message, rechargesCents: null, servicesCents: null });
+    const row = unwrap(
+      await (context.sudo().prisma as any).posServiceAccount.findUnique({
+        where: { key: companyId },
+        select: { portalUsername: true, portalPasswordEnc: true, apiKeyEnc: true, portalBankReference: true },
+      }),
+    ) as { portalUsername: string | null; portalPasswordEnc: string | null; apiKeyEnc: string | null; portalBankReference: string | null } | null;
+    if (!row?.portalUsername || !row.portalPasswordEnc) return failed("Falta guardar el usuario y la contraseña del portal.");
+    if (!row.apiKeyEnc) return failed("Falta guardar la API Key de la tienda.");
+    const credentials = readCredentials({ companyId, ...row });
+    if (!credentials) return failed("No se pudieron leer los datos guardados. Captúralos de nuevo.");
+    try {
+      // Always RNP, whatever the active provider: this is done before turning it on.
+      const balance = await new RnpProvider().getBalance({ reference: row.portalBankReference ?? "", credentials });
+      return { ok: true, message: null, rechargesCents: balance.rechargesCents, servicesCents: balance.servicesCents };
+    } catch (error) {
+      return failed(
+        error instanceof ProviderNotReadyError
+          ? "RNP rechazó el acceso. Revisa usuario, contraseña y API Key."
+          : "RNP no contestó bien. Intenta de nuevo en un momento.",
+      );
+    }
   },
 };
 

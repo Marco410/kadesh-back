@@ -12,12 +12,12 @@ import { applyStockChange } from "../pos/stock";
 import { isProductionSeed } from "./environment";
 import { ADMIN_EMAIL } from "./user";
 
-const CATEGORIES: Array<{ name: string; items: Array<[string, number]> }> = [
-  { name: "Refrescos", items: [["Refresco cola 600 ml", 2200], ["Refresco cola 2 L", 4500], ["Agua natural 1 L", 1500], ["Agua mineral 600 ml", 1800], ["Jugo de naranja 1 L", 3200]] },
-  { name: "Botanas", items: [["Papas saladas 45 g", 1900], ["Cacahuates japoneses 100 g", 2000], ["Palomitas 80 g", 1700], ["Totopos 200 g", 3500], ["Chicharrones 60 g", 1600]] },
-  { name: "Abarrotes", items: [["Arroz 1 kg", 3400], ["Frijol negro 1 kg", 4200], ["Aceite 1 L", 4900], ["Azúcar 1 kg", 3100], ["Atún en lata 140 g", 2300]] },
-  { name: "Limpieza", items: [["Detergente 1 kg", 4500], ["Cloro 1 L", 2200], ["Jabón de barra", 1500], ["Papel higiénico 4 rollos", 3800], ["Limpiador multiusos 1 L", 3300]] },
-  { name: "Mascotas", items: [["Croqueta adulto 2 kg", 18900], ["Croqueta cachorro 2 kg", 20900], ["Arena para gato 5 kg", 12900], ["Premio para perro 100 g", 4500], ["Lata para gato 85 g", 2400]] },
+const CATEGORIES: Array<{ name: string; icon: string; color: string; items: Array<[string, number]> }> = [
+  { name: "Refrescos", icon: "soft-drink", color: "#B91C1C", items: [["Refresco cola 600 ml", 2200], ["Refresco cola 2 L", 4500], ["Agua natural 1 L", 1500], ["Agua mineral 600 ml", 1800], ["Jugo de naranja 1 L", 3200]] },
+  { name: "Botanas", icon: "popcorn", color: "#B45309", items: [["Papas saladas 45 g", 1900], ["Cacahuates japoneses 100 g", 2000], ["Palomitas 80 g", 1700], ["Totopos 200 g", 3500], ["Chicharrones 60 g", 1600]] },
+  { name: "Abarrotes", icon: "basket", color: "#15803D", items: [["Arroz 1 kg", 3400], ["Frijol negro 1 kg", 4200], ["Aceite 1 L", 4900], ["Azúcar 1 kg", 3100], ["Atún en lata 140 g", 2300]] },
+  { name: "Limpieza", icon: "cleaning", color: "#0369A1", items: [["Detergente 1 kg", 4500], ["Cloro 1 L", 2200], ["Jabón de barra", 1500], ["Papel higiénico 4 rollos", 3800], ["Limpiador multiusos 1 L", 3300]] },
+  { name: "Mascotas", icon: "pet", color: "#6D28D9", items: [["Croqueta adulto 2 kg", 18900], ["Croqueta cachorro 2 kg", 20900], ["Arena para gato 5 kg", 12900], ["Premio para perro 100 g", 4500], ["Lata para gato 85 g", 2400]] },
 ];
 
 /**
@@ -85,7 +85,7 @@ export async function createPosDemoStore(context: KeystoneContext): Promise<void
   let n = 0;
   for (const cat of CATEGORIES) {
     const categoryId = randomUUID();
-    unwrap(await prisma.posCategory.create({ data: { id: categoryId, name: cat.name, company: { connect: { id: companyId } } } }));
+    unwrap(await prisma.posCategory.create({ data: { id: categoryId, name: cat.name, icon: cat.icon, color: cat.color, company: { connect: { id: companyId } } } }));
     for (const [baseName, basePrice] of cat.items) {
       for (let k = 1; k <= 8; k += 1) {
         n += 1;

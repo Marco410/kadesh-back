@@ -60,6 +60,8 @@ import setGoogleCalendarPushSettings from "./googleCalendar/setGoogleCalendarPus
 import trackEvents from "./activity/trackEvents";
 import adminCompanyOps from "./admin/companyOps";
 import adminPosServices from "./admin/posServices";
+import adminPosPortalAccess from "./admin/posPortalAccess";
+import adminPosDepositAccounts from "./admin/posDepositAccounts";
 import adminAccountControl from "./admin/accountControl";
 import adminAnimals from "./admin/animals";
 import adminPaws from "./admin/paws";
@@ -138,6 +140,8 @@ const customMutation = {
     ${trackEvents.typeDefs}
     ${adminCompanyOps.typeDefs}
     ${adminPosServices.typeDefs}
+    ${adminPosDepositAccounts.typeDefs}
+    ${adminPosPortalAccess.typeDefs}
     ${adminAccountControl.typeDefs}
     ${adminAnimals.typeDefs}
     ${adminPaws.typeDefs}
@@ -215,6 +219,8 @@ const customMutation = {
     ${trackEvents.definition}
     ${adminCompanyOps.definition}
     ${adminPosServices.definition}
+    ${adminPosDepositAccounts.definition}
+    ${adminPosPortalAccess.definition}
     ${adminAccountControl.definition}
     ${adminAnimals.definition}
     ${adminPaws.definition}
@@ -292,6 +298,8 @@ const customMutation = {
     ...trackEvents.resolver,
     ...adminCompanyOps.resolver,
     ...adminPosServices.resolver,
+    ...adminPosDepositAccounts.resolver,
+    ...adminPosPortalAccess.resolver,
     ...adminAccountControl.resolver,
     ...adminAnimals.resolver,
     ...adminPaws.resolver,

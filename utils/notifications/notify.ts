@@ -8,7 +8,7 @@ import { sendNotificationWhatsappToOptedIn, type NotificationTemplateValues } fr
 export type NotifyInput = {
   /** "platform_admins" = una fila por cada admin de plataforma; si no, ids de usuario. */
   audience: "platform_admins" | string[];
-  product: "pet" | "saas";
+  product: "pet" | "saas" | "pos";
   type: NotificationType;
   title: string;
   body?: string | null;

@@ -2,6 +2,7 @@ import type { KeystoneContext } from "@keystone-6/core/types";
 import { normalizeSearchText } from "../helpers/normalizeSearchText";
 import { POS_PRODUCT_TYPE } from "../../models/Pos/constants";
 import { unwrap } from "./errors";
+import { resolveVisual } from "./visual";
 
 /**
  * The sellable shape of the catalog: one row per active variant, with what the register needs
@@ -38,6 +39,10 @@ export const POS_CATALOG_TYPEDEFS = `
     isActive: Boolean!
     "Signed URL of the product photo; null without one."
     imageUrl: String
+    "Icon key shown without a photo: the product's own, its category's or its brand's."
+    icon: String
+    "Color (#RRGGBB) shown without a photo, resolved like the icon."
+    color: String
   }
 `;
 
@@ -64,6 +69,8 @@ export type PosCatalogItem = {
   needsReview: boolean;
   isActive: boolean;
   imageUrl: string | null;
+  icon: string | null;
+  color: string | null;
 };
 
 export type StockInfo = { quantityMilli: number; minMilli: number | null; counted: boolean };
@@ -89,7 +96,10 @@ export const VARIANT_CATALOG_SELECT = {
       isActive: true,
       image_id: true,
       image_extension: true,
-      category: { select: { id: true, name: true } },
+      icon: true,
+      color: true,
+      category: { select: { id: true, name: true, icon: true, color: true } },
+      brand: { select: { icon: true, color: true } },
     },
   },
 } as const;
@@ -186,5 +196,6 @@ export function toCatalogItem(
     needsReview: !!product.needsReview,
     isActive: !!variant.isActive && !!product.isActive,
     imageUrl,
+    ...resolveVisual(product, product.category, product.brand),
   };
 }

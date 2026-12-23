@@ -1589,6 +1589,7 @@ model PosCategory {
   company                  SaasCompany? @relation("PosCategory_company", fields: [companyId], references: [id])
   companyId                String?      @map("company")
   name                     String       @default("")
+  icon                     String       @default("")
   color                    String       @default("")
   isActive                 Boolean      @default(true)
   createdAt                DateTime?    @default(now())
@@ -1602,6 +1603,7 @@ model PosBrand {
   company               SaasCompany? @relation("PosBrand_company", fields: [companyId], references: [id])
   companyId             String?      @map("company")
   name                  String       @default("")
+  icon                  String       @default("")
   color                 String       @default("")
   isActive              Boolean      @default(true)
   createdAt             DateTime?    @default(now())
@@ -1630,6 +1632,8 @@ model PosProduct {
   image_width      Int?
   image_height     Int?
   image_extension  String?
+  icon             String       @default("")
+  color            String       @default("")
   category         PosCategory? @relation("PosProduct_category", fields: [categoryId], references: [id])
   categoryId       String?      @map("category")
   brand            PosBrand?    @relation("PosProduct_brand", fields: [brandId], references: [id])
@@ -2101,6 +2105,14 @@ model PosBusinessSettings {
   ticketQrLabel     String       @default("")
   vatMode           String       @default("itemized")
   defaultVatBps     Int          @default(1600)
+  payCash           Boolean      @default(true)
+  payCard           Boolean      @default(true)
+  payCardTerminal   Boolean      @default(true)
+  payTransfer       Boolean      @default(true)
+  transferHolder    String       @default("")
+  transferBank      String       @default("")
+  transferClabe     String       @default("")
+  transferCard      String       @default("")
   createdAt         DateTime?    @default(now())
   updatedAt         DateTime?    @updatedAt
 
@@ -2183,6 +2195,21 @@ model PosServiceAccount {
   apiKeyEnc                      String?
   apiKeyLast4                    String?
   apiKeySetAt                    DateTime?
+  portalUsername                 String?
+  portalPasswordEnc              String?
+  portalPasswordSetAt            DateTime?
+  portalBankReference            String?
+  depositRechargesBank           String?
+  depositRechargesHolder         String?
+  depositRechargesClabe          String?
+  depositServicesBank            String?
+  depositServicesHolder          String?
+  depositServicesClabe           String?
+  requestedAt                    DateTime?
+  requestName                    String?
+  requestEmail                   String?
+  reviewStartedAt                DateTime?
+  activatedAt                    DateTime?
   isActive                       Boolean             @default(true)
   rechargeCommissionBps          Int                 @default(0)
   billFeeCents                   Int                 @default(1000)
@@ -2196,44 +2223,50 @@ model PosServiceAccount {
 }
 
 model PosServicePayment {
-  id                String             @id @default(cuid())
-  company           SaasCompany?       @relation("PosServicePayment_company", fields: [companyId], references: [id])
-  companyId         String?            @map("company")
-  account           PosServiceAccount? @relation("PosServicePayment_account", fields: [accountId], references: [id])
-  accountId         String?            @map("account")
-  branch            PosBranch?         @relation("PosServicePayment_branch", fields: [branchId], references: [id])
-  branchId          String?            @map("branch")
-  register          PosRegister?       @relation("PosServicePayment_register", fields: [registerId], references: [id])
-  registerId        String?            @map("register")
-  shift             PosShift?          @relation("PosServicePayment_shift", fields: [shiftId], references: [id])
-  shiftId           String?            @map("shift")
-  staff             PosStaff?          @relation("PosServicePayment_staff", fields: [staffId], references: [id])
-  staffId           String?            @map("staff")
-  clientUuid        String             @default("")
-  externalId        String             @unique @default("")
-  storeReference    String             @default("")
-  type              String
-  productId         String             @default("")
-  productName       String             @default("")
-  carrier           String             @default("")
-  reference         String             @default("")
-  amountCents       Int
-  feeCents          Int                @default(0)
-  providerCostCents Int                @default(0)
-  commissionCents   Int                @default(0)
-  status            String             @default("pending")
-  folio             String?
-  message           String?
-  retryable         Boolean            @default(false)
-  needsManualReview Boolean            @default(false)
-  checkAttempts     Int                @default(0)
-  nextCheckAt       DateTime?
-  providerRequest   Json?
-  providerResponse  Json?
-  providerLog       Json?
-  resolvedAt        DateTime?
-  createdAt         DateTime?          @default(now())
-  updatedAt         DateTime?          @updatedAt
+  id                 String             @id @default(cuid())
+  company            SaasCompany?       @relation("PosServicePayment_company", fields: [companyId], references: [id])
+  companyId          String?            @map("company")
+  account            PosServiceAccount? @relation("PosServicePayment_account", fields: [accountId], references: [id])
+  accountId          String?            @map("account")
+  branch             PosBranch?         @relation("PosServicePayment_branch", fields: [branchId], references: [id])
+  branchId           String?            @map("branch")
+  register           PosRegister?       @relation("PosServicePayment_register", fields: [registerId], references: [id])
+  registerId         String?            @map("register")
+  shift              PosShift?          @relation("PosServicePayment_shift", fields: [shiftId], references: [id])
+  shiftId            String?            @map("shift")
+  staff              PosStaff?          @relation("PosServicePayment_staff", fields: [staffId], references: [id])
+  staffId            String?            @map("staff")
+  clientUuid         String             @default("")
+  externalId         String             @unique @default("")
+  storeReference     String             @default("")
+  type               String
+  productId          String             @default("")
+  productName        String             @default("")
+  carrier            String             @default("")
+  reference          String             @default("")
+  amountCents        Int
+  feeCents           Int                @default(0)
+  providerCostCents  Int                @default(0)
+  commissionCents    Int                @default(0)
+  status             String             @default("pending")
+  folio              String?
+  message            String?
+  retryable          Boolean            @default(false)
+  needsManualReview  Boolean            @default(false)
+  checkAttempts      Int                @default(0)
+  nextCheckAt        DateTime?
+  providerRequest    Json?
+  providerResponse   Json?
+  providerLog        Json?
+  providerSaleId     String?
+  redeemCode         String?
+  providerDate       String?
+  balanceBeforeCents Int?
+  balanceAfterCents  Int?
+  resolvedAfterClose Boolean            @default(false)
+  resolvedAt         DateTime?
+  createdAt          DateTime?          @default(now())
+  updatedAt          DateTime?          @updatedAt
 
   @@unique([companyId, clientUuid])
   @@index([companyId])
@@ -2244,6 +2277,7 @@ model PosServicePayment {
   @@index([staffId])
   @@index([companyId, createdAt])
   @@index([status, nextCheckAt])
+  @@index([companyId, reference, createdAt])
 }
 
 model PosCardProviderAccount {

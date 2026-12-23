@@ -17,6 +17,7 @@ import { isUniqueViolation } from "../../../../utils/store/orders";
 import { requireBranch, requirePosActor, requirePosPermission } from "../../../../utils/pos/actor";
 import { assertPosWritable } from "../../../../utils/pos/app";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
+import { assertMethodsEnabled, readPaymentMethods } from "../../../../utils/pos/paymentMethods";
 import { loadShift } from "../../../../utils/pos/shifts";
 
 /**
@@ -325,6 +326,8 @@ const resolver = {
         throw posRuleError("Este turno es de otra persona.", "not_your_shift");
       }
       if (shift.branchId) requireBranch(actor, shift.branchId);
+      // The register offers only the business's methods; from the panel the owner records any.
+      assertMethodsEnabled(await readPaymentMethods(prisma, actor.companyId), [{ method: input.method, amountCents: amount }]);
       shiftId = shift.id;
       branchId = shift.branchId;
     } else {

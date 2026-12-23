@@ -128,10 +128,17 @@ export function posSalesFilter(staffPath: (staffId: string) => Record<string, un
 
 /**
  * List-level `resolveInput`: a new row always belongs to the session's company, and an update can
- * never move a row to another company. Sudo (POS mutations, seed) and platform admins pass.
+ * never move a row to another company. Sudo (POS mutations, seed) passes, and platform admins keep
+ * the company they chose.
  */
 export function forcePosCompany({ operation, resolvedData, context }: any) {
-  if (isSudoContext(context) || isPlatformAdmin(context.session)) return resolvedData;
+  if (isSudoContext(context)) return resolvedData;
+  if (isPlatformAdmin(context.session)) {
+    // An admin may pick any company in the Admin UI; working in their own POS they send none.
+    const ownCompanyId = getSessionCompanyId(context.session);
+    if (operation !== "create" || resolvedData.company || !ownCompanyId) return resolvedData;
+    return { ...resolvedData, company: { connect: { id: ownCompanyId } } };
+  }
   const next = { ...resolvedData };
   if (operation === "create") {
     const companyId = getSessionCompanyId(context.session);

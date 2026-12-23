@@ -19,6 +19,8 @@ import devices from "./devices";
 import services from "./services";
 import cardPayments from "./cardPayments";
 import returns from "./returns";
+import paymentMethods from "./paymentMethods";
+import notices from "./notices";
 import taxes from "./taxes";
 import { POS_LOYALTY_TYPEDEFS } from "../../../../utils/pos/loyalty";
 import { POS_AI_SCAN_TYPEDEFS } from "../../../../utils/pos/aiScan";
@@ -32,7 +34,7 @@ import { POS_CARD_TYPEDEFS } from "../../../../utils/pos/cardPayments";
  * The types shared by POS queries and mutations (ticket, catalog item, shift summary) are
  * declared here, once.
  */
-const modules = [activate, staff, shifts, checkout, cancelSale, stock, products, productImage, customers, loyalty, aiScan, billing, business, quickKeys, devices, services, cardPayments, returns, taxes];
+const modules = [activate, staff, shifts, checkout, cancelSale, stock, products, productImage, customers, loyalty, aiScan, billing, business, quickKeys, devices, services, cardPayments, returns, taxes, paymentMethods, notices];
 
 const posMutations = {
   typeDefs: `
