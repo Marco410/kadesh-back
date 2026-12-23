@@ -2199,6 +2199,8 @@ model PosServiceAccount {
   portalPasswordEnc              String?
   portalPasswordSetAt            DateTime?
   portalBankReference            String?
+  rechargesDepositAccounts       Json?               @default("[]")
+  servicesDepositAccounts        Json?               @default("[]")
   depositRechargesBank           String?
   depositRechargesHolder         String?
   depositRechargesClabe          String?

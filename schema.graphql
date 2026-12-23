@@ -9465,6 +9465,8 @@ type PosServiceAccount {
   portalUsername: String
   portalPasswordSetAt: DateTime
   portalBankReference: String
+  rechargesDepositAccounts: JSON
+  servicesDepositAccounts: JSON
   depositRechargesBank: String
   depositRechargesHolder: String
   depositRechargesClabe: String
@@ -19943,12 +19945,14 @@ type PosServiceAccountInfo {
   depositReference: String
 
   """
-  Where it transfers to top up its recharges balance. Null until Kadesh types it.
+  Where it transfers to top up its recharges balance: any of them. Empty until Kadesh types them.
   """
-  rechargesDeposit: PosDepositAccount
+  rechargesDeposits: [PosDepositAccount!]!
 
-  """Where it transfers to top up its services balance."""
-  servicesDeposit: PosDepositAccount
+  """Where it transfers to top up its services balance: any of them."""
+  servicesDeposits: [PosDepositAccount!]!
+  rechargesDeposit: PosDepositAccount @deprecated(reason: "Only the first one. Use rechargesDeposits.")
+  servicesDeposit: PosDepositAccount @deprecated(reason: "Only the first one. Use servicesDeposits.")
   rechargeCommissionBps: Int!
   billFeeCents: Int!
   lowRechargesCents: Int!
@@ -21201,8 +21205,10 @@ input AdminPosDepositAccountInput {
 
 input AdminPosDepositAccountsInput {
   companyId: ID!
-  recharges: AdminPosDepositAccountInput!
-  services: AdminPosDepositAccountInput!
+
+  """Empty rows are ignored. None, or from 2 to 10."""
+  recharges: [AdminPosDepositAccountInput!]!
+  services: [AdminPosDepositAccountInput!]!
 }
 
 """A store's sign-in to the top-ups portal, without its password."""

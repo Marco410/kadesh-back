@@ -58,7 +58,7 @@
     "whatsapp:admins-on:prod": "cross-env KADESH_ENV=prod tsx scripts/enableAdminWhatsappNotifications.ts",
     "test:meta-feed": "tsx --test utils/store/metaFeed.test.ts utils/store/feedImages.test.ts",
     "test:pet-place-invitation": "tsx --test utils/pet/petPlaceInvitation.test.ts",
-    "test:service-payments": "tsx --test utils/servicePayments/core.test.ts utils/servicePayments/rnpProvider.test.ts",
+    "test:service-payments": "tsx --test utils/servicePayments/core.test.ts utils/servicePayments/rnpProvider.test.ts utils/pos/depositAccounts.test.ts",
     "rnp:check": "tsx scripts/checkRnpConnection.ts",
     "test:card-payments": "tsx --test utils/cardPayments/core.test.ts",
     "test:pos-money": "tsx --test utils/pos/money.test.ts",

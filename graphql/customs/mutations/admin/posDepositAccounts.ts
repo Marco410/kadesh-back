@@ -4,13 +4,14 @@ import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { isPlatformAdmin } from "../../../../utils/access/tenant";
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { unwrap } from "../../../../utils/pos/errors";
-import { isValidClabe } from "../../../../utils/pos/paymentMethods";
+import { cleanDepositAccounts, type DepositAccount, type DepositAccountInput } from "../../../../utils/pos/depositAccounts";
 import { clearServiceAccountCache, DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
 
 /**
  * Where a store transfers to top up its two balances (recharges and services), from Negocios →
  * empresa → Kadesh POS. Platform admins only write them; the store reads them, with its bank
- * reference, in its POS (`posServiceSettings`). Each account is saved whole or empty.
+ * reference, in its POS (`posServiceSettings`). Each balance has a list: empty, or at
+ * least two whole accounts.
  */
 
 const typeDefs = `
@@ -23,8 +24,9 @@ const typeDefs = `
 
   input AdminPosDepositAccountsInput {
     companyId: ID!
-    recharges: AdminPosDepositAccountInput!
-    services: AdminPosDepositAccountInput!
+    "Empty rows are ignored. None, or from 2 to 10."
+    recharges: [AdminPosDepositAccountInput!]!
+    services: [AdminPosDepositAccountInput!]!
   }
 `;
 
@@ -33,47 +35,39 @@ const definition = `
   adminSavePosDepositAccounts(input: AdminPosDepositAccountsInput!): ID!
 `;
 
-const MAX_TEXT = 120;
-
-type AccountInput = { bank?: string | null; holder?: string | null; clabe?: string | null };
-type Account = { bank: string | null; holder: string | null; clabe: string | null };
-
 function fail(message: string, code = "BAD_USER_INPUT"): never {
   throw new GraphQLError(message, { extensions: { code } });
 }
 
-function cleanAccount(input: AccountInput, label: string): Account {
-  const bank = (input.bank ?? "").trim();
-  const holder = (input.holder ?? "").trim();
-  const clabe = (input.clabe ?? "").replace(/[\s-]/g, "");
-  if (!bank && !holder && !clabe) return { bank: null, holder: null, clabe: null };
-  if (!bank || !holder || !clabe) fail(`Completa banco, beneficiario y CLABE de la cuenta de ${label}, o deja los tres vacíos.`);
-  if (bank.length > MAX_TEXT || holder.length > MAX_TEXT) fail(`El banco y el beneficiario llevan hasta ${MAX_TEXT} caracteres.`);
-  if (!isValidClabe(clabe)) fail(`La CLABE de ${label} no es válida. Revisa sus 18 dígitos.`);
-  return { bank, holder, clabe };
+function accountsOf(input: DepositAccountInput[], label: string): DepositAccount[] {
+  const result = cleanDepositAccounts(input, label);
+  return "error" in result ? fail(result.error) : result.accounts;
 }
 
 const resolver = {
   adminSavePosDepositAccounts: async (
     _root: unknown,
-    { input }: { input: { companyId: string; recharges: AccountInput; services: AccountInput } },
+    { input }: { input: { companyId: string; recharges: DepositAccountInput[]; services: DepositAccountInput[] } },
     context: KeystoneContext,
   ) => {
     if (!isPlatformAdmin(context.session as any)) fail("Solo un administrador de Kadesh cambia las cuentas para depositar.", "FORBIDDEN");
     const { companyId } = input;
-    const recharges = cleanAccount(input.recharges, "recargas");
-    const services = cleanAccount(input.services, "servicios");
+    const recharges = accountsOf(input.recharges, "recargas");
+    const services = accountsOf(input.services, "servicios");
     const prisma = context.sudo().prisma as any;
     const company = unwrap(await prisma.saasCompany.findUnique({ where: { id: companyId }, select: { name: true } })) as { name: string } | null;
     if (!company) fail("No encontramos la empresa.");
 
     const data = {
-      depositRechargesBank: recharges.bank,
-      depositRechargesHolder: recharges.holder,
-      depositRechargesClabe: recharges.clabe,
-      depositServicesBank: services.bank,
-      depositServicesHolder: services.holder,
-      depositServicesClabe: services.clabe,
+      rechargesDepositAccounts: recharges,
+      servicesDepositAccounts: services,
+      // The first of each, for fronts published before the lists.
+      depositRechargesBank: recharges[0]?.bank ?? null,
+      depositRechargesHolder: recharges[0]?.holder ?? null,
+      depositRechargesClabe: recharges[0]?.clabe ?? null,
+      depositServicesBank: services[0]?.bank ?? null,
+      depositServicesHolder: services[0]?.holder ?? null,
+      depositServicesClabe: services[0]?.clabe ?? null,
     };
     let row: { id: string };
     try {
@@ -91,7 +85,7 @@ const resolver = {
       fail("No se pudo guardar. Intenta de nuevo.", "INTERNAL_SERVER_ERROR");
     }
     clearServiceAccountCache(companyId);
-    const state = (account: Account) => (account.clabe ? `termina en ${account.clabe.slice(-4)}` : "vacía");
+    const state = (accounts: DepositAccount[]) => (accounts.length ? `${accounts.length} (${accounts.map((a) => `termina en ${a.clabe.slice(-4)}`).join(", ")})` : "ninguna");
     void logActivity(context, {
       type: ACTIVITY_EVENT.ADMIN_POS_SERVICE_ACCOUNT_CHANGED,
       companyId,
