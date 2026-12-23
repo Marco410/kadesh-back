@@ -162,6 +162,9 @@ export const ACTIVITY_EVENT = {
   ADMIN_NOTE_DELETED: "admin.note_deleted",
   // Kadesh POS: services account of a store (reference, API key changed or removed, commission, on/off). Never the key.
   ADMIN_POS_SERVICE_ACCOUNT_CHANGED: "admin.pos_service_account_changed",
+  // Kadesh POS: a store's sign-in to the top-ups portal, saved or its password viewed. Never the values.
+  ADMIN_POS_PORTAL_ACCESS_CHANGED: "admin.pos_portal_access_changed",
+  ADMIN_POS_PORTAL_PASSWORD_VIEWED: "admin.pos_portal_password_viewed",
   // Kadesh Pet: alertas de zona de una persona (Operaciones → Kadesh Pet → Alertas de zona).
   ADMIN_ZONE_ALERTS_UPDATED: "admin.zone_alerts_updated",
   ADMIN_PERSON_DATA_EXPORTED: "admin.person_data_exported",

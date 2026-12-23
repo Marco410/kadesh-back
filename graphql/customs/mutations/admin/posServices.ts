@@ -4,10 +4,11 @@ import { ACTIVITY_EVENT } from "../../../../models/ActivityEvent/constants";
 import { isPlatformAdmin } from "../../../../utils/access/tenant";
 import { logActivity } from "../../../../utils/activity/logActivity";
 import { encrypt } from "../../../../utils/helpers/encryption";
+import { unwrap } from "../../../../utils/pos/errors";
 import { clearServiceAccountCache, DEFAULT_SERVICE_ACCOUNT } from "../../../../utils/pos/servicePayments";
 
 /**
- * A store's services account with Red Nacional de Pagos, from Negocios → empresa → Integraciones.
+ * A store's services account with Red Nacional de Pagos, from Negocios → empresa → Kadesh POS.
  * Platform admins only: businesses never see or change it.
  *
  * RNP registers each store: Kadesh sends the store's data and the commission assigned to it, and
@@ -156,18 +157,21 @@ const resolver = {
 
     const data = {
       isActive: input.isActive,
-      storeReference: reference || null,
+      storeReference: reference, // the column is not nullable: empty = not registered
       rechargeCommissionBps: bps,
       ...apiKeyData,
     };
     let row: Row;
     try {
-      row = await prisma.posServiceAccount.upsert({
-        where: { key: companyId },
-        create: { key: companyId, company: { connect: { id: companyId } }, ...DEFAULT_SERVICE_ACCOUNT, ...data },
-        update: data,
-        select: SELECT,
-      });
+      // Keystone's client returns Prisma errors instead of throwing them.
+      row = unwrap(
+        await prisma.posServiceAccount.upsert({
+          where: { key: companyId },
+          create: { key: companyId, company: { connect: { id: companyId } }, ...DEFAULT_SERVICE_ACCOUNT, ...data },
+          update: data,
+          select: SELECT,
+        }),
+      );
     } catch (error) {
       // Prisma errors can echo the arguments: never let the key reach a log or the answer.
       console.error("[adminSavePosServiceAccount] could not save", { companyId, code: (error as any)?.code ?? null });

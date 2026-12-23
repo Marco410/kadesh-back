@@ -12,7 +12,7 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
  *
  * RNP registers each store: Kadesh sends the store's data and the commission assigned to it, and
  * RNP answers with the store's reference and its own API key. Kadesh's team types both, the
- * commission, and turns the service on or off from the company's Integrations tab in Negocios
+ * commission, and turns the service on or off from the company's Kadesh POS tab in Negocios
  * (`adminSavePosServiceAccount`). The API key is stored encrypted (AES-256-GCM,
  * utils/helpers/encryption.ts): it is never returned by the API, never shown, never logged; only
  * its last four characters are kept to tell keys apart. The owner or a manager
@@ -20,6 +20,11 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
  * from the POS panel (`posSaveServiceSettings`). The store deposits its balance at RNP with that
  * reference: Kadesh never receives the money. Without a reference the store cannot sell with RNP
  * (the mock needs none).
+ *
+ * It also keeps the store's sign-in to the top-ups portal (`portal*`): username, password and the
+ * bank reference the portal gives when the point of sale is created. It is Kadesh's team's own
+ * record: the POS never reads it. The password is encrypted, and unlike the API key it can be read
+ * back, one at a time and with a trace in the activity log (`adminRevealPosPortalPassword`).
  *
  * Only platform admins read or write it through the generated API: the POS reads it through
  * custom queries scoped to the session's business.
@@ -66,6 +71,27 @@ export default list({
       db: { isNullable: true },
       graphql: { omit: { create: true, update: true } },
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } },
+    }),
+    /** Sign-in to the top-ups portal. Written only by `adminSavePosPortalAccess`. */
+    portalUsername: text({
+      db: { isNullable: true },
+      graphql: { omit: { create: true, update: true } },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "Usuario de la tienda en el portal de recargas. Solo lo ve el equipo de Kadesh." },
+    }),
+    portalPasswordEnc: text({
+      db: { isNullable: true },
+      graphql: { omit: true },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } },
+    }),
+    portalPasswordSetAt: timestamp({
+      db: { isNullable: true },
+      graphql: { omit: { create: true, update: true } },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } },
+    }),
+    portalBankReference: text({
+      db: { isNullable: true },
+      graphql: { omit: { create: true, update: true } },
+      ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "Concepto o referencia bancaria que da el portal. Solo lo ve el equipo de Kadesh." },
     }),
     isActive: checkbox({ defaultValue: true, ui: { description: "Servicios y recargas en la caja de este negocio (prendido por omisión)." } }),
     rechargeCommissionBps: integer({

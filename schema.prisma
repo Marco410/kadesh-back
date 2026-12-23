@@ -2195,6 +2195,10 @@ model PosServiceAccount {
   apiKeyEnc                      String?
   apiKeyLast4                    String?
   apiKeySetAt                    DateTime?
+  portalUsername                 String?
+  portalPasswordEnc              String?
+  portalPasswordSetAt            DateTime?
+  portalBankReference            String?
   isActive                       Boolean             @default(true)
   rechargeCommissionBps          Int                 @default(0)
   billFeeCents                   Int                 @default(1000)

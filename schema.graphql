@@ -9462,6 +9462,9 @@ type PosServiceAccount {
   storeReference: String
   apiKeyLast4: String
   apiKeySetAt: DateTime
+  portalUsername: String
+  portalPasswordSetAt: DateTime
+  portalBankReference: String
   isActive: Boolean
   rechargeCommissionBps: Int
   billFeeCents: Int
@@ -9486,6 +9489,9 @@ input PosServiceAccountWhereInput {
   storeReference: StringFilter
   apiKeyLast4: StringNullableFilter
   apiKeySetAt: DateTimeNullableFilter
+  portalUsername: StringNullableFilter
+  portalPasswordSetAt: DateTimeNullableFilter
+  portalBankReference: StringNullableFilter
   isActive: BooleanFilter
   rechargeCommissionBps: IntFilter
   billFeeCents: IntFilter
@@ -9501,6 +9507,9 @@ input PosServiceAccountOrderByInput {
   storeReference: OrderDirection
   apiKeyLast4: OrderDirection
   apiKeySetAt: OrderDirection
+  portalUsername: OrderDirection
+  portalPasswordSetAt: OrderDirection
+  portalBankReference: OrderDirection
   isActive: OrderDirection
   rechargeCommissionBps: OrderDirection
   billFeeCents: OrderDirection
@@ -17415,6 +17424,8 @@ type Mutation {
   adminExtendTrial(companyId: ID!, days: Int, until: String): AdminOpsActionResult!
   adminSetCompanyAccountManager(companyId: ID!, userId: ID): AdminOpsActionResult!
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+  adminSavePosPortalAccess(input: AdminPosPortalAccessInput!): AdminPosPortalAccess!
+  adminRevealPosPortalPassword(companyId: ID!): String!
   adminSetCompanySuspension(companyId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminSetUserSuspension(userId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminRevokeSessions(userId: ID, companyId: ID): AdminControlResult!
@@ -21010,6 +21021,30 @@ input AdminPosServiceAccountInput {
 
   """Removes the stored API key (the store stops selling with RNP)."""
   removeApiKey: Boolean
+}
+
+"""A store's sign-in to the top-ups portal, without its password."""
+type AdminPosPortalAccess {
+  id: ID!
+  portalUsername: String
+  portalBankReference: String
+  portalPasswordSetAt: String
+}
+
+input AdminPosPortalAccessInput {
+  companyId: ID!
+  username: String
+
+  """
+  Concept or bank reference for the store's deposits, as the portal gave it.
+  """
+  bankReference: String
+
+  """A new password. Leave it out to keep the stored one."""
+  password: String
+
+  """Removes the stored password."""
+  removePassword: Boolean
 }
 
 type AdminControlResult {
