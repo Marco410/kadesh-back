@@ -39,8 +39,10 @@ export const POS_SHIFT_SUMMARY_TYPEDEFS = `
     feesCents: Int!
     "Still waiting for the provider: the shift cannot close until they end."
     pendingCount: Int!
-    "No answer after 30 minutes: Kadesh reviews them; not in the expected cash."
+    "Without an answer from the company: the owner or a manager settles them. Not in the expected cash."
     reviewCount: Int!
+    "Their amounts + fees: cash already in the drawer. Null in a blind cut."
+    reviewCents: Int
   }
 
   type PosShiftReturns {
@@ -96,7 +98,7 @@ export type ShiftNumbers = {
   cashOutCents: number;
   byMethod: Array<{ method: string; provider: string | null; netCents: number; count: number }>;
   customerPayments: Array<{ method: string; netCents: number; count: number }>;
-  services: { count: number; cashCents: number; feesCents: number; pendingCount: number; reviewCount: number };
+  services: { count: number; cashCents: number; feesCents: number; pendingCount: number; reviewCount: number; reviewCents: number };
   returns: { count: number; totalCents: number; byMethod: Array<{ method: string; provider: string | null; netCents: number; count: number }>; pendingCount: number };
   cardPendingCount: number;
   expectedCashCents: number;
@@ -128,7 +130,7 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
       _count: { _all: true },
     }),
     prisma.posServicePayment.groupBy({
-      by: ["status", "needsManualReview"],
+      by: ["status", "needsManualReview", "resolvedAfterClose"],
       where: { shiftId },
       _sum: { amountCents: true, feeCents: true },
       _count: { _all: true },
@@ -174,15 +176,17 @@ export async function computeShiftNumbers(prisma: any, shiftId: string, openingC
       netCents: -(row._sum.amountCents ?? 0),
       count: row._count._all as number,
     }));
-  const services = { count: 0, cashCents: 0, feesCents: 0, pendingCount: 0, reviewCount: 0 };
+  const services = { count: 0, cashCents: 0, feesCents: 0, pendingCount: 0, reviewCount: 0, reviewCents: 0 };
   for (const row of unwrap(servicesRows) as any[]) {
     const n = row._count._all as number;
-    if (row.status === POS_SERVICE_STATUS.APPROVED) {
+    if (row.needsManualReview || row.resolvedAfterClose) {
+      // Settled after the close: the cut keeps saying what it said when it was counted.
+      services.reviewCount += n;
+      services.reviewCents += (row._sum.amountCents ?? 0) + (row._sum.feeCents ?? 0);
+    } else if (row.status === POS_SERVICE_STATUS.APPROVED) {
       services.count += n;
       services.cashCents += (row._sum.amountCents ?? 0) + (row._sum.feeCents ?? 0);
       services.feesCents += row._sum.feeCents ?? 0;
-    } else if (row.needsManualReview) {
-      services.reviewCount += n;
     } else if (row.status === POS_SERVICE_STATUS.PENDING || row.status === POS_SERVICE_STATUS.UNCONFIRMED) {
       services.pendingCount += n;
     }
@@ -286,7 +290,7 @@ export function buildShiftSummary(actor: PosActor, shift: ShiftRow, numbers: Shi
     customerPayments: canSee
       ? numbers.customerPayments
       : numbers.customerPayments.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
-    services: { ...numbers.services, cashCents: canSee ? numbers.services.cashCents : null },
+    services: { ...numbers.services, cashCents: canSee ? numbers.services.cashCents : null, reviewCents: canSee ? numbers.services.reviewCents : null },
     returns: {
       count: numbers.returns.count,
       pendingCount: numbers.returns.pendingCount,

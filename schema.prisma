@@ -2223,44 +2223,50 @@ model PosServiceAccount {
 }
 
 model PosServicePayment {
-  id                String             @id @default(cuid())
-  company           SaasCompany?       @relation("PosServicePayment_company", fields: [companyId], references: [id])
-  companyId         String?            @map("company")
-  account           PosServiceAccount? @relation("PosServicePayment_account", fields: [accountId], references: [id])
-  accountId         String?            @map("account")
-  branch            PosBranch?         @relation("PosServicePayment_branch", fields: [branchId], references: [id])
-  branchId          String?            @map("branch")
-  register          PosRegister?       @relation("PosServicePayment_register", fields: [registerId], references: [id])
-  registerId        String?            @map("register")
-  shift             PosShift?          @relation("PosServicePayment_shift", fields: [shiftId], references: [id])
-  shiftId           String?            @map("shift")
-  staff             PosStaff?          @relation("PosServicePayment_staff", fields: [staffId], references: [id])
-  staffId           String?            @map("staff")
-  clientUuid        String             @default("")
-  externalId        String             @unique @default("")
-  storeReference    String             @default("")
-  type              String
-  productId         String             @default("")
-  productName       String             @default("")
-  carrier           String             @default("")
-  reference         String             @default("")
-  amountCents       Int
-  feeCents          Int                @default(0)
-  providerCostCents Int                @default(0)
-  commissionCents   Int                @default(0)
-  status            String             @default("pending")
-  folio             String?
-  message           String?
-  retryable         Boolean            @default(false)
-  needsManualReview Boolean            @default(false)
-  checkAttempts     Int                @default(0)
-  nextCheckAt       DateTime?
-  providerRequest   Json?
-  providerResponse  Json?
-  providerLog       Json?
-  resolvedAt        DateTime?
-  createdAt         DateTime?          @default(now())
-  updatedAt         DateTime?          @updatedAt
+  id                 String             @id @default(cuid())
+  company            SaasCompany?       @relation("PosServicePayment_company", fields: [companyId], references: [id])
+  companyId          String?            @map("company")
+  account            PosServiceAccount? @relation("PosServicePayment_account", fields: [accountId], references: [id])
+  accountId          String?            @map("account")
+  branch             PosBranch?         @relation("PosServicePayment_branch", fields: [branchId], references: [id])
+  branchId           String?            @map("branch")
+  register           PosRegister?       @relation("PosServicePayment_register", fields: [registerId], references: [id])
+  registerId         String?            @map("register")
+  shift              PosShift?          @relation("PosServicePayment_shift", fields: [shiftId], references: [id])
+  shiftId            String?            @map("shift")
+  staff              PosStaff?          @relation("PosServicePayment_staff", fields: [staffId], references: [id])
+  staffId            String?            @map("staff")
+  clientUuid         String             @default("")
+  externalId         String             @unique @default("")
+  storeReference     String             @default("")
+  type               String
+  productId          String             @default("")
+  productName        String             @default("")
+  carrier            String             @default("")
+  reference          String             @default("")
+  amountCents        Int
+  feeCents           Int                @default(0)
+  providerCostCents  Int                @default(0)
+  commissionCents    Int                @default(0)
+  status             String             @default("pending")
+  folio              String?
+  message            String?
+  retryable          Boolean            @default(false)
+  needsManualReview  Boolean            @default(false)
+  checkAttempts      Int                @default(0)
+  nextCheckAt        DateTime?
+  providerRequest    Json?
+  providerResponse   Json?
+  providerLog        Json?
+  providerSaleId     String?
+  redeemCode         String?
+  providerDate       String?
+  balanceBeforeCents Int?
+  balanceAfterCents  Int?
+  resolvedAfterClose Boolean            @default(false)
+  resolvedAt         DateTime?
+  createdAt          DateTime?          @default(now())
+  updatedAt          DateTime?          @updatedAt
 
   @@unique([companyId, clientUuid])
   @@index([companyId])
@@ -2271,6 +2277,7 @@ model PosServicePayment {
   @@index([staffId])
   @@index([companyId, createdAt])
   @@index([status, nextCheckAt])
+  @@index([companyId, reference, createdAt])
 }
 
 model PosCardProviderAccount {

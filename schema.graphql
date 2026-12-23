@@ -9609,6 +9609,12 @@ type PosServicePayment {
   providerRequest: JSON
   providerResponse: JSON
   providerLog: JSON
+  providerSaleId: String
+  redeemCode: String
+  providerDate: String
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
+  resolvedAfterClose: Boolean
   resolvedAt: DateTime
   createdAt: DateTime
   updatedAt: DateTime
@@ -9649,6 +9655,12 @@ input PosServicePaymentWhereInput {
   needsManualReview: BooleanFilter
   checkAttempts: IntFilter
   nextCheckAt: DateTimeNullableFilter
+  providerSaleId: StringNullableFilter
+  redeemCode: StringNullableFilter
+  providerDate: StringNullableFilter
+  balanceBeforeCents: IntNullableFilter
+  balanceAfterCents: IntNullableFilter
+  resolvedAfterClose: BooleanFilter
   resolvedAt: DateTimeNullableFilter
   createdAt: DateTimeNullableFilter
   updatedAt: DateTimeNullableFilter
@@ -9675,6 +9687,12 @@ input PosServicePaymentOrderByInput {
   needsManualReview: OrderDirection
   checkAttempts: OrderDirection
   nextCheckAt: OrderDirection
+  providerSaleId: OrderDirection
+  redeemCode: OrderDirection
+  providerDate: OrderDirection
+  balanceBeforeCents: OrderDirection
+  balanceAfterCents: OrderDirection
+  resolvedAfterClose: OrderDirection
   resolvedAt: OrderDirection
   createdAt: OrderDirection
   updatedAt: OrderDirection
@@ -9709,6 +9727,12 @@ input PosServicePaymentUpdateInput {
   providerRequest: JSON
   providerResponse: JSON
   providerLog: JSON
+  providerSaleId: String
+  redeemCode: String
+  providerDate: String
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
+  resolvedAfterClose: Boolean
   resolvedAt: DateTime
 }
 
@@ -9752,6 +9776,12 @@ input PosServicePaymentCreateInput {
   providerRequest: JSON
   providerResponse: JSON
   providerLog: JSON
+  providerSaleId: String
+  redeemCode: String
+  providerDate: String
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
+  resolvedAfterClose: Boolean
   resolvedAt: DateTime
 }
 
@@ -17457,6 +17487,11 @@ type Mutation {
   adminExtendTrial(companyId: ID!, days: Int, until: String): AdminOpsActionResult!
   adminSetCompanyAccountManager(companyId: ID!, userId: ID): AdminOpsActionResult!
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+
+  """
+  Asks RNP for the store's balances with its saved access. Free: it sells nothing.
+  """
+  adminTestPosServiceConnection(companyId: ID!): AdminPosServiceConnection!
   adminSavePosPortalAccess(input: AdminPosPortalAccessInput!): AdminPosPortalAccess!
   adminRevealPosPortalPassword(companyId: ID!): String!
 
@@ -17588,6 +17623,11 @@ type Mutation {
   Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is.
   """
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
+
+  """
+  The owner or a manager says how an operation the company never answered ended. Only once.
+  """
+  posResolveServicePayment(paymentId: ID!, outcome: PosServiceOutcome!, folio: String, note: String): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
 
   """
@@ -19641,9 +19681,12 @@ type PosShiftServices {
   pendingCount: Int!
 
   """
-  No answer after 30 minutes: Kadesh reviews them; not in the expected cash.
+  Without an answer from the company: the owner or a manager settles them. Not in the expected cash.
   """
   reviewCount: Int!
+
+  """Their amounts + fees: cash already in the drawer. Null in a blind cut."""
+  reviewCents: Int
 }
 
 type PosShiftReturns {
@@ -19963,7 +20006,20 @@ type PosServicePaymentView {
 
   """The provider never got it: a new attempt is safe."""
   retryable: Boolean!
+
+  """
+  No answer and no way to ask: the owner or a manager settles it (posResolveServicePayment).
+  """
   needsManualReview: Boolean!
+
+  """What the customer redeems (gift cards)."""
+  redeemCode: String
+
+  """
+  The balance that paid it, before the sale and after it. Only with services.manage.
+  """
+  balanceBeforeCents: Int
+  balanceAfterCents: Int
 
   """When the register may ask again (unconfirmed only)."""
   nextCheckAt: String
@@ -20438,6 +20494,16 @@ input PosServicePayInput {
   productId: ID!
   reference: String!
   amountCents: Int!
+
+  """
+  The customer's email for the receipt of a bill or a gift card. Without it, the store's is used.
+  """
+  email: String
+}
+
+enum PosServiceOutcome {
+  approved
+  rejected
 }
 
 """
@@ -21101,7 +21167,9 @@ input AdminPosServiceAccountInput {
   companyId: ID!
   isActive: Boolean!
 
-  """The reference RNP gave the store. Empty while it is not registered."""
+  """
+  Old reference of the store. Its deposits use the portal's (portalBankReference). Leave it out to keep it.
+  """
   storeReference: String
 
   """Commission RNP pays the store on top-ups, in basis points (500 = 5 %)."""
@@ -21112,6 +21180,15 @@ input AdminPosServiceAccountInput {
 
   """Removes the stored API key (the store stops selling with RNP)."""
   removeApiKey: Boolean
+}
+
+type AdminPosServiceConnection {
+  ok: Boolean!
+
+  """What to do when it failed."""
+  message: String
+  rechargesCents: Int
+  servicesCents: Int
 }
 
 input AdminPosDepositAccountInput {
@@ -24303,7 +24380,9 @@ input PosServicePaymentsFilter {
   staffId: ID
   shiftId: ID
 
-  """Only the ones Kadesh has to review by hand."""
+  """
+  Only the ones the owner or a manager has to settle. Without dates, it takes them all.
+  """
   needsReview: Boolean
 
   """These operations only (at most 20)."""

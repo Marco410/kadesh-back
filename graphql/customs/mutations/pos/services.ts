@@ -4,6 +4,7 @@ import {
   POS_SERVICE_ATTEMPTS_PER_MINUTE,
   POS_SERVICE_MAX_FEE_CENTS,
   POS_SERVICE_REQUEST_ATTEMPTS,
+  POS_SERVICE_STATUS,
   POS_SHIFT_STATUS,
 } from "../../../../models/Pos/constants";
 import { POS_PERMISSION } from "../../../../models/Pos/permissions";
@@ -21,12 +22,14 @@ import {
   ensureServiceAccountRow,
   requireServiceAccount,
   requireServicesOn,
+  reviewLogger,
   toServiceError,
 } from "../../../../utils/pos/servicePayments";
 import { notifyServiceRequest, saveServiceRequest } from "../../../../utils/pos/serviceRequest";
 import {
   findProduct,
   refreshServicePayment,
+  resolveServicePayment,
   sellService,
   ServicePaymentError,
   storeOf,
@@ -42,9 +45,10 @@ import { createRateLimiter } from "../../../../utils/security/rateLimit";
  * in utils/servicePayments/core.ts. Every mutation checks, in the back, that the POS can sell and
  * that the business has services on; selling needs `sale.create`, the settings `services.manage`.
  *
- * Queries per sale: actor 1, account 1 (cached a minute), shift 1, idempotency 1, insert 1,
- * update 1-2, plus the provider: balance before, the sale, a status check only on a timeout, and
- * the balance after (shown at the register). Nothing on stock or the kárdex.
+ * Queries per sale: actor 1, account 1 (cached a minute), shift 1, idempotency 1, repeated number
+ * 1 (by index), insert 1, update 1-2, plus the provider: balance before, the sale, and the balance
+ * after (shown at the register, or kept as evidence when there was no answer). Nothing on stock or
+ * the kárdex.
  */
 
 const typeDefs = `
@@ -55,6 +59,13 @@ const typeDefs = `
     productId: ID!
     reference: String!
     amountCents: Int!
+    "The customer's email for the receipt of a bill or a gift card. Without it, the store's is used."
+    email: String
+  }
+
+  enum PosServiceOutcome {
+    approved
+    rejected
   }
 
   "The recharge commission is set by RNP's contract: Kadesh's team types it in Negocios, not the business."
@@ -70,6 +81,8 @@ const definition = `
   posServicePay(input: PosServicePayInput!): PosServicePayResult!
   "Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is."
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
+  "The owner or a manager says how an operation the company never answered ended. Only once."
+  posResolveServicePayment(paymentId: ID!, outcome: PosServiceOutcome!, folio: String, note: String): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
   "Asks Kadesh to turn services on, or corrects the name of a request still open. The email is the signed-in account's."
   posRequestServices(fullName: String!): PosServiceRequestInfo!
@@ -78,6 +91,8 @@ const definition = `
 const attemptsPerCompany = createRateLimiter(POS_SERVICE_ATTEMPTS_PER_MINUTE);
 const requestsPerCompany = createRateLimiter(POS_SERVICE_REQUEST_ATTEMPTS);
 const UUID_RE = /^[0-9a-zA-Z-]{8,64}$/;
+const MAX_FOLIO = 60;
+const MAX_NOTE = 300;
 
 function requireProvider(): ServicePaymentProvider {
   const provider = getServiceProvider();
@@ -99,19 +114,7 @@ function rateLimit(companyId: string) {
 
 async function paymentResult(context: KeystoneContext, actor: PosActor, row: ServicePaymentRow) {
   const names = await loadPaymentNames(context, actor.companyId, [row]);
-  return paymentInfo(row, names(row), actor.permissions.has(POS_PERMISSION.COST_VIEW));
-}
-
-function logReview(actor: PosActor, row: ServicePaymentRow, context: KeystoneContext) {
-  logPosActivity(context, actor, {
-    action: POS_ACTIVITY.SERVICE_PAYMENT_REVIEW,
-    summary: `Pago de ${row.carrier ?? "servicio"} por ${mxn(row.amountCents + row.feeCents)} quedó en revisión: la compañía no contestó en 30 minutos`,
-    branchId: row.branchId,
-    registerId: row.registerId,
-    entityType: "PosServicePayment",
-    entityId: row.id,
-    amountCents: row.amountCents + row.feeCents,
-  });
+  return paymentInfo(row, names(row), actor.permissions.has(POS_PERMISSION.COST_VIEW), actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE));
 }
 
 const resolver = {
@@ -133,7 +136,7 @@ const resolver = {
 
   posServicePay: async (
     _root: unknown,
-    { input }: { input: { clientUuid: string; shiftId: string; productId: string; reference: string; amountCents: number } },
+    { input }: { input: { clientUuid: string; shiftId: string; productId: string; reference: string; amountCents: number; email?: string | null } },
     context: KeystoneContext,
   ) => {
     if (!UUID_RE.test(input.clientUuid ?? "")) throw posRuleError("Operación no válida.", "bad_input");
@@ -156,7 +159,12 @@ const resolver = {
 
     // The first operation of a business stores its row with the defaults, so payments link to it.
     const accountId = account.id ?? (await ensureServiceAccountRow(context, actor.companyId));
-    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, accountId), provider, apiKey: account.apiKey };
+    const deps: ServiceDeps = {
+      repo: prismaServicePaymentRepo(context, accountId),
+      provider,
+      credentials: account.credentials,
+      onReview: reviewLogger(context),
+    };
     let row: ServicePaymentRow;
     try {
       row = await sellService(deps, {
@@ -165,6 +173,7 @@ const resolver = {
         productId: input.productId,
         reference: input.reference ?? "",
         amountCents: input.amountCents,
+        email: input.email,
         shiftId: shift.id,
         registerId: shift.registerId,
         branchId: shift.branchId,
@@ -173,22 +182,81 @@ const resolver = {
     } catch (error) {
       toServiceError(error);
     }
-    // The balances the register shows, after the operation. Best effort: the sale already ended.
-    const balance = await provider
-      .getBalance(storeOf(account))
-      .then((b) => balanceInfo(b, account))
-      .catch(() => null);
+    // The balances the register shows, after the operation. Best effort, and only if it ended:
+    // while the provider is still working on it the balance says nothing.
+    const balance =
+      row.status === POS_SERVICE_STATUS.PENDING
+        ? null
+        : await provider
+            .getBalance(storeOf(account))
+            .then((b) => balanceInfo(b, account))
+            .catch(() => null);
     return { payment: await paymentResult(context, actor, row), balance };
   },
 
   posServiceCheck: async (_root: unknown, { paymentId }: { paymentId: string }, context: KeystoneContext) => {
     const { actor, account, provider } = await sellerContext(context);
-    const deps: ServiceDeps = { repo: prismaServicePaymentRepo(context, account.id), provider, apiKey: account.apiKey };
+    const deps: ServiceDeps = {
+      repo: prismaServicePaymentRepo(context, account.id),
+      provider,
+      credentials: account.credentials,
+      onReview: reviewLogger(context),
+    };
     const before = await deps.repo.findById(actor.companyId, paymentId);
     if (!before) throw posRuleError("No encontramos esa operación.", "not_found");
     const row = (await refreshServicePayment(deps, actor.companyId, paymentId)) ?? before;
-    if (!before.needsManualReview && row.needsManualReview) logReview(actor, row, context);
     return paymentResult(context, actor, row);
+  },
+
+  posResolveServicePayment: async (
+    _root: unknown,
+    { paymentId, outcome, folio, note }: { paymentId: string; outcome: "approved" | "rejected"; folio?: string | null; note?: string | null },
+    context: KeystoneContext,
+  ) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el dueño o un gerente confirman un pago sin respuesta.");
+    await assertPosWritable(context, actor.companyId);
+    const cleanFolio = (folio ?? "").trim().slice(0, MAX_FOLIO) || null;
+    const cleanNote = (note ?? "").trim().slice(0, MAX_NOTE) || null;
+
+    // With the shift's row held (FOR SHARE), so a close in progress either counts it or finds it
+    // still in review: never half of each.
+    const done = (await posPrisma(context).$transaction(async (tx: any) => {
+      const repo = prismaServicePaymentRepo(context, null, tx);
+      const row = await repo.findById(actor.companyId, paymentId);
+      if (!row) throw posRuleError("No encontramos esa operación.", "not_found");
+      if (row.branchId) requireBranch(actor, row.branchId);
+      const open = row.shiftId
+        ? (unwrap(
+            await tx.$queryRawUnsafe(
+              `SELECT "id" FROM "PosShift" WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'open' FOR SHARE`,
+              row.shiftId,
+              actor.companyId,
+            ),
+          ) as Array<{ id: string }>)
+        : [];
+      return resolveServicePayment(
+        repo,
+        row,
+        { outcome, folio: cleanFolio, note: cleanNote, by: actor.staffId ?? actor.userId ?? "", afterClose: !open.length },
+        new Date(),
+      );
+    })) as ServicePaymentRow | null;
+    if (!done) throw posRuleError("Esa operación ya se confirmó o todavía espera respuesta. Actualiza la lista.", "not_in_review");
+
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SERVICE_PAYMENT_RESOLVED,
+      summary:
+        `Confirmó que el pago de ${done.carrier || "servicio"} por ${mxn(done.amountCents + done.feeCents)} ${outcome === "approved" ? "sí se aplicó" : "no se aplicó"}` +
+        (done.resolvedAfterClose ? ", con el turno ya cerrado" : ""),
+      branchId: done.branchId,
+      registerId: done.registerId,
+      entityType: "PosServicePayment",
+      entityId: done.id,
+      amountCents: done.amountCents + done.feeCents,
+      metadata: { outcome, folio: cleanFolio, note: cleanNote, reference: done.reference },
+    });
+    return paymentResult(context, actor, done);
   },
 
   posRequestServices: async (_root: unknown, { fullName }: { fullName: string }, context: KeystoneContext) => {

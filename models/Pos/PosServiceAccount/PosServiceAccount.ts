@@ -10,16 +10,18 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
  * business (`key` = company id). Services are on for every business: a business without a row
  * uses the defaults, and the row is created the first time it is saved.
  *
- * RNP registers each store: Kadesh sends the store's data and the commission assigned to it, and
- * RNP answers with the store's reference and its own API key. Kadesh's team types both, the
+ * Kadesh's team creates each store in RNP's portal, which gives its username, password and bank
+ * reference; tells RNP which user it is, so they enable selling through the WebService; and makes
+ * the store's API key signed in as that store. The username and password of the portal are also the
+ * WebService's: with the API key they are the access every call carries. The team types them, the
  * commission, and turns the service on or off from the company's Kadesh POS tab in Negocios
  * (`adminSavePosServiceAccount`). The API key is stored encrypted (AES-256-GCM,
  * utils/helpers/encryption.ts): it is never returned by the API, never shown, never logged; only
  * its last four characters are kept to tell keys apart. The owner or a manager
  * (`services.manage`) sets only the bill fee and the low-balance alerts
- * from the POS panel (`posSaveServiceSettings`). The store deposits its balance at RNP with that
- * reference: Kadesh never receives the money. Without a reference the store cannot sell with RNP
- * (the mock needs none).
+ * from the POS panel (`posSaveServiceSettings`). The store deposits its balance at RNP with its bank
+ * reference: Kadesh never receives the money. Without the three values of its access the store
+ * cannot sell with RNP (the mock needs none). `storeReference` is an old value, never sent to RNP.
  *
  * Services are locked until Kadesh activates the store. The owner or a manager asks for them from
  * the POS (`posRequestServices`: `requestedAt`, `requestName`, `requestEmail`), the team marks the
@@ -69,7 +71,7 @@ export default list({
       validation: { isRequired: true },
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "El id del negocio: lo pone el servidor (uno por negocio)." },
     }),
-    storeReference: text({ ui: { description: "Referencia de la tienda con RNP: con ella deposita su saldo. Vacía mientras no esté dada de alta." } }),
+    storeReference: text({ ui: { description: "Referencia anterior de la tienda. La de sus depósitos es la referencia bancaria del portal." } }),
     /** The store's own API key with RNP, encrypted. Written only by `adminSavePosServiceAccount`. */
     apiKeyEnc: text({
       db: { isNullable: true },

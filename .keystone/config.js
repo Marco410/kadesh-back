@@ -763,8 +763,8 @@ function cleanPage(value2) {
   for (const [key, val] of url.searchParams) {
     if (PAGE_QUERY_KEYS.has(key) && val) params.append(key, val.slice(0, 60));
   }
-  const query2 = params.toString();
-  return `${path4}${query2 ? `?${query2}` : ""}`.slice(0, MAX_PAGE);
+  const query3 = params.toString();
+  return `${path4}${query3 ? `?${query3}` : ""}`.slice(0, MAX_PAGE);
 }
 function requestPage(req) {
   const raw = header(req, "x-kadesh-page");
@@ -2492,8 +2492,8 @@ async function rollupCompanyDailyUsage(context, day) {
       where: { id: { in: loginRows.map((row) => row.userId) } },
       select: { id: true, companyId: true }
     });
-    const companyOf = new Map(users.map((user) => [user.id, user.companyId]));
-    for (const row of loginRows) bump3(companyOf.get(row.userId), "logins", row._count._all);
+    const companyOf2 = new Map(users.map((user) => [user.id, user.companyId]));
+    for (const row of loginRows) bump3(companyOf2.get(row.userId), "logins", row._count._all);
   }
   for (const row of syncs) {
     bump3(row.companyId, "extractions", row._count._all);
@@ -21433,6 +21433,7 @@ var POS_ACTIVITY = {
   LOYALTY_ADJUSTED: { key: "loyalty.adjusted", category: POS_ACTIVITY_CATEGORY.CUSTOMERS },
   // Services and top-ups (RNP)
   SERVICE_PAYMENT_REVIEW: { key: "services.payment_review", category: POS_ACTIVITY_CATEGORY.CASH },
+  SERVICE_PAYMENT_RESOLVED: { key: "services.payment_resolved", category: POS_ACTIVITY_CATEGORY.CASH },
   SERVICES_REQUESTED: { key: "services.requested", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   SERVICE_SETTINGS_CHANGED: { key: "services.settings_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   // Card terminal (Mercado Pago)
@@ -21482,7 +21483,10 @@ var POS_SERVICE_STATUS_OPTIONS = [
 var POS_SERVICE_BILL_PROVIDER_COST_CENTS = 700;
 var POS_SERVICE_MAX_FEE_CENTS = 1e4;
 var POS_SERVICE_MAX_AMOUNT_CENTS = 2e6;
-var POS_SERVICE_SELL_TIMEOUT_MS = 12e3;
+var POS_SERVICE_REGISTER_WAIT_MS = 12e3;
+var POS_SERVICE_SELL_TIMEOUT_MS = 9e4;
+var POS_SERVICE_INTERRUPTED_AFTER_MS = 12e4;
+var POS_SERVICE_REPEAT_WINDOW_MS = 5 * 6e4;
 var POS_SERVICE_STATUS_TIMEOUT_MS = 3e3;
 var POS_SERVICE_CHECK_SCHEDULE_S = [30, 30, 60, 120, 180];
 var POS_SERVICE_CHECK_EVERY_S = 300;
@@ -25405,13 +25409,19 @@ var import_crypto6 = require("crypto");
 
 // utils/servicePayments/types.ts
 function balanceKindOf(type) {
-  return type === "bill" ? "services" : "recharges";
+  return type === "bill" || type === "gift_card" ? "services" : "recharges";
 }
 var ProviderUnreachableError = class extends Error {
   constructor(message, request = null) {
     super(message);
     this.request = request;
     this.name = "ProviderUnreachableError";
+  }
+};
+var ProviderNotSentError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ProviderNotSentError";
   }
 };
 var ProviderNotReadyError = class extends Error {
@@ -25519,6 +25529,7 @@ var CATALOG = [
 ];
 var MockProvider = class {
   name = "mock";
+  supportsStatusQuery = true;
   balances = /* @__PURE__ */ new Map();
   operations = /* @__PURE__ */ new Map();
   latencyMs;
@@ -25614,7 +25625,8 @@ var MockProvider = class {
     });
     const answer2 = (async () => {
       await this.wait(late ? this.lateMs : this.latencyMs, late);
-      return { status: final, folio, message, code, request, response: { status: final, folio, message } };
+      const redeemCode = final === "approved" && product.type === "gift_card" ? `MOCK-${(0, import_crypto6.randomUUID)().slice(0, 13).toUpperCase()}` : null;
+      return { status: final, folio, message, code, redeemCode, request, response: { status: final, folio, message, redeemCode } };
     })();
     return withTimeout(answer2, options.timeoutMs, request);
   }
@@ -25635,41 +25647,409 @@ var MockProvider = class {
   }
 };
 
+// utils/servicePayments/rnpSoap.ts
+var RNP_ENDPOINT = "https://recargastodomexico.com/api/index.php";
+var MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
+var KEPT_BODY_CHARS = 2e3;
+var RnpNotSentError = class extends Error {
+  constructor(message, reason) {
+    super(message);
+    this.reason = reason;
+    this.name = "RnpNotSentError";
+  }
+};
+var RnpUnknownError = class extends Error {
+  constructor(message, body = null) {
+    super(message);
+    this.body = body;
+    this.name = "RnpUnknownError";
+  }
+};
+var ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+function escapeXml(value2) {
+  return value2.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function unescapeXml(value2) {
+  return value2.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (whole, code) => {
+    if (code[0] !== "#") return ENTITIES[code.toLowerCase()] ?? whole;
+    const point = /^#x/i.test(code) ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+    return point > 0 && point <= 1114111 ? String.fromCodePoint(point) : whole;
+  });
+}
+function content(raw) {
+  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(raw);
+  return cdata ? cdata[1] : unescapeXml(raw);
+}
+function xmlText(xml, name) {
+  const match = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, "i").exec(xml);
+  return match && content(match[1]).trim() || null;
+}
+function xmlElements(xml, name) {
+  const found = [];
+  for (const match of xml.matchAll(new RegExp(`<${name}((?:\\s[^>]*)?)>([\\s\\S]*?)</${name}>`, "gi"))) {
+    const attributes = {};
+    for (const attribute of match[1].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+      attributes[attribute[1].toLowerCase()] = unescapeXml(attribute[2] ?? attribute[3] ?? "").trim();
+    }
+    found.push({ attributes, inner: match[2] });
+  }
+  return found;
+}
+function buildEnvelope(fn, root, fields) {
+  const inner = `<${root}>${fields.map(([name, value2]) => `<${name}>${escapeXml(value2)}</${name}>`).join("")}</${root}>`;
+  return `<?xml version="1.0" encoding="UTF-8"?><env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope" xmlns:ns1="${RNP_ENDPOINT}"><env:Body><ns1:${fn}><xml><![CDATA[${inner}]]></xml></ns1:${fn}></env:Body></env:Envelope>`;
+}
+function readReturn(body) {
+  const match = /<(?:[\w-]+:)?return(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?return>/i.exec(body);
+  const inner = match ? content(match[1]).trim() : "";
+  return inner ? inner.replace(/<!--[\s\S]*?-->/g, "") : null;
+}
+function redact(text141, credentials) {
+  let clean8 = text141;
+  for (const secret2 of [credentials.apiKey, credentials.password, credentials.user]) {
+    if (!secret2) continue;
+    for (const form of /* @__PURE__ */ new Set([secret2, escapeXml(secret2)])) clean8 = clean8.split(form).join("[hidden]");
+  }
+  return clean8;
+}
+var NOT_CONNECTED = /* @__PURE__ */ new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+async function readBody(response) {
+  if (!response.body) return "";
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > MAX_RESPONSE_BYTES) throw new RnpUnknownError("The answer is larger than expected");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+async function callRnp(fn, root, credentials, fields, options) {
+  const url = process.env.RNP_API_URL?.trim() || RNP_ENDPOINT;
+  const envelope = buildEnvelope(fn, root, [
+    ["Tipo", "1"],
+    ["ApiKey", credentials.apiKey],
+    ["Usuario", credentials.user],
+    ["Password", credentials.password],
+    ...fields
+  ]);
+  let body;
+  let status;
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      // Following a redirect could send the sale twice.
+      redirect: "manual",
+      headers: {
+        "content-type": `application/soap+xml; charset=utf-8; action="${RNP_ENDPOINT}#${fn}"`,
+        // Without a User-Agent RNP answers "IP no permitida".
+        "user-agent": "KadeshPOS/1.0"
+      },
+      body: envelope,
+      signal: AbortSignal.timeout(options.timeoutMs)
+    });
+    status = response.status;
+    body = await readBody(response);
+  } catch (error) {
+    if (error instanceof RnpUnknownError) throw error;
+    const code = error?.cause?.code ?? "";
+    if (NOT_CONNECTED.has(code)) throw new RnpNotSentError(`Could not connect (${code})`, "connection");
+    const timedOut = error?.name === "TimeoutError";
+    throw new RnpUnknownError(timedOut ? `No answer in ${options.timeoutMs} ms` : `Connection lost${code ? ` (${code})` : ""}`);
+  }
+  const inner = readReturn(body);
+  if (inner) return redact(inner, credentials);
+  if (/^\s*\{/.test(body) && /no permitida/i.test(unescapeUnicode(body))) throw new RnpNotSentError("RNP refused the access", "access");
+  throw new RnpUnknownError(`Unreadable answer (HTTP ${status})`, redact(body, credentials).slice(0, KEPT_BODY_CHARS));
+}
+function unescapeUnicode(json28) {
+  return json28.replace(/\\u([0-9a-f]{4})/gi, (_whole, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+// utils/servicePayments/rnpCatalog.ts
+var RNP_MIN_CENTS = 100;
+var RNP_MAX_CENTS = 5e5;
+var COMPANY = {
+  TELCEL_INTERNET_AMIGO: "Telcel",
+  TELCEL_SIN_LIMITE: "Telcel",
+  IUSACELL_ATT: "AT&T",
+  VIRGIN: "Virgin Mobile",
+  MIMOVIL: "Mi M\xF3vil",
+  BIENESTAR: "Internet Bienestar",
+  TELEVIA: "Telev\xEDa"
+};
+var FIRST = ["Telcel", "AT&T", "Movistar", "Unefon", "Bait", "Virgin Mobile", "CFE", "Telmex", "Izzi", "Total Play", "Megacable", "Sky"];
+var UPPERCASE = /* @__PURE__ */ new Set(["CFE", "OUI", "TV", "CDMX", "VETV", "SIMAS", "ABIB", "PUBG", "H&M"]);
+var LOWERCASE = /* @__PURE__ */ new Set(["DE", "Y"]);
+var PHONE2 = { referenceLabel: "N\xFAmero a 10 d\xEDgitos", referencePattern: "^\\d{10}$" };
+function normalizeText(value2) {
+  return value2.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9$&.]+/g, " ").trim();
+}
+function companyOf(carrierId) {
+  const known = COMPANY[carrierId];
+  if (known) return known;
+  return carrierId.split(/[_\s]+/).filter(Boolean).map((word, i) => {
+    const upper = word.toUpperCase();
+    if (UPPERCASE.has(upper)) return upper;
+    if (i > 0 && LOWERCASE.has(upper)) return word.toLowerCase();
+    return upper[0] + word.slice(1).toLowerCase();
+  }).join(" ");
+}
+function rechargePrice(name, amount2) {
+  if (!/^\d+$/.test(amount2)) return null;
+  const value2 = Number(amount2);
+  const numbers = (name.match(/\d+(?:\.\d+)?/g) ?? []).map(Number);
+  if (value2 > 0 && value2 * 100 <= RNP_MAX_CENTS && numbers.includes(value2)) return { pesos: value2, isCode: false };
+  const pesos = Math.floor(value2 / 1e3);
+  if (pesos > 0 && pesos * 100 <= RNP_MAX_CENTS && numbers[0] === pesos) return { pesos, isCode: true };
+  return null;
+}
+function billReference(concept) {
+  const text141 = normalizeText(concept);
+  const digits2 = /\b(\d+) DIGITOS\b/.exec(text141)?.[1];
+  if (/CFE/.test(text141)) return { referenceLabel: "N\xFAmero de servicio o c\xF3digo de barras del recibo", referencePattern: "^\\d{10,40}$" };
+  if (/CELULAR/.test(text141)) return { referenceLabel: "Celular a 10 d\xEDgitos", referencePattern: "^\\d{10}$" };
+  if (/TELEFONO/.test(text141)) return { referenceLabel: "Tel\xE9fono a 10 d\xEDgitos", referencePattern: "^\\d{10}$" };
+  if (digits2) return { referenceLabel: `Referencia de ${digits2} d\xEDgitos`, referencePattern: `^\\d{${digits2}}$` };
+  if (/BARRAS/.test(text141)) return { referenceLabel: "C\xF3digo de barras del recibo, sin guiones", referencePattern: "^\\d{6,40}$" };
+  const letters = "^[0-9A-Za-z]{4,40}$";
+  if (/^TAG/.test(text141)) return { referenceLabel: "N\xFAmero de TAG, con sus letras", referencePattern: letters };
+  if (/CREDITO/.test(text141)) return { referenceLabel: "N\xFAmero de cr\xE9dito o referencia", referencePattern: letters };
+  if (/CUENTA/.test(text141)) return { referenceLabel: "N\xFAmero de cuenta", referencePattern: letters };
+  return { referenceLabel: "Referencia del recibo", referencePattern: letters };
+}
+function entriesOf(xml) {
+  return xmlElements(xml, "Carrier").flatMap(
+    (carrier) => xmlElements(carrier.inner, "Producto").map((product) => {
+      const name = (xmlText(product.inner, "Nombre") ?? "").replace(/\s+/g, " ");
+      return {
+        carrierId: carrier.attributes.id ?? "",
+        type: (product.attributes.tipo ?? "").toLowerCase(),
+        name,
+        amount: xmlText(product.inner, "Monto") ?? "",
+        concept: xmlText(product.inner, "Concepto") ?? "",
+        label: (xmlText(product.inner, "Pines") ?? name).replace(/\s+/g, " ")
+      };
+    })
+  );
+}
+function isPlainAirtime(entry, pesos) {
+  const compact = (value2) => normalizeText(value2).replace(/[\s$]/g, "");
+  const name = compact(entry.name);
+  return name === `RECARGA${pesos}` || name === `${compact(entry.carrierId)}${pesos}`;
+}
+function parseRnpCatalog(xml, options) {
+  const products = [];
+  const skipped = [];
+  const airtime = /* @__PURE__ */ new Map();
+  const base = { minCents: null, maxCents: null, supportsDebtQuery: false };
+  const entries = entriesOf(xml).filter((entry) => entry.carrierId && entry.name);
+  const cardKey = (entry) => `${entry.name}|${entry.amount}`;
+  const cardCount = /* @__PURE__ */ new Map();
+  for (const entry of entries) if (entry.type === "tarjeta") cardCount.set(cardKey(entry), (cardCount.get(cardKey(entry)) ?? 0) + 1);
+  for (const entry of entries) {
+    const company = companyOf(entry.carrierId);
+    if (entry.type === "recarga") {
+      const price2 = rechargePrice(entry.name, entry.amount);
+      if (!price2) {
+        skipped.push(`${entry.carrierId}: ${entry.name} (${entry.amount})`);
+        continue;
+      }
+      const phoneCompany = company === "CFE" ? "CFE Telefon\xEDa" : company;
+      const cents2 = price2.pesos * 100;
+      if (!price2.isCode && isPlainAirtime(entry, price2.pesos)) {
+        let product = airtime.get(entry.carrierId);
+        if (!product) {
+          product = {
+            ...base,
+            ...PHONE2,
+            id: `recharge:${entry.carrierId}`,
+            type: "recharge",
+            company: phoneCompany,
+            name: `Tiempo aire ${phoneCompany}`,
+            amountsCents: [],
+            sendAs: { carrier: entry.carrierId, amount: null }
+          };
+          airtime.set(entry.carrierId, product);
+          products.push(product);
+        }
+        if (!product.amountsCents.includes(cents2)) product.amountsCents.push(cents2);
+      } else {
+        products.push({
+          ...base,
+          ...PHONE2,
+          id: `package:${entry.carrierId}:${entry.amount}`,
+          type: "package",
+          company: phoneCompany,
+          name: entry.name,
+          amountsCents: [cents2],
+          sendAs: { carrier: entry.carrierId, amount: entry.amount }
+        });
+      }
+      continue;
+    }
+    const isFixed = /^\d+(\.\d{1,2})?$/.test(entry.amount);
+    const cents = isFixed ? Math.round(Number(entry.amount) * 100) : null;
+    const inRange = cents === null || cents >= RNP_MIN_CENTS && cents <= RNP_MAX_CENTS;
+    if (entry.type === "servicio") {
+      if (!inRange || !isFixed && normalizeText(entry.amount) !== "MONTO LIBRE") {
+        skipped.push(`${entry.carrierId}: ${entry.name} (${entry.amount})`);
+        continue;
+      }
+      products.push({
+        ...base,
+        ...billReference(entry.concept),
+        id: `bill:${entry.name}`,
+        type: "bill",
+        company,
+        name: isFixed ? entry.name : company,
+        amountsCents: cents === null ? null : [cents],
+        minCents: cents === null ? RNP_MIN_CENTS : null,
+        maxCents: cents === null ? RNP_MAX_CENTS : null,
+        sendAs: { carrier: entry.name, amount: null }
+      });
+    } else if (entry.type === "tarjeta" && options.giftCards) {
+      if (cents === null || !inRange || cardCount.get(cardKey(entry)) !== 1) {
+        skipped.push(`${entry.carrierId}: ${entry.label} (${entry.amount})`);
+        continue;
+      }
+      products.push({
+        ...base,
+        ...billReference(entry.concept),
+        id: `gift:${entry.name}:${entry.amount}`,
+        type: "gift_card",
+        company,
+        name: unescapeXml(entry.label),
+        amountsCents: [cents],
+        sendAs: { carrier: entry.name, amount: null }
+      });
+    }
+  }
+  for (const product of airtime.values()) product.amountsCents.sort((a, b) => a - b);
+  const rank = (company) => {
+    const i = FIRST.indexOf(company);
+    return i < 0 ? FIRST.length : i;
+  };
+  const price = (product) => product.amountsCents?.[0] ?? 0;
+  products.sort((a, b) => rank(a.company) - rank(b.company) || a.company.localeCompare(b.company, "es") || price(a) - price(b));
+  return { products, skipped };
+}
+
 // utils/servicePayments/rnpProvider.ts
-function baseUrl() {
-  const url = process.env.RNP_API_URL?.trim();
-  if (!url) throw new ProviderNotReadyError("Falta la variable RNP_API_URL.");
-  return url.replace(/\/+$/, "");
+var BALANCE_TIMEOUT_MS = 15e3;
+var CATALOG_TIMEOUT_MS = 45e3;
+function toCents(value2) {
+  const clean8 = (value2 ?? "").replace(/[$,\s]/g, "");
+  return /^-?\d+(\.\d+)?$/.test(clean8) ? Math.round(Number(clean8) * 100) : null;
 }
-function headersFor(store) {
-  const apiKey2 = store.apiKey?.trim();
-  if (!apiKey2 || !store.reference) throw new ProviderNotReadyError("La tienda a\xFAn no tiene su referencia y su API Key de servicios.");
-  return { "x-api-key": apiKey2, "content-type": "application/json", accept: "application/json" };
+function classifyRnpError(message) {
+  const text141 = normalizeText(message);
+  if (/5 MINUTOS|YA RECARGADO/.test(text141)) return "duplicate";
+  if (/SALDO/.test(text141)) return "insufficient_balance";
+  if (/PENDIENTE|EN PROCESO|SIN RESPUESTA|TIME ?OUT|TIEMPO DE ESPERA/.test(text141)) return "unknown_outcome";
+  if (/USUARIO|CONTRASENA|PASSWORD|CLAVE DE ACCESO|API ?KEY|CREDENCIAL|IP NO|PERMISO|WEB ?SERVICE/.test(text141)) return "credentials";
+  if (/NUMERO|TELEFONO|REFERENCIA|CONTRATO/.test(text141)) return "invalid_reference";
+  return "rejected";
 }
-function prepare(store) {
-  return { url: baseUrl(), headers: headersFor(store) };
+function publicMessage(message) {
+  return message.replace(/red nacional de pagos|recargas ?todo ?mexico(\.com)?|\bRNP\b/gi, "la compa\xF1\xEDa").replace(/\s+/g, " ").trim().replace(/\.+$/, "").slice(0, 200);
+}
+function credentialsOf(store) {
+  const c = store.credentials;
+  if (!c?.user || !c.password || !c.apiKey) throw new ProviderNotReadyError("La tienda a\xFAn no tiene completo su acceso de servicios.");
+  return c;
+}
+async function query(fn, root, store, fields, timeoutMs) {
+  let xml;
+  try {
+    xml = await callRnp(fn, root, credentialsOf(store), fields, { timeoutMs });
+  } catch (error) {
+    if (error instanceof RnpNotSentError && error.reason === "access") throw new ProviderNotReadyError("El proveedor rechaz\xF3 el acceso de la tienda.");
+    if (error instanceof RnpNotSentError || error instanceof RnpUnknownError) throw new ProviderUnreachableError(error.message);
+    throw error;
+  }
+  const failure4 = xmlText(xml, "Error");
+  if (failure4) {
+    console.error(`[services] ${fn} answered an error:`, failure4.slice(0, 200));
+    if (classifyRnpError(failure4) === "credentials") throw new ProviderNotReadyError("El proveedor rechaz\xF3 el acceso de la tienda.");
+    throw new ProviderUnreachableError(`${fn} answered an error`);
+  }
+  return xml;
 }
 var RnpProvider = class {
   name = "rnp";
+  supportsStatusQuery = false;
   async getBalance(store) {
-    prepare(store);
-    throw new ProviderNotReadyError("TODO(rnp): getBalance");
+    const xml = await query("obtenerSaldo", "PDV", store, [], BALANCE_TIMEOUT_MS);
+    const rechargesCents = toCents(xmlText(xml, "SaldoRecargas"));
+    const servicesCents = toCents(xmlText(xml, "SaldoServicios"));
+    if (rechargesCents === null || servicesCents === null) throw new ProviderUnreachableError("The balance came without its amounts");
+    return { rechargesCents, servicesCents };
   }
   async getCatalog(store) {
-    prepare(store);
-    throw new ProviderNotReadyError("TODO(rnp): getCatalog");
+    const xml = await query("obtenerProductos", "Productos", store, [["Categoria", "todos"]], CATALOG_TIMEOUT_MS);
+    const { products, skipped } = parseRnpCatalog(xml, { giftCards: process.env.RNP_GIFT_CARDS === "true" });
+    if (skipped.length) console.warn(`[services] ${skipped.length} products left out, their price is not certain:`, skipped.slice(0, 20).join("; "));
+    if (!products.length) throw new ProviderUnreachableError("The catalog came empty");
+    return products;
   }
-  async queryDebt(store, _productId, _reference) {
-    prepare(store);
-    throw new ProviderNotReadyError("TODO(rnp): queryDebt");
+  async queryDebt() {
+    return { available: false };
   }
-  async sell(store, _input, _options) {
-    prepare(store);
-    throw new ProviderNotReadyError("TODO(rnp): sell");
+  async sell(store, input, options) {
+    if (!input.sendAs) throw new ProviderNotReadyError("The product has no provider code");
+    const credentials = credentialsOf(store);
+    const isRecharge = input.type === "recharge" || input.type === "package";
+    const fn = isRecharge ? "realizarRecarga" : "realizarServicio";
+    const amount2 = input.sendAs.amount ?? (isRecharge ? String(input.amountCents / 100) : (input.amountCents / 100).toFixed(2));
+    const fields = [
+      ["Carrier", input.sendAs.carrier],
+      ["Monto", amount2],
+      ["Phone", input.reference],
+      ...isRecharge ? [] : [["Email", input.email ?? ""]]
+    ];
+    const request = { function: fn, externalId: input.externalId, ...Object.fromEntries(fields) };
+    let xml;
+    try {
+      xml = await callRnp(fn, isRecharge ? "Recarga" : "Servicio", credentials, fields, options);
+    } catch (error) {
+      if (error instanceof RnpNotSentError) {
+        if (error.reason === "access") throw new ProviderNotReadyError("El proveedor rechaz\xF3 el acceso de la tienda.");
+        throw new ProviderNotSentError(error.message);
+      }
+      if (error instanceof RnpUnknownError) {
+        throw new ProviderUnreachableError(error.body ? `${error.message}: ${error.body}` : error.message, request);
+      }
+      throw error;
+    }
+    const failure4 = xmlText(xml, "Error");
+    if (failure4) {
+      const kind = classifyRnpError(failure4);
+      if (kind === "unknown_outcome") throw new ProviderUnreachableError(`RNP: ${failure4.slice(0, 200)}`, request);
+      if (kind === "credentials") {
+        console.error("[services] RNP refused the store's access on a sale:", failure4.slice(0, 200));
+        return { status: "rejected", folio: null, message: "servicios no est\xE1 disponible en tu tienda, escr\xEDbenos a soporte", code: "rejected", request, response: { xml } };
+      }
+      return { status: "rejected", folio: null, message: publicMessage(failure4), code: kind, request, response: { xml } };
+    }
+    if (!xmlText(xml, "Exito")) throw new ProviderUnreachableError(`Answer without a result: ${xml.slice(0, 1e3)}`, request);
+    const saleId = xmlText(xml, "Venta");
+    return {
+      status: "approved",
+      folio: xmlText(xml, "Autorizacion") ?? saleId,
+      message: null,
+      code: null,
+      saleId,
+      redeemCode: xmlText(xml, "Codigo"),
+      providerDate: xmlText(xml, "Fecha"),
+      balanceAfterCents: toCents(xmlText(xml, "NuevoSaldo")),
+      request,
+      response: { xml }
+    };
   }
-  async getStatus(store, _externalId, _options) {
-    prepare(store);
-    throw new ProviderNotReadyError("TODO(rnp): getStatus");
+  /** Never called while `supportsStatusQuery` is false. */
+  async getStatus() {
+    throw new ProviderNotReadyError("RNP has no status query");
   }
 };
 
@@ -25684,18 +26064,29 @@ function getServiceProvider() {
   return provider;
 }
 var catalogCache = null;
+var catalogRequest = null;
 async function getServiceCatalog(provider, store) {
   if (catalogCache && catalogCache.provider === provider && Date.now() - catalogCache.at < POS_SERVICE_CATALOG_TTL_MS) {
     return catalogCache.items;
   }
-  const items = await provider.getCatalog(store);
-  catalogCache = { at: Date.now(), provider, items };
-  return items;
+  if (catalogRequest?.provider === provider) {
+    const shared = await catalogRequest.items.catch(() => null);
+    if (shared) return shared;
+  }
+  const request = { provider, items: provider.getCatalog(store) };
+  catalogRequest = request;
+  try {
+    const items = await request.items;
+    catalogCache = { at: Date.now(), provider, items };
+    return items;
+  } finally {
+    if (catalogRequest === request) catalogRequest = null;
+  }
 }
 
 // utils/servicePayments/core.ts
 function storeOf(account) {
-  return { reference: account.storeReference, apiKey: account.apiKey };
+  return { reference: account.storeReference, credentials: account.credentials };
 }
 var ServicePaymentError = class extends Error {
   constructor(message, reason, details = {}) {
@@ -25749,16 +26140,37 @@ function validateOperation(product, reference, amountCents) {
     throw new ServicePaymentError(`Revisa la referencia: ${product.referenceLabel}.`, "bad_reference");
   }
 }
+function cleanReference(value2) {
+  return value2.replace(/[\s-]+/g, "");
+}
+var EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
+function receiptEmail(type, customer, store) {
+  if (type !== "bill" && type !== "gift_card") return null;
+  const typed = customer?.trim() ?? "";
+  if (typed && (typed.length > 120 || !EMAIL_RE.test(typed))) throw new ServicePaymentError("Revisa el correo del cliente.", "bad_email");
+  const email = typed || store?.trim() || "";
+  if (!EMAIL_RE.test(email)) throw new ServicePaymentError("Escribe el correo del cliente para mandarle el comprobante.", "no_email");
+  return email;
+}
 async function sellService(deps, req) {
   const { repo, provider } = deps;
   const { account } = req;
   if (!account.isActive) throw new ServicePaymentError("Los servicios y recargas no est\xE1n activos en este negocio.", "not_active");
   const existing = await repo.findByClientUuid(account.companyId, req.clientUuid);
   if (existing) return existing;
-  const reference = req.reference.trim();
+  const reference = cleanReference(req.reference);
   const store = storeOf(account);
   const product = await findProduct(provider, store, req.productId);
   validateOperation(product, reference, req.amountCents);
+  const email = receiptEmail(product.type, req.email, account.requestEmail);
+  const recent = await repo.findRecent(account.companyId, reference, new Date(nowOf(deps).getTime() - POS_SERVICE_REPEAT_WINDOW_MS));
+  if (recent) {
+    const left = Math.ceil((new Date(recent.createdAt).getTime() + POS_SERVICE_REPEAT_WINDOW_MS - nowOf(deps).getTime()) / 6e4);
+    throw new ServicePaymentError(
+      `Ya hiciste una operaci\xF3n con ese n\xFAmero hace un momento. Espera ${left <= 1 ? "un minuto" : `${left} minutos`} para hacer otra; no se cobr\xF3 nada.`,
+      "repeated_reference"
+    );
+  }
   let balance;
   try {
     balance = await provider.getBalance(store);
@@ -25777,7 +26189,15 @@ async function sellService(deps, req) {
     );
   }
   const externalId = (0, import_crypto7.randomUUID)();
-  const sellInput = { productId: product.id, reference, amountCents: req.amountCents, externalId };
+  const sellInput = {
+    productId: product.id,
+    type: product.type,
+    sendAs: product.sendAs ?? null,
+    reference,
+    amountCents: req.amountCents,
+    externalId,
+    email
+  };
   const { row, created } = await repo.insert({
     companyId: account.companyId,
     clientUuid: req.clientUuid,
@@ -25802,6 +26222,12 @@ async function sellService(deps, req) {
     providerRequest: { store: store.reference, ...sellInput },
     providerResponse: null,
     providerLog: [],
+    providerSaleId: null,
+    redeemCode: null,
+    providerDate: null,
+    balanceBeforeCents: available,
+    balanceAfterCents: null,
+    resolvedAfterClose: false,
     resolvedAt: null,
     shiftId: req.shiftId,
     registerId: req.registerId,
@@ -25809,51 +26235,109 @@ async function sellService(deps, req) {
     staffId: req.staffId
   });
   if (!created) return row;
+  const ending2 = sendOnce(deps, store, row, sellInput);
+  let timer;
+  const wait2 = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), deps.timeouts?.waitMs ?? POS_SERVICE_REGISTER_WAIT_MS);
+  });
   try {
-    const result6 = await provider.sell(store, sellInput, { timeoutMs: deps.timeouts?.sellMs ?? POS_SERVICE_SELL_TIMEOUT_MS });
-    const at = nowOf(deps);
-    const rejectedMessage = result6.code === "insufficient_balance" ? "La compa\xF1\xEDa dice que tu saldo no alcanza." : result6.message ? `La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n: ${result6.message}.` : "La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n.";
-    const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
-      status: result6.status === "approved" ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
-      folio: result6.folio,
-      message: result6.status === "approved" ? null : rejectedMessage,
-      providerResponse: result6.response,
-      providerLog: appendLog(row, { at: at.toISOString(), kind: "sell", request: result6.request, response: result6.response }),
-      resolvedAt: at
-    });
-    return done ?? await repo.findById(account.companyId, row.id) ?? row;
+    return await Promise.race([ending2, wait2]) ?? row;
+  } finally {
+    clearTimeout(timer);
+    ending2.catch((error) => console.error("[services] could not record how a sale ended", { id: row.id, name: error?.name }));
+  }
+}
+var REVIEW_MESSAGE = "La compa\xF1\xEDa no contest\xF3. El due\xF1o o un gerente lo confirma en Servicios y recargas; no lo cobres de nuevo.";
+async function sendOnce(deps, store, row, sellInput) {
+  const { repo, provider } = deps;
+  const latest = async () => await repo.findById(row.companyId, row.id) ?? row;
+  let result6;
+  try {
+    result6 = await provider.sell(store, sellInput, { timeoutMs: deps.timeouts?.sellMs ?? POS_SERVICE_SELL_TIMEOUT_MS });
   } catch (error) {
-    const at = nowOf(deps);
-    if (error instanceof ProviderNotReadyError) {
-      const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
+    const at2 = nowOf(deps);
+    if (error instanceof ProviderNotReadyError || error instanceof ProviderNotSentError) {
+      const done2 = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
         status: POS_SERVICE_STATUS.REJECTED,
-        message: "Los servicios a\xFAn no est\xE1n disponibles.",
+        message: error instanceof ProviderNotSentError ? "No hubo conexi\xF3n con la compa\xF1\xEDa y no se cobr\xF3 nada: puedes intentarlo de nuevo." : "Los servicios a\xFAn no est\xE1n disponibles. Escr\xEDbenos a soporte.",
         retryable: true,
-        resolvedAt: at
+        resolvedAt: at2
       });
-      return done ?? row;
+      return done2 ?? latest();
     }
     const request = error instanceof ProviderUnreachableError ? error.request : sellInput;
     const response = { error: error instanceof Error ? error.message : String(error) };
+    const providerLog = appendLog(row, { at: at2.toISOString(), kind: "sell", request, response });
+    if (!provider.supportsStatusQuery) return leaveForReview(deps, store, row, { providerResponse: response, providerLog });
     const unconfirmed = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
       status: POS_SERVICE_STATUS.UNCONFIRMED,
       message: "La compa\xF1\xEDa no contest\xF3 a tiempo. Estamos confirmando el pago.",
       providerResponse: response,
-      providerLog: appendLog(row, { at: at.toISOString(), kind: "sell", request, response }),
+      providerLog,
       checkAttempts: 0,
-      nextCheckAt: at
+      nextCheckAt: at2
     });
-    if (!unconfirmed) return await repo.findById(account.companyId, row.id) ?? row;
+    if (!unconfirmed) return latest();
     return checkServicePayment(deps, unconfirmed, { counts: false });
   }
+  const at = nowOf(deps);
+  const rejectedMessage = result6.code === "insufficient_balance" ? "La compa\xF1\xEDa dice que tu saldo no alcanza." : result6.code === "duplicate" ? "La compa\xF1\xEDa no acepta otra operaci\xF3n con ese n\xFAmero hasta que pasen 5 minutos." : result6.message ? `La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n: ${result6.message}.` : "La compa\xF1\xEDa rechaz\xF3 la operaci\xF3n.";
+  const approved = result6.status === "approved";
+  const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
+    status: approved ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
+    folio: result6.folio,
+    message: approved ? null : rejectedMessage,
+    providerResponse: result6.response,
+    providerLog: appendLog(row, { at: at.toISOString(), kind: "sell", request: result6.request, response: result6.response }),
+    providerSaleId: result6.saleId ?? null,
+    redeemCode: result6.redeemCode ?? null,
+    providerDate: result6.providerDate ?? null,
+    balanceAfterCents: result6.balanceAfterCents ?? null,
+    resolvedAt: at
+  });
+  return done ?? latest();
+}
+async function leaveForReview(deps, store, row, patch = {}) {
+  const balance = await deps.provider.getBalance(store).catch(() => null);
+  const done = await deps.repo.transition(row.id, { status: row.status, checkAttempts: row.checkAttempts }, {
+    ...patch,
+    status: POS_SERVICE_STATUS.UNCONFIRMED,
+    checkAttempts: row.checkAttempts + 1,
+    needsManualReview: true,
+    nextCheckAt: null,
+    message: REVIEW_MESSAGE,
+    balanceAfterCents: balance ? availableFor(row.type, balance) : null
+  });
+  if (done) deps.onReview?.(done);
+  return done ?? await deps.repo.findById(row.companyId, row.id) ?? row;
+}
+async function resolveServicePayment(repo, row, input, at) {
+  if (row.status !== POS_SERVICE_STATUS.UNCONFIRMED || !row.needsManualReview) return null;
+  const approved = input.outcome === "approved";
+  return repo.transition(row.id, { status: POS_SERVICE_STATUS.UNCONFIRMED, checkAttempts: row.checkAttempts }, {
+    status: approved ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
+    needsManualReview: false,
+    folio: approved ? input.folio : null,
+    message: approved ? null : "Se confirm\xF3 que no se aplic\xF3.",
+    nextCheckAt: null,
+    resolvedAt: at,
+    resolvedAfterClose: input.afterClose,
+    providerLog: appendLog(row, {
+      at: at.toISOString(),
+      kind: "resolved",
+      request: { by: input.by, note: input.note },
+      response: { outcome: input.outcome, folio: input.folio }
+    })
+  });
 }
 async function checkServicePayment(deps, row, options = {}) {
   if (row.status !== POS_SERVICE_STATUS.UNCONFIRMED || row.needsManualReview) return row;
+  if (!deps.provider.supportsStatusQuery) return leaveForReview(deps, { reference: row.storeReference, credentials: deps.credentials }, row);
   const counts2 = options.counts ?? true;
   let result6 = null;
   let failure4 = null;
   try {
-    result6 = await deps.provider.getStatus({ reference: row.storeReference, apiKey: deps.apiKey }, row.externalId, { timeoutMs: deps.timeouts?.statusMs ?? POS_SERVICE_STATUS_TIMEOUT_MS });
+    result6 = await deps.provider.getStatus({ reference: row.storeReference, credentials: deps.credentials }, row.externalId, { timeoutMs: deps.timeouts?.statusMs ?? POS_SERVICE_STATUS_TIMEOUT_MS });
   } catch (error) {
     failure4 = error;
   }
@@ -25888,12 +26372,13 @@ async function checkServicePayment(deps, row, options = {}) {
     patch = {
       needsManualReview: true,
       nextCheckAt: null,
-      message: "Pasaron 30 minutos sin respuesta de la compa\xF1\xEDa. Kadesh lo revisa a mano; no lo cobres de nuevo."
+      message: REVIEW_MESSAGE
     };
   } else {
     patch = { nextCheckAt: new Date(at.getTime() + nextCheckDelaySeconds(attempts2) * 1e3) };
   }
   const done = await deps.repo.transition(row.id, from, { ...patch, checkAttempts: attempts2, providerLog: log2, ...result6 ? { providerResponse: result6.response } : {} });
+  if (done?.needsManualReview) deps.onReview?.(done);
   return done ?? await deps.repo.findById(row.companyId, row.id) ?? row;
 }
 async function refreshServicePayment(deps, companyId, id) {
@@ -26067,7 +26552,13 @@ var POS_SERVICE_TYPEDEFS = `
     message: String
     "The provider never got it: a new attempt is safe."
     retryable: Boolean!
+    "No answer and no way to ask: the owner or a manager settles it (posResolveServicePayment)."
     needsManualReview: Boolean!
+    "What the customer redeems (gift cards)."
+    redeemCode: String
+    "The balance that paid it, before the sale and after it. Only with services.manage."
+    balanceBeforeCents: Int
+    balanceAfterCents: Int
     "When the register may ask again (unconfirmed only)."
     nextCheckAt: String
     createdAt: String!
@@ -26152,6 +26643,9 @@ async function loadServiceAccount(context, companyId) {
         id: true,
         storeReference: true,
         apiKeyEnc: true,
+        portalUsername: true,
+        portalPasswordEnc: true,
+        requestEmail: true,
         ...DEPOSIT_SELECT,
         activatedAt: true,
         isActive: true,
@@ -26162,7 +26656,18 @@ async function loadServiceAccount(context, companyId) {
       }
     })
   );
-  const account = row ? { ...row, companyId, storeReference: row.storeReference?.trim() || null, apiKeyEnc: row.apiKeyEnc || null } : { id: null, companyId, storeReference: null, apiKeyEnc: null, activatedAt: null, ...NO_DEPOSIT, ...DEFAULT_SERVICE_ACCOUNT };
+  const account = row ? { ...row, companyId, storeReference: row.storeReference?.trim() || null, apiKeyEnc: row.apiKeyEnc || null } : {
+    id: null,
+    companyId,
+    storeReference: null,
+    apiKeyEnc: null,
+    portalUsername: null,
+    portalPasswordEnc: null,
+    requestEmail: null,
+    activatedAt: null,
+    ...NO_DEPOSIT,
+    ...DEFAULT_SERVICE_ACCOUNT
+  };
   if (accountCache.size >= ACCOUNT_CACHE_MAX) accountCache.clear();
   accountCache.set(companyId, { at: Date.now(), account });
   return account;
@@ -26175,25 +26680,28 @@ async function requireServicesOn(context, companyId) {
   return account;
 }
 function withCredentials(account) {
-  const { apiKeyEnc, activatedAt: _activatedAt, ...rest } = account;
+  const { apiKeyEnc, portalUsername, portalPasswordEnc, activatedAt: _activatedAt, ...rest } = account;
+  const reference = account.portalBankReference || account.storeReference;
   if (getServiceProvider() instanceof MockProvider) {
-    return { ...rest, storeReference: account.storeReference ?? `MOCK-${account.companyId}`, apiKey: null };
+    return { ...rest, storeReference: reference ?? `MOCK-${account.companyId}`, credentials: null };
   }
-  if (!account.storeReference || !apiKeyEnc) return null;
-  let apiKey2;
+  const credentials = readCredentials({ companyId: account.companyId, apiKeyEnc, portalUsername, portalPasswordEnc });
+  return credentials && { ...rest, storeReference: reference ?? account.companyId, credentials };
+}
+function readCredentials(row) {
+  if (!row.portalUsername || !row.portalPasswordEnc || !row.apiKeyEnc) return null;
   try {
-    apiKey2 = decrypt(apiKeyEnc);
+    return { user: row.portalUsername, password: decrypt(row.portalPasswordEnc), apiKey: decrypt(row.apiKeyEnc) };
   } catch {
-    console.error("[services] the stored API key cannot be decrypted", { companyId: account.companyId });
+    console.error("[services] the store's access cannot be decrypted", { companyId: row.companyId });
     return null;
   }
-  return { ...rest, storeReference: account.storeReference, apiKey: apiKey2 };
 }
 async function requireServiceAccount(context, companyId) {
   const account = withCredentials(await requireServicesOn(context, companyId));
   if (!account) {
     throw posRuleError(
-      "Tu tienda a\xFAn no tiene su referencia de servicios. Escr\xEDbenos a soporte para activarla.",
+      "Falta terminar la conexi\xF3n de servicios en tu tienda. Escr\xEDbenos a soporte.",
       "services_not_registered"
     );
   }
@@ -26219,11 +26727,32 @@ async function reconcileOnRead(context, companyId, options = {}) {
     if (!servicesAvailable(stored)) return;
     const account = withCredentials(stored);
     if (!account) return;
-    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider, apiKey: account.apiKey };
+    const deps = {
+      repo: prismaServicePaymentRepo(context, account.id),
+      provider,
+      credentials: account.credentials,
+      onReview: reviewLogger(context)
+    };
     await reconcileServicePayments(deps, companyId, /* @__PURE__ */ new Date(), POS_SERVICE_RECONCILE_TAKE, options);
   } catch (error) {
     console.error("[reconcileOnRead]", error);
   }
+}
+function reviewLogger(context) {
+  return (row) => logPosActivity(
+    context,
+    { companyId: row.companyId, userId: null, staffId: row.staffId, staffName: "" },
+    {
+      action: POS_ACTIVITY.SERVICE_PAYMENT_REVIEW,
+      summary: `Pago de ${row.carrier || "servicio"} por ${mxn(row.amountCents + row.feeCents)} sin respuesta de la compa\xF1\xEDa: falta confirmar si se aplic\xF3`,
+      branchId: row.branchId,
+      registerId: row.registerId,
+      deviceId: null,
+      entityType: "PosServicePayment",
+      entityId: row.id,
+      amountCents: row.amountCents + row.feeCents
+    }
+  );
 }
 function toServiceError(error) {
   if (error instanceof ServicePaymentError) throw posRuleError(error.message, error.reason, error.details);
@@ -26265,6 +26794,12 @@ var ROW_SELECT = {
   providerRequest: true,
   providerResponse: true,
   providerLog: true,
+  providerSaleId: true,
+  redeemCode: true,
+  providerDate: true,
+  balanceBeforeCents: true,
+  balanceAfterCents: true,
+  resolvedAfterClose: true,
   createdAt: true,
   resolvedAt: true,
   shiftId: true,
@@ -26275,8 +26810,8 @@ var ROW_SELECT = {
 function fromDb(row) {
   return { ...row, providerLog: Array.isArray(row.providerLog) ? row.providerLog : [] };
 }
-function prismaServicePaymentRepo(context, accountId = null) {
-  const prisma = posPrisma(context);
+function prismaServicePaymentRepo(context, accountId = null, tx = null) {
+  const prisma = tx ?? posPrisma(context);
   const findByClientUuid2 = async (companyId, clientUuid) => {
     const row = unwrap2(await prisma.posServicePayment.findFirst({ where: { companyId, clientUuid }, select: ROW_SELECT }));
     return row ? fromDb(row) : null;
@@ -26312,7 +26847,8 @@ function prismaServicePaymentRepo(context, accountId = null) {
               needsManualReview: row.needsManualReview,
               checkAttempts: row.checkAttempts,
               providerRequest: row.providerRequest,
-              providerLog: row.providerLog
+              providerLog: row.providerLog,
+              balanceBeforeCents: row.balanceBeforeCents
             },
             select: ROW_SELECT
           })
@@ -26342,6 +26878,15 @@ function prismaServicePaymentRepo(context, accountId = null) {
       const row = unwrap2(await prisma.posServicePayment.findFirst({ where: { id, companyId }, select: ROW_SELECT }));
       return row ? fromDb(row) : null;
     },
+    async findRecent(companyId, reference, since) {
+      return unwrap2(
+        await prisma.posServicePayment.findFirst({
+          where: { companyId, reference, createdAt: { gt: since }, status: { not: POS_SERVICE_STATUS.REJECTED } },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, createdAt: true }
+        })
+      );
+    },
     async findDue(companyId, now, take, options = {}) {
       const rows2 = unwrap2(
         await prisma.posServicePayment.findMany({
@@ -26350,7 +26895,7 @@ function prismaServicePaymentRepo(context, accountId = null) {
             ...options.shiftId ? { shiftId: options.shiftId } : {},
             OR: [
               { status: POS_SERVICE_STATUS.UNCONFIRMED, needsManualReview: false, ...options.force ? {} : { nextCheckAt: { lte: now } } },
-              { status: POS_SERVICE_STATUS.PENDING, createdAt: { lt: new Date(now.getTime() - 6e4) } }
+              { status: POS_SERVICE_STATUS.PENDING, createdAt: { lt: new Date(now.getTime() - POS_SERVICE_INTERRUPTED_AFTER_MS) } }
             ]
           },
           orderBy: { nextCheckAt: "asc" },
@@ -26362,7 +26907,13 @@ function prismaServicePaymentRepo(context, accountId = null) {
     }
   };
 }
-function paymentInfo(row, names, canSeeProfit) {
+var IN_FLIGHT_CHECK_MS = 3e4;
+function nextLook(row, now) {
+  const start = new Date(row.createdAt).getTime();
+  return new Date(start + (Math.floor(Math.max(0, now - start) / IN_FLIGHT_CHECK_MS) + 1) * IN_FLIGHT_CHECK_MS);
+}
+function paymentInfo(row, names, canSeeProfit, canResolve2 = false) {
+  const inFlight4 = row.status === POS_SERVICE_STATUS.PENDING;
   return {
     id: row.id,
     clientUuid: row.clientUuid,
@@ -26373,12 +26924,15 @@ function paymentInfo(row, names, canSeeProfit) {
     amountCents: row.amountCents,
     feeCents: row.feeCents,
     totalCents: row.amountCents + row.feeCents,
-    status: row.status,
+    status: inFlight4 ? POS_SERVICE_STATUS.UNCONFIRMED : row.status,
     folio: row.folio,
-    message: row.message,
+    message: inFlight4 ? "La compa\xF1\xEDa est\xE1 tardando en contestar." : row.message,
     retryable: row.retryable,
     needsManualReview: row.needsManualReview,
-    nextCheckAt: row.status === POS_SERVICE_STATUS.UNCONFIRMED && row.nextCheckAt ? new Date(row.nextCheckAt).toISOString() : null,
+    redeemCode: row.status === POS_SERVICE_STATUS.APPROVED ? row.redeemCode : null,
+    balanceBeforeCents: canResolve2 ? row.balanceBeforeCents : null,
+    balanceAfterCents: canResolve2 ? row.balanceAfterCents : null,
+    nextCheckAt: inFlight4 ? nextLook(row, Date.now()).toISOString() : row.status === POS_SERVICE_STATUS.UNCONFIRMED && row.nextCheckAt ? new Date(row.nextCheckAt).toISOString() : null,
     createdAt: new Date(row.createdAt).toISOString(),
     resolvedAt: row.resolvedAt ? new Date(row.resolvedAt).toISOString() : null,
     staffName: names.staffName ?? null,
@@ -26438,7 +26992,7 @@ var PosServiceAccount_default = (0, import_core139.list)({
       validation: { isRequired: true },
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "El id del negocio: lo pone el servidor (uno por negocio)." }
     }),
-    storeReference: (0, import_fields164.text)({ ui: { description: "Referencia de la tienda con RNP: con ella deposita su saldo. Vac\xEDa mientras no est\xE9 dada de alta." } }),
+    storeReference: (0, import_fields164.text)({ ui: { description: "Referencia anterior de la tienda. La de sus dep\xF3sitos es la referencia bancaria del portal." } }),
     /** The store's own API key with RNP, encrypted. Written only by `adminSavePosServiceAccount`. */
     apiKeyEnc: (0, import_fields164.text)({
       db: { isNullable: true },
@@ -26545,7 +27099,8 @@ var PosServicePayment_default = (0, import_core140.list)({
     extendPrismaSchema: prismaBlock(
       "@@unique([companyId, clientUuid])",
       "@@index([companyId, createdAt])",
-      "@@index([status, nextCheckAt])"
+      "@@index([status, nextCheckAt])",
+      "@@index([companyId, reference, createdAt])"
     )
   },
   fields: {
@@ -26577,6 +27132,12 @@ var PosServicePayment_default = (0, import_core140.list)({
     providerRequest: (0, import_fields166.json)(),
     providerResponse: (0, import_fields166.json)(),
     providerLog: (0, import_fields166.json)(),
+    providerSaleId: (0, import_fields166.text)({ db: { isNullable: true }, ui: { description: "N\xFAmero de venta del proveedor. El folio es la autorizaci\xF3n de la compa\xF1\xEDa." } }),
+    redeemCode: (0, import_fields166.text)({ db: { isNullable: true }, ui: { description: "C\xF3digo que canjea el cliente (tarjetas de regalo)." } }),
+    providerDate: (0, import_fields166.text)({ db: { isNullable: true } }),
+    balanceBeforeCents: (0, import_fields166.integer)({ ui: { description: "Saldo con el que se paga, antes de la operaci\xF3n." } }),
+    balanceAfterCents: (0, import_fields166.integer)({ ui: { description: "El mismo saldo, despu\xE9s." } }),
+    resolvedAfterClose: (0, import_fields166.checkbox)({ defaultValue: false, ui: { description: "Se confirm\xF3 con el turno ya cerrado: ese corte no cambia." } }),
     resolvedAt: (0, import_fields166.timestamp)({ db: { isNullable: true } }),
     createdAt: createdAtField(),
     updatedAt: updatedAtField()
@@ -31490,9 +32051,9 @@ async function importVeterinaries(city, type, context) {
       "other": "lugares para mascotas"
     };
     const searchTerm = typeLabels[type] || "lugares para mascotas";
-    const query2 = encodeURIComponent(`${searchTerm} en ${city}`);
-    const baseUrl2 = `https://maps.googleapis.com/maps/api/place/textsearch/json?key=${apiKey2}`;
-    let url = `${baseUrl2}&query=${query2}`;
+    const query3 = encodeURIComponent(`${searchTerm} en ${city}`);
+    const baseUrl = `https://maps.googleapis.com/maps/api/place/textsearch/json?key=${apiKey2}`;
+    let url = `${baseUrl}&query=${query3}`;
     let importedCount = 0;
     let errors = [];
     let page = 0;
@@ -31505,7 +32066,7 @@ async function importVeterinaries(city, type, context) {
           await new Promise((resolve) => setTimeout(resolve, 1e3));
           console.log(`Esperando... ${i} segundo(s) de ${waitSeconds}`);
         }
-        url = `${baseUrl2}&pagetoken=${nextPageToken}`;
+        url = `${baseUrl}&pagetoken=${nextPageToken}`;
       }
       try {
         const response = await fetch(url);
@@ -37287,11 +37848,11 @@ var mutationResolver = {
         maxTokens: 800
       });
       const parsed = parseMarketInsight(result6.text);
-      const content = parsed.summary + (parsed.actions.length ? "\n" + parsed.actions.map((action, index) => `${index + 1}. ${action.title} \u2014 ${action.detail}`).join("\n") : "");
+      const content2 = parsed.summary + (parsed.actions.length ? "\n" + parsed.actions.map((action, index) => `${index + 1}. ${action.title} \u2014 ${action.detail}`).join("\n") : "");
       const saved = await saveMarketInsight(context, {
         companyId: args.companyId,
         referenceKey,
-        content,
+        content: content2,
         structuredData: parsed,
         existingId: existing?.id
       });
@@ -40697,7 +41258,7 @@ var resolver24 = {
 var verifyPetPlace_default = { typeDefs: typeDefs27, definition: definition24, resolver: resolver24 };
 
 // graphql/customs/mutations/pet/veterinary/ownedPlace.ts
-async function requireOwnedVerifiedPlace(context, petPlaceId, query2 = "id name verified claimStatus user { id }") {
+async function requireOwnedVerifiedPlace(context, petPlaceId, query3 = "id name verified claimStatus user { id }") {
   const userId = getSessionUserId(context.session);
   if (!userId) {
     return {
@@ -40708,7 +41269,7 @@ async function requireOwnedVerifiedPlace(context, petPlaceId, query2 = "id name 
   }
   const place = await context.sudo().query.PetPlace.findOne({
     where: { id: petPlaceId },
-    query: query2
+    query: query3
   });
   if (!place) {
     return {
@@ -41558,7 +42119,7 @@ var mutation = {
     }
   }
 };
-var query = {
+var query2 = {
   // The types are declared once, in the mutation's typeDefs.
   typeDefs: "",
   definition: `
@@ -41600,7 +42161,7 @@ var query = {
     }
   }
 };
-var petPlaceWhatsAppInvitation_default = { mutation, query };
+var petPlaceWhatsAppInvitation_default = { mutation, query: query2 };
 
 // graphql/customs/mutations/pet/veterinary/index.ts
 var invitation = petPlaceWhatsAppInvitation_default.mutation;
@@ -45721,8 +46282,10 @@ var POS_SHIFT_SUMMARY_TYPEDEFS = `
     feesCents: Int!
     "Still waiting for the provider: the shift cannot close until they end."
     pendingCount: Int!
-    "No answer after 30 minutes: Kadesh reviews them; not in the expected cash."
+    "Without an answer from the company: the owner or a manager settles them. Not in the expected cash."
     reviewCount: Int!
+    "Their amounts + fees: cash already in the drawer. Null in a blind cut."
+    reviewCents: Int
   }
 
   type PosShiftReturns {
@@ -45795,7 +46358,7 @@ async function computeShiftNumbers(prisma, shiftId, openingCashCents) {
       _count: { _all: true }
     }),
     prisma.posServicePayment.groupBy({
-      by: ["status", "needsManualReview"],
+      by: ["status", "needsManualReview", "resolvedAfterClose"],
       where: { shiftId },
       _sum: { amountCents: true, feeCents: true },
       _count: { _all: true }
@@ -45837,15 +46400,16 @@ async function computeShiftNumbers(prisma, shiftId, openingCashCents) {
     netCents: -(row._sum.amountCents ?? 0),
     count: row._count._all
   }));
-  const services = { count: 0, cashCents: 0, feesCents: 0, pendingCount: 0, reviewCount: 0 };
+  const services = { count: 0, cashCents: 0, feesCents: 0, pendingCount: 0, reviewCount: 0, reviewCents: 0 };
   for (const row of unwrap2(servicesRows)) {
     const n = row._count._all;
-    if (row.status === POS_SERVICE_STATUS.APPROVED) {
+    if (row.needsManualReview || row.resolvedAfterClose) {
+      services.reviewCount += n;
+      services.reviewCents += (row._sum.amountCents ?? 0) + (row._sum.feeCents ?? 0);
+    } else if (row.status === POS_SERVICE_STATUS.APPROVED) {
       services.count += n;
       services.cashCents += (row._sum.amountCents ?? 0) + (row._sum.feeCents ?? 0);
       services.feesCents += row._sum.feeCents ?? 0;
-    } else if (row.needsManualReview) {
-      services.reviewCount += n;
     } else if (row.status === POS_SERVICE_STATUS.PENDING || row.status === POS_SERVICE_STATUS.UNCONFIRMED) {
       services.pendingCount += n;
     }
@@ -45924,7 +46488,7 @@ function buildShiftSummary(actor, shift, numbers) {
     cashOutCents: canSee ? numbers.cashOutCents : null,
     byMethod: canSee ? numbers.byMethod : numbers.byMethod.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
     customerPayments: canSee ? numbers.customerPayments : numbers.customerPayments.filter((m) => m.method !== POS_PAYMENT_METHOD.CASH),
-    services: { ...numbers.services, cashCents: canSee ? numbers.services.cashCents : null },
+    services: { ...numbers.services, cashCents: canSee ? numbers.services.cashCents : null, reviewCents: canSee ? numbers.services.reviewCents : null },
     returns: {
       count: numbers.returns.count,
       pendingCount: numbers.returns.pendingCount,
@@ -49781,7 +50345,7 @@ var POS_PLAN_SELECT = {
   stripePriceId: true,
   posTier: true
 };
-function toCents(pesos) {
+function toCents2(pesos) {
   return typeof pesos === "number" && Number.isFinite(pesos) ? Math.round(pesos * 100) : 0;
 }
 async function findPosAppRow(context, companyId) {
@@ -49996,7 +50560,7 @@ var POS_AI_CREDITS_TYPEDEFS = `
     packs: [PosAiCreditPack!]!
   }
 `;
-var toCents2 = (value2) => Math.round((value2 ?? 0) * 100);
+var toCents3 = (value2) => Math.round((value2 ?? 0) * 100);
 async function listPosCreditPacks(context) {
   const rows2 = unwrap2(
     await posPrisma(context).saasCredit.findMany({
@@ -50010,8 +50574,8 @@ async function listPosCreditPacks(context) {
     id: r.id,
     name: r.name,
     credits: r.creditsToAdd,
-    priceCents: toCents2(r.cost),
-    previousPriceCents: r.costOld ? toCents2(r.costOld) : null,
+    priceCents: toCents3(r.cost),
+    previousPriceCents: r.costOld ? toCents3(r.costOld) : null,
     currency: (r.currency ?? "mxn").toUpperCase(),
     bestSeller: Boolean(r.bestSeller)
   }));
@@ -50198,8 +50762,8 @@ function planOut(plan) {
   return {
     id: plan.id,
     name: plan.name ?? "",
-    priceCents: toCents(plan.cost),
-    previousPriceCents: plan.costOld ? toCents(plan.costOld) : null,
+    priceCents: toCents2(plan.cost),
+    previousPriceCents: plan.costOld ? toCents2(plan.costOld) : null,
     currency: (plan.currency ?? "mxn").toUpperCase(),
     frequency: plan.frequency ?? "",
     features: plan.planFeatures ?? null,
@@ -50245,14 +50809,14 @@ var resolver49 = {
       subscribed: Boolean(row.stripeSubscriptionId),
       currentPlanId: row.planId,
       currentPlanName: row.planName,
-      currentPlanPriceCents: row.planId ? toCents(row.planCost) : null,
+      currentPlanPriceCents: row.planId ? toCents2(row.planCost) : null,
       currentPlanFrequency: row.planFrequency,
       card: card ? { brand: card.cardType, last4: card.lastFourDigits, expMonth: card.expMonth, expYear: card.expYear } : null,
       plans: plans.map(planOut),
       usage: { tier: app.tier, ...usage },
       payments: payments.map((p) => ({
         id: p.id,
-        amountCents: toCents(Number(p.amount)),
+        amountCents: toCents2(Number(p.amount)),
         status: p.status ?? "succeeded",
         createdAt: new Date(p.createdAt).toISOString(),
         note: p.notes ?? null
@@ -50265,7 +50829,7 @@ var resolver49 = {
     const row = await findPosAppRow(context, companyId);
     if (!row?.stripeSubscriptionId) throw posRuleError("A\xFAn no tienes un plan contratado.", "not_subscribed");
     const plan = await findSellablePosPlan(context, planId);
-    const nextChargeCents = toCents(plan.cost);
+    const nextChargeCents = toCents2(plan.cost);
     try {
       const subscription = await stripe_default.subscriptions.retrieve(row.stripeSubscriptionId);
       const periodEnd = stripePeriodEnd(subscription);
@@ -52536,6 +53100,13 @@ var typeDefs61 = `
     productId: ID!
     reference: String!
     amountCents: Int!
+    "The customer's email for the receipt of a bill or a gift card. Without it, the store's is used."
+    email: String
+  }
+
+  enum PosServiceOutcome {
+    approved
+    rejected
   }
 
   "The recharge commission is set by RNP's contract: Kadesh's team types it in Negocios, not the business."
@@ -52550,6 +53121,8 @@ var definition59 = `
   posServicePay(input: PosServicePayInput!): PosServicePayResult!
   "Asks how an unconfirmed operation ended. The server keeps the schedule: asking sooner returns it as it is."
   posServiceCheck(paymentId: ID!): PosServicePaymentView!
+  "The owner or a manager says how an operation the company never answered ended. Only once."
+  posResolveServicePayment(paymentId: ID!, outcome: PosServiceOutcome!, folio: String, note: String): PosServicePaymentView!
   posSaveServiceSettings(input: PosServiceSettingsInput!): PosServiceAccountInfo!
   "Asks Kadesh to turn services on, or corrects the name of a request still open. The email is the signed-in account's."
   posRequestServices(fullName: String!): PosServiceRequestInfo!
@@ -52557,6 +53130,8 @@ var definition59 = `
 var attemptsPerCompany = createRateLimiter(POS_SERVICE_ATTEMPTS_PER_MINUTE);
 var requestsPerCompany = createRateLimiter(POS_SERVICE_REQUEST_ATTEMPTS);
 var UUID_RE3 = /^[0-9a-zA-Z-]{8,64}$/;
+var MAX_FOLIO = 60;
+var MAX_NOTE = 300;
 function requireProvider() {
   const provider = getServiceProvider();
   if (!provider) throw posRuleError("Los servicios a\xFAn no est\xE1n disponibles. Escr\xEDbenos a soporte.", "not_ready");
@@ -52574,18 +53149,7 @@ function rateLimit(companyId) {
 }
 async function paymentResult(context, actor, row) {
   const names = await loadPaymentNames(context, actor.companyId, [row]);
-  return paymentInfo(row, names(row), actor.permissions.has(POS_PERMISSION.COST_VIEW));
-}
-function logReview(actor, row, context) {
-  logPosActivity(context, actor, {
-    action: POS_ACTIVITY.SERVICE_PAYMENT_REVIEW,
-    summary: `Pago de ${row.carrier ?? "servicio"} por ${mxn(row.amountCents + row.feeCents)} qued\xF3 en revisi\xF3n: la compa\xF1\xEDa no contest\xF3 en 30 minutos`,
-    branchId: row.branchId,
-    registerId: row.registerId,
-    entityType: "PosServicePayment",
-    entityId: row.id,
-    amountCents: row.amountCents + row.feeCents
-  });
+  return paymentInfo(row, names(row), actor.permissions.has(POS_PERMISSION.COST_VIEW), actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE));
 }
 var resolver59 = {
   posServiceQueryDebt: async (_root, { productId, reference }, context) => {
@@ -52621,7 +53185,12 @@ var resolver59 = {
     requireBranch(actor, shift.branchId);
     rateLimit(actor.companyId);
     const accountId = account.id ?? await ensureServiceAccountRow(context, actor.companyId);
-    const deps = { repo: prismaServicePaymentRepo(context, accountId), provider, apiKey: account.apiKey };
+    const deps = {
+      repo: prismaServicePaymentRepo(context, accountId),
+      provider,
+      credentials: account.credentials,
+      onReview: reviewLogger(context)
+    };
     let row;
     try {
       row = await sellService(deps, {
@@ -52630,6 +53199,7 @@ var resolver59 = {
         productId: input.productId,
         reference: input.reference ?? "",
         amountCents: input.amountCents,
+        email: input.email,
         shiftId: shift.id,
         registerId: shift.registerId,
         branchId: shift.branchId,
@@ -52638,17 +53208,59 @@ var resolver59 = {
     } catch (error) {
       toServiceError(error);
     }
-    const balance = await provider.getBalance(storeOf(account)).then((b) => balanceInfo(b, account)).catch(() => null);
+    const balance = row.status === POS_SERVICE_STATUS.PENDING ? null : await provider.getBalance(storeOf(account)).then((b) => balanceInfo(b, account)).catch(() => null);
     return { payment: await paymentResult(context, actor, row), balance };
   },
   posServiceCheck: async (_root, { paymentId }, context) => {
     const { actor, account, provider } = await sellerContext(context);
-    const deps = { repo: prismaServicePaymentRepo(context, account.id), provider, apiKey: account.apiKey };
+    const deps = {
+      repo: prismaServicePaymentRepo(context, account.id),
+      provider,
+      credentials: account.credentials,
+      onReview: reviewLogger(context)
+    };
     const before = await deps.repo.findById(actor.companyId, paymentId);
     if (!before) throw posRuleError("No encontramos esa operaci\xF3n.", "not_found");
     const row = await refreshServicePayment(deps, actor.companyId, paymentId) ?? before;
-    if (!before.needsManualReview && row.needsManualReview) logReview(actor, row, context);
     return paymentResult(context, actor, row);
+  },
+  posResolveServicePayment: async (_root, { paymentId, outcome, folio, note }, context) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el due\xF1o o un gerente confirman un pago sin respuesta.");
+    await assertPosWritable(context, actor.companyId);
+    const cleanFolio = (folio ?? "").trim().slice(0, MAX_FOLIO) || null;
+    const cleanNote = (note ?? "").trim().slice(0, MAX_NOTE) || null;
+    const done = await posPrisma(context).$transaction(async (tx) => {
+      const repo = prismaServicePaymentRepo(context, null, tx);
+      const row = await repo.findById(actor.companyId, paymentId);
+      if (!row) throw posRuleError("No encontramos esa operaci\xF3n.", "not_found");
+      if (row.branchId) requireBranch(actor, row.branchId);
+      const open = row.shiftId ? unwrap2(
+        await tx.$queryRawUnsafe(
+          `SELECT "id" FROM "PosShift" WHERE "id" = $1::text AND "company" = $2::text AND "status" = 'open' FOR SHARE`,
+          row.shiftId,
+          actor.companyId
+        )
+      ) : [];
+      return resolveServicePayment(
+        repo,
+        row,
+        { outcome, folio: cleanFolio, note: cleanNote, by: actor.staffId ?? actor.userId ?? "", afterClose: !open.length },
+        /* @__PURE__ */ new Date()
+      );
+    });
+    if (!done) throw posRuleError("Esa operaci\xF3n ya se confirm\xF3 o todav\xEDa espera respuesta. Actualiza la lista.", "not_in_review");
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.SERVICE_PAYMENT_RESOLVED,
+      summary: `Confirm\xF3 que el pago de ${done.carrier || "servicio"} por ${mxn(done.amountCents + done.feeCents)} ${outcome === "approved" ? "s\xED se aplic\xF3" : "no se aplic\xF3"}` + (done.resolvedAfterClose ? ", con el turno ya cerrado" : ""),
+      branchId: done.branchId,
+      registerId: done.registerId,
+      entityType: "PosServicePayment",
+      entityId: done.id,
+      amountCents: done.amountCents + done.feeCents,
+      metadata: { outcome, folio: cleanFolio, note: cleanNote, reference: done.reference }
+    });
+    return paymentResult(context, actor, done);
   },
   posRequestServices: async (_root, { fullName: fullName5 }, context) => {
     const actor = await requirePosActor(context);
@@ -58613,7 +59225,7 @@ function toResult7(success, message, imported = 0, skippedDuplicates = 0) {
 var resolver94 = {
   importWhatsAppChatExport: async (_root, {
     businessLeadId,
-    content,
+    content: content2,
     leadSenderName
   }, context) => {
     const session2 = context.session;
@@ -58632,7 +59244,7 @@ var resolver94 = {
     }
     let parsed;
     try {
-      parsed = parseWhatsAppChatExport(content);
+      parsed = parseWhatsAppChatExport(content2);
     } catch (err) {
       return toResult7(false, err instanceof Error ? err.message : "No se pudo leer el archivo");
     }
@@ -59519,9 +60131,9 @@ var linkWhatsAppContactToLead_default = { typeDefs: typeDefs101, definition: def
 // utils/whatsapp/webhookConfig.ts
 function getWebhookConfig() {
   const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim();
-  const baseUrl2 = process.env.WHATSAPP_WEBHOOK_BASE_URL?.trim().replace(/\/+$/, "").replace(/\/webhooks\/whatsapp$/, "");
-  if (!verifyToken || !baseUrl2) return null;
-  return { webhookUrl: `${baseUrl2}/webhooks/whatsapp`, verifyToken };
+  const baseUrl = process.env.WHATSAPP_WEBHOOK_BASE_URL?.trim().replace(/\/+$/, "").replace(/\/webhooks\/whatsapp$/, "");
+  if (!verifyToken || !baseUrl) return null;
+  return { webhookUrl: `${baseUrl}/webhooks/whatsapp`, verifyToken };
 }
 
 // graphql/customs/mutations/whatsapp/discoverWhatsappAccount.ts
@@ -60758,7 +61370,7 @@ var typeDefs111 = `
   input AdminPosServiceAccountInput {
     companyId: ID!
     isActive: Boolean!
-    "The reference RNP gave the store. Empty while it is not registered."
+    "Old reference of the store. Its deposits use the portal's (portalBankReference). Leave it out to keep it."
     storeReference: String
     "Commission RNP pays the store on top-ups, in basis points (500 = 5 %)."
     rechargeCommissionBps: Int!
@@ -60768,12 +61380,23 @@ var typeDefs111 = `
     removeApiKey: Boolean
   }
 
+  type AdminPosServiceConnection {
+    ok: Boolean!
+    "What to do when it failed."
+    message: String
+    rechargesCents: Int
+    servicesCents: Int
+  }
+
   type Mutation {
     adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+    adminTestPosServiceConnection(companyId: ID!): AdminPosServiceConnection!
   }
 `;
 var definition109 = `
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
+  "Asks RNP for the store's balances with its saved access. Free: it sells nothing."
+  adminTestPosServiceConnection(companyId: ID!): AdminPosServiceConnection!
 `;
 var MAX_REFERENCE = 64;
 var MAX_COMMISSION_BPS = 699;
@@ -60812,8 +61435,7 @@ var resolver109 = {
     const companyId = input.companyId;
     const company = await prisma.saasCompany.findUnique({ where: { id: companyId }, select: { id: true, name: true } });
     if (!company) fail17("No encontramos la empresa.");
-    const reference = (input.storeReference ?? "").trim();
-    if (reference.length > MAX_REFERENCE) fail17(`La referencia tiene m\xE1s de ${MAX_REFERENCE} caracteres.`);
+    if ((input.storeReference ?? "").trim().length > MAX_REFERENCE) fail17(`La referencia tiene m\xE1s de ${MAX_REFERENCE} caracteres.`);
     const bps = input.rechargeCommissionBps;
     if (!Number.isInteger(bps) || bps < 0 || bps > MAX_COMMISSION_BPS) fail17("La comisi\xF3n va de 0 a 6.99 %.");
     const newKey = (input.apiKey ?? "").trim();
@@ -60826,13 +61448,9 @@ var resolver109 = {
       select: { ...SELECT, apiKeyEnc: true, activatedAt: true }
     });
     const currentReference = current?.storeReference?.trim() || "";
+    const reference = input.storeReference == null ? currentReference : input.storeReference.trim();
     const keepsKey = !!current?.apiKeyEnc && !input.removeApiKey;
     const willHaveKey = !!newKey || keepsKey;
-    if (reference && !willHaveKey) fail17("Falta la API Key que RNP dio para esta tienda.");
-    if (!reference && willHaveKey) fail17("Falta la referencia que RNP dio para esta tienda.");
-    if (reference && currentReference && reference !== currentReference && !newKey) {
-      fail17("Cambiaste la referencia: escribe tambi\xE9n la API Key que RNP dio con ella.");
-    }
     let apiKeyData = {};
     if (newKey) {
       let apiKeyEnc;
@@ -60849,7 +61467,7 @@ var resolver109 = {
     const data = {
       isActive: input.isActive,
       storeReference: reference,
-      // the column is not nullable: empty = not registered
+      // the column is not nullable: empty = none
       rechargeCommissionBps: bps,
       ...apiKeyData
     };
@@ -60897,6 +61515,28 @@ var resolver109 = {
       });
     }
     return view2(row);
+  },
+  adminTestPosServiceConnection: async (_root, { companyId }, context) => {
+    if (!isPlatformAdmin(context.session)) fail17("Solo un administrador de Kadesh prueba la conexi\xF3n de una tienda.", "FORBIDDEN");
+    const failed = (message) => ({ ok: false, message, rechargesCents: null, servicesCents: null });
+    const row = unwrap2(
+      await context.sudo().prisma.posServiceAccount.findUnique({
+        where: { key: companyId },
+        select: { portalUsername: true, portalPasswordEnc: true, apiKeyEnc: true, portalBankReference: true }
+      })
+    );
+    if (!row?.portalUsername || !row.portalPasswordEnc) return failed("Falta guardar el usuario y la contrase\xF1a del portal.");
+    if (!row.apiKeyEnc) return failed("Falta guardar la API Key de la tienda.");
+    const credentials = readCredentials({ companyId, ...row });
+    if (!credentials) return failed("No se pudieron leer los datos guardados. Capt\xFAralos de nuevo.");
+    try {
+      const balance = await new RnpProvider().getBalance({ reference: row.portalBankReference ?? "", credentials });
+      return { ok: true, message: null, rechargesCents: balance.rechargesCents, servicesCents: balance.servicesCents };
+    } catch (error) {
+      return failed(
+        error instanceof ProviderNotReadyError ? "RNP rechaz\xF3 el acceso. Revisa usuario, contrase\xF1a y API Key." : "RNP no contest\xF3 bien. Intenta de nuevo en un momento."
+      );
+    }
   }
 };
 var posServices_default = { typeDefs: typeDefs111, definition: definition109, resolver: resolver109 };
@@ -62445,7 +63085,7 @@ var STATUS_LABELS4 = {
   [ERROR_ISSUE_STATUS.RESOLVED]: "marc\xF3 resuelto",
   [ERROR_ISSUE_STATUS.IGNORED]: "ignor\xF3"
 };
-var MAX_NOTE = 2e3;
+var MAX_NOTE2 = 2e3;
 function result4(success, message) {
   return { success, message };
 }
@@ -62470,7 +63110,7 @@ var resolver117 = {
     });
     if (!sample) return result4(false, "Ese error ya no existe.");
     const userId = getSessionUserId(context.session);
-    const note = args.note?.trim().slice(0, MAX_NOTE) ?? "";
+    const note = args.note?.trim().slice(0, MAX_NOTE2) ?? "";
     const data = {
       status,
       ...args.note !== void 0 ? { note } : {},
@@ -64535,8 +65175,8 @@ var resolver127 = {
       };
     }
     const searchType = type || "veterinary";
-    const query2 = { lat, lng, radiusKm: radius, type: searchType };
-    let places = await findPetPlacesNear(context, query2);
+    const query3 = { lat, lng, radiusKm: radius, type: searchType };
+    let places = await findPetPlacesNear(context, query3);
     if (places.length < MIN_DB_RESULTS) {
       try {
         const searched = await ensureAreaSearchedOnGoogle(context, {
@@ -64545,7 +65185,7 @@ var resolver127 = {
           type: searchType,
           radiusKm: radius
         });
-        if (searched) places = await findPetPlacesNear(context, query2);
+        if (searched) places = await findPetPlacesNear(context, query3);
       } catch (err) {
         console.error("Error alimentando BD desde Google (Caso C):", err);
       }
@@ -65045,7 +65685,7 @@ var definition132 = `
   previewWhatsAppChatExport(content: String!): PreviewWhatsAppChatExportResult!
 `;
 var resolver132 = {
-  previewWhatsAppChatExport: async (_root, { content }, context) => {
+  previewWhatsAppChatExport: async (_root, { content: content2 }, context) => {
     if (!isSignedIn(context.session)) {
       return {
         success: false,
@@ -65055,7 +65695,7 @@ var resolver132 = {
       };
     }
     try {
-      const parsed = parseWhatsAppChatExport(content);
+      const parsed = parseWhatsAppChatExport(content2);
       const senderNames = distinctSenders(parsed);
       if (parsed.length === 0) {
         return {
@@ -65102,8 +65742,8 @@ var resolver133 = {
       return { success: false, message: denyCompanyWhatsappAccessMessage(session2) };
     }
     const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN?.trim();
-    const baseUrl2 = process.env.WHATSAPP_WEBHOOK_BASE_URL?.trim().replace(/\/+$/, "").replace(/\/webhooks\/whatsapp$/, "");
-    if (!verifyToken || !baseUrl2) {
+    const baseUrl = process.env.WHATSAPP_WEBHOOK_BASE_URL?.trim().replace(/\/+$/, "").replace(/\/webhooks\/whatsapp$/, "");
+    if (!verifyToken || !baseUrl) {
       return {
         success: false,
         message: "Falta configurar WHATSAPP_WEBHOOK_VERIFY_TOKEN o WHATSAPP_WEBHOOK_BASE_URL en el backend"
@@ -65112,7 +65752,7 @@ var resolver133 = {
     return {
       success: true,
       message: "OK",
-      webhookUrl: `${baseUrl2}/webhooks/whatsapp`,
+      webhookUrl: `${baseUrl}/webhooks/whatsapp`,
       verifyToken
     };
   }
@@ -75208,7 +75848,9 @@ function servicePaymentsWhere(viewer, filter, range) {
   else if (viewer.branchIds) where.branchId = { in: viewer.branchIds };
   if (filter.staffId && viewer.canSeeAll) where.staffId = filter.staffId;
   if (filter.shiftId) where.shiftId = filter.shiftId;
-  if (filter.status && STATUSES2.has(filter.status)) where.status = filter.status;
+  if (filter.status && STATUSES2.has(filter.status)) {
+    where.status = filter.status === POS_SERVICE_STATUS.UNCONFIRMED ? { in: [POS_SERVICE_STATUS.PENDING, POS_SERVICE_STATUS.UNCONFIRMED] } : filter.status;
+  }
   if (filter.needsReview) where.needsManualReview = true;
   if (filter.ids?.length) where.id = { in: filter.ids.slice(0, 20) };
   if (range && !filter.shiftId) where.createdAt = range;
@@ -75224,7 +75866,7 @@ var typeDefs183 = `
     status: String
     staffId: ID
     shiftId: ID
-    "Only the ones Kadesh has to review by hand."
+    "Only the ones the owner or a manager has to settle. Without dates, it takes them all."
     needsReview: Boolean
     "These operations only (at most 20)."
     ids: [ID!]
@@ -75266,7 +75908,8 @@ async function rangeOf(context, actor, filter) {
 async function listPayments(context, actor, filter, take, skip, withTotal) {
   const canSeeAll = actor.permissions.has(POS_PERMISSION.REPORTS_VIEW);
   await reconcileOnRead(context, actor.companyId, filter.shiftId ? { shiftId: filter.shiftId } : {});
-  const range = filter.shiftId ? null : await rangeOf(context, actor, filter);
+  const allDates = !!filter.needsReview && !filter.from && !filter.to;
+  const range = filter.shiftId || allDates ? null : await rangeOf(context, actor, filter);
   const where = servicePaymentsWhere({ ...actor, canSeeAll }, filter, range);
   const prisma = posPrisma(context);
   const [rows2, total] = await Promise.all([
@@ -75292,6 +75935,9 @@ async function listPayments(context, actor, filter, take, skip, withTotal) {
         message: true,
         retryable: true,
         needsManualReview: true,
+        redeemCode: true,
+        balanceBeforeCents: true,
+        balanceAfterCents: true,
         nextCheckAt: true,
         createdAt: true,
         resolvedAt: true,
@@ -75305,7 +75951,8 @@ async function listPayments(context, actor, filter, take, skip, withTotal) {
   const list156 = unwrap2(rows2);
   const names = await loadPaymentNames(context, actor.companyId, list156);
   const canSeeProfit = actor.permissions.has(POS_PERMISSION.COST_VIEW);
-  return { total: unwrap2(total), items: list156.map((row) => paymentInfo(row, names(row), canSeeProfit)) };
+  const canResolve2 = actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE);
+  return { total: unwrap2(total), items: list156.map((row) => paymentInfo(row, names(row), canSeeProfit, canResolve2)) };
 }
 var resolver182 = {
   posServiceSettings: async (_root, _args, context) => {
@@ -78291,11 +78938,11 @@ function apiKey() {
   const value2 = process.env.PIXABAY_API_KEY?.trim();
   return value2 || void 0;
 }
-function redact(text141) {
+function redact2(text141) {
   return text141.replace(/key=[^&\s]+/gi, "key=***");
 }
 function clip2(text141, max = 200) {
-  const trimmed = redact(text141).replace(/\s+/g, " ").trim();
+  const trimmed = redact2(text141).replace(/\s+/g, " ").trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max)}\u2026`;
 }
@@ -78330,21 +78977,21 @@ async function readLimited(response, maxBytes) {
   }
   return Buffer.concat(chunks);
 }
-async function downloadImage(url, query2, maxBytes) {
+async function downloadImage(url, query3, maxBytes) {
   try {
     const response = await fetchWithTimeout(url);
     if (!response.ok) {
-      console.error(`[pixabay] no se pudo descargar la foto (q="${query2}", status=${response.status})`);
+      console.error(`[pixabay] no se pudo descargar la foto (q="${query3}", status=${response.status})`);
       return null;
     }
     return await readLimited(response, maxBytes);
   } catch (err) {
     const detail = err instanceof Error ? clip2(err.message) : "error de red";
-    console.error(`[pixabay] no se pudo descargar la foto (q="${query2}"): ${detail}`);
+    console.error(`[pixabay] no se pudo descargar la foto (q="${query3}"): ${detail}`);
     return null;
   }
 }
-async function findPixabayPhoto(query2, options) {
+async function findPixabayPhoto(query3, options) {
   const key = apiKey();
   if (!key) {
     console.warn("[pixabay] PIXABAY_API_KEY no configurado. No se busca foto.");
@@ -78352,7 +78999,7 @@ async function findPixabayPhoto(query2, options) {
   }
   const params = new URLSearchParams({
     key,
-    q: query2,
+    q: query3,
     image_type: "photo",
     orientation: "horizontal",
     safesearch: "true",
@@ -78367,7 +79014,7 @@ async function findPixabayPhoto(query2, options) {
     const bodyText = await response.text();
     if (!response.ok) {
       console.error(
-        `[pixabay] b\xFAsqueda fall\xF3 (q="${query2}", status=${response.status}): ${clip2(bodyText) || "sin detalle"}`
+        `[pixabay] b\xFAsqueda fall\xF3 (q="${query3}", status=${response.status}): ${clip2(bodyText) || "sin detalle"}`
       );
       return null;
     }
@@ -78375,7 +79022,7 @@ async function findPixabayPhoto(query2, options) {
     hits = Array.isArray(parsed.hits) ? parsed.hits : [];
   } catch (err) {
     const detail = err instanceof Error ? clip2(err.message) : "error de red";
-    console.error(`[pixabay] b\xFAsqueda fall\xF3 (q="${query2}"): ${detail}`);
+    console.error(`[pixabay] b\xFAsqueda fall\xF3 (q="${query3}"): ${detail}`);
     return null;
   }
   const hit = hits.find((item) => (item.imageWidth ?? 0) >= MIN_IMAGE_WIDTH);
@@ -78384,11 +79031,11 @@ async function findPixabayPhoto(query2, options) {
     (hit?.webformatWidth ?? 0) >= MIN_WEBFORMAT_WIDTH ? hit?.webformatURL : void 0
   ].filter((url) => Boolean(url));
   if (!hit || urls.length === 0) {
-    console.error(`[pixabay] ning\xFAn resultado sirve (q="${query2}")`);
+    console.error(`[pixabay] ning\xFAn resultado sirve (q="${query3}")`);
     return null;
   }
   for (const url of urls) {
-    const buffer = await downloadImage(url, query2, options.maxBytes);
+    const buffer = await downloadImage(url, query3, options.maxBytes);
     if (!buffer || !options.accept(buffer)) continue;
     return {
       buffer,
@@ -78398,7 +79045,7 @@ async function findPixabayPhoto(query2, options) {
       }
     };
   }
-  console.error(`[pixabay] no se pudo usar la foto (q="${query2}")`);
+  console.error(`[pixabay] no se pudo usar la foto (q="${query3}")`);
   return null;
 }
 
@@ -78529,9 +79176,9 @@ async function resolvePostImage(task, context) {
     return { image: await imageFromAttachment(task, context), pixabayCredit: null };
   }
   const comments = await getTaskComments(task.id) ?? [];
-  const query2 = imageQueryFromComments(comments);
-  if (!query2) throw new Error(NO_STOCK_IMAGE);
-  const photo = await findPixabayPhoto(query2, {
+  const query3 = imageQueryFromComments(comments);
+  if (!query3) throw new Error(NO_STOCK_IMAGE);
+  const photo = await findPixabayPhoto(query3, {
     maxBytes: MAX_IMAGE_BYTES2,
     accept: bufferIsUsableImage
   });
@@ -78744,14 +79391,14 @@ function publishedAtFromDueDate(dueDate, now = /* @__PURE__ */ new Date()) {
 function taskToScheduledPost(task, product, now = /* @__PURE__ */ new Date()) {
   const title = cleanTitle(task.name ?? "");
   if (!title) throw new Error("La tarea no tiene un t\xEDtulo utilizable.");
-  const content = markdownToDocument(task.markdown_description ?? "");
+  const content2 = markdownToDocument(task.markdown_description ?? "");
   return {
     title,
     product,
     published: true,
     publishedAt: publishedAtFromDueDate(task.due_date, now),
-    content,
-    excerpt: excerptFromDocument(content),
+    content: content2,
+    excerpt: excerptFromDocument(content2),
     clickupTaskId: task.id
   };
 }
@@ -79815,7 +80462,7 @@ var ANIMAL_LABELS = new Map(ANIMAL_TYPE_OPTIONS.map((option) => [option.value, o
 var SUPPLIER_LINE = /(contenido\s+gratuito|chat\.whatsapp\.com|wa\.me\/|whats\s?app|telegram|t\.me\/|\bdropi\b|proveedor|\bgrupo\b.*\b(vip|whats|telegram|facebook|difusi[oó]n)|https?:\/\/|www\.)/i;
 var EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}]/gu;
 var CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B\u2028\u2029]/g;
-var ENTITIES = {
+var ENTITIES2 = {
   amp: "&",
   lt: "<",
   gt: ">",
@@ -79844,7 +80491,7 @@ function decodeEntities(value2) {
       const n = code[1] === "x" || code[1] === "X" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
       return Number.isFinite(n) && n > 0 && n < 1114112 ? String.fromCodePoint(n) : "";
     }
-    return ENTITIES[code] ?? match;
+    return ENTITIES2[code] ?? match;
   });
 }
 function truncate2(value2, max) {
@@ -79883,8 +80530,8 @@ function isFeedImageLargeEnough(width, height) {
   if (width == null || height == null) return true;
   return width >= META_FEED_IMAGE_MIN_PX && height >= META_FEED_IMAGE_MIN_PX;
 }
-function storeMediaUrl(baseUrl2, imageId) {
-  return `${baseUrl2.replace(/\/+$/, "")}${STORE_MEDIA_PATH}/${encodeURIComponent(imageId)}.jpg`;
+function storeMediaUrl(baseUrl, imageId) {
+  return `${baseUrl.replace(/\/+$/, "")}${STORE_MEDIA_PATH}/${encodeURIComponent(imageId)}.jpg`;
 }
 function productType(category) {
   if (!category) return "";
@@ -80033,13 +80680,13 @@ function isAuthorized(req) {
   const received = sha256(Buffer.from(match[1], "base64").toString("utf8"));
   return import_crypto32.default.timingSafeEqual(expected, received);
 }
-async function buildCsv(context, baseUrl2) {
+async function buildCsv(context, baseUrl) {
   if (!storeEnabled()) return toMetaFeedCsv([]);
-  const key = `${storeCatalogVersion()}|${baseUrl2}`;
+  const key = `${storeCatalogVersion()}|${baseUrl}`;
   const now = Date.now();
   if (cached3 && cached3.key === key && now - cached3.at < META_FEED_CACHE_MS) return cached3.csv;
   const products = await loadMetaFeedProducts(context);
-  const { rows: rows2, skipped, smallImages } = buildMetaFeedRows(products, { mediaBaseUrl: baseUrl2 });
+  const { rows: rows2, skipped, smallImages } = buildMetaFeedRows(products, { mediaBaseUrl: baseUrl });
   if (skipped.length > 0 || smallImages > 0) {
     console.info(
       `[meta feed] ${rows2.length} rows; ${smallImages} photos under 500x500 left out; left out ${skipped.length} products:`,
