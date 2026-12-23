@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { POS_SERVICE_INTERRUPTED_AFTER_MS, POS_SERVICE_REPEAT_WINDOW_MS, POS_SERVICE_REVIEW_AFTER_MS, POS_SERVICE_STATUS } from "../../models/Pos/constants";
 import {
   checkServicePayment,
+  commissionOf,
   reconcileServicePayments,
   refreshServicePayment,
   resolveServicePayment,
@@ -153,11 +154,18 @@ describe("service payments", () => {
     const row = await sell();
     assert.equal(row.status, POS_SERVICE_STATUS.APPROVED);
     assert.match(row.folio ?? "", /^MOCK-/);
-    assert.equal(row.commissionCents, 250);
+    // 5 % credited on the deposit: $50 of top-up cost $47.62.
+    assert.equal(row.commissionCents, 238);
     assert.equal(row.feeCents, 0);
     assert.equal(row.providerLog.length, 1);
     assert.ok(row.providerRequest);
     assert.equal(provider.sellCalls, 1);
+  });
+
+  it("takes the commission as credited on the deposit, not on the top-up", () => {
+    assert.equal(commissionOf("recharge", 10_000, 550), 521);
+    assert.equal(commissionOf("package", 10_000, 0), 0);
+    assert.equal(commissionOf("bill", 10_000, 550), 0);
   });
 
   it("charges the bill fee and the provider's $7 on a bill", async () => {
