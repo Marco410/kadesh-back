@@ -13,7 +13,9 @@ import { createdAtField, posCompanyField, prismaBlock, updatedAtField } from "..
  * `externalId` is our id, made before calling the provider; `clientUuid` the register's id for
  * the operation (a double click or a retry returns the same row). The provider's requests and
  * answers are kept (`providerRequest`, `providerResponse`, `providerLog`) for reconciliation.
- * Written only by the POS mutations and the reconcile job (utils/servicePayments/core.ts).
+ * Written only by the POS mutations and their checks (utils/servicePayments/core.ts).
+ * With a provider that cannot be asked how a sale ended, one without an answer waits
+ * (`needsManualReview`) until the owner or a manager settles it, with the balance before and after.
  * An approved operation cannot be cancelled from the POS.
  */
 export default list({
@@ -30,6 +32,7 @@ export default list({
       "@@unique([companyId, clientUuid])",
       "@@index([companyId, createdAt])",
       "@@index([status, nextCheckAt])",
+      "@@index([companyId, reference, createdAt])",
     ),
   },
   fields: {
@@ -61,6 +64,12 @@ export default list({
     providerRequest: json(),
     providerResponse: json(),
     providerLog: json(),
+    providerSaleId: text({ db: { isNullable: true }, ui: { description: "Número de venta del proveedor. El folio es la autorización de la compañía." } }),
+    redeemCode: text({ db: { isNullable: true }, ui: { description: "Código que canjea el cliente (tarjetas de regalo)." } }),
+    providerDate: text({ db: { isNullable: true } }),
+    balanceBeforeCents: integer({ ui: { description: "Saldo con el que se paga, antes de la operación." } }),
+    balanceAfterCents: integer({ ui: { description: "El mismo saldo, después." } }),
+    resolvedAfterClose: checkbox({ defaultValue: false, ui: { description: "Se confirmó con el turno ya cerrado: ese corte no cambia." } }),
     resolvedAt: timestamp({ db: { isNullable: true } }),
     createdAt: createdAtField(),
     updatedAt: updatedAtField(),

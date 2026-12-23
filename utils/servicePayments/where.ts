@@ -38,7 +38,10 @@ export function servicePaymentsWhere(
   else if (viewer.branchIds) where.branchId = { in: viewer.branchIds };
   if (filter.staffId && viewer.canSeeAll) where.staffId = filter.staffId;
   if (filter.shiftId) where.shiftId = filter.shiftId;
-  if (filter.status && STATUSES.has(filter.status)) where.status = filter.status;
+  if (filter.status && STATUSES.has(filter.status)) {
+    // For the store both are the same: still without an answer.
+    where.status = filter.status === POS_SERVICE_STATUS.UNCONFIRMED ? { in: [POS_SERVICE_STATUS.PENDING, POS_SERVICE_STATUS.UNCONFIRMED] } : filter.status;
+  }
   if (filter.needsReview) where.needsManualReview = true;
   if (filter.ids?.length) where.id = { in: filter.ids.slice(0, 20) };
   // A shift's own operations are asked without dates (the register restores its pending ones).

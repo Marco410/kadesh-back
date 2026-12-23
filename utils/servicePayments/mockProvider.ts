@@ -18,7 +18,7 @@ import {
  * digits of the reference choose what happens, so every case can be tried from the register:
  *
  *   …1111  rejected (invalid reference)
- *   …2222  answers late: the register times out; the status turns approved after `lateMs`
+ *   …2222  answers late (`lateMs`): the register sees it "en proceso" and it ends approved
  *   …3333  answers late and ends rejected
  *   …4444  the request never reaches the provider: the status says not_found
  *   other  approved
@@ -135,6 +135,7 @@ export type MockProviderOptions = {
 
 export class MockProvider implements ServicePaymentProvider {
   readonly name = "mock" as const;
+  readonly supportsStatusQuery: boolean = true;
   private readonly balances = new Map<string, ProviderBalance>();
   private readonly operations = new Map<string, Operation>();
   private readonly latencyMs: number;
@@ -242,7 +243,8 @@ export class MockProvider implements ServicePaymentProvider {
 
     const answer = (async (): Promise<SellResult> => {
       await this.wait(late ? this.lateMs : this.latencyMs, late);
-      return { status: final, folio, message, code, request, response: { status: final, folio, message } };
+      const redeemCode = final === "approved" && product.type === "gift_card" ? `MOCK-${randomUUID().slice(0, 13).toUpperCase()}` : null;
+      return { status: final, folio, message, code, redeemCode, request, response: { status: final, folio, message, redeemCode } };
     })();
     return withTimeout(answer, options.timeoutMs, request);
   }

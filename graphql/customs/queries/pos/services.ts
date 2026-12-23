@@ -20,7 +20,9 @@ import {
   reconcileOnRead,
   requireServicesOn,
   servicesAvailable,
+  depositInfo,
 } from "../../../../utils/pos/servicePayments";
+import { readServiceRequest } from "../../../../utils/pos/serviceRequest";
 import { storeOf } from "../../../../utils/servicePayments/core";
 import { getServiceCatalog, getServiceProvider } from "../../../../utils/servicePayments/provider";
 import { isDayString, localDayRange, localToday } from "../../../../utils/pos/time";
@@ -43,7 +45,7 @@ const typeDefs = `
     status: String
     staffId: ID
     shiftId: ID
-    "Only the ones Kadesh has to review by hand."
+    "Only the ones the owner or a manager has to settle. Without dates, it takes them all."
     needsReview: Boolean
     "These operations only (at most 20)."
     ids: [ID!]
@@ -52,6 +54,8 @@ const typeDefs = `
 
 const definition = `
   posServiceSettings: PosServiceAccountInfo!
+  "The request to turn services on (services.manage)."
+  posServiceRequest: PosServiceRequestInfo!
   posServiceBalance: PosServiceBalance!
   posServiceCatalog: [PosServiceProduct!]!
   posServiceOperations(filter: PosServicePaymentsFilter, take: Int, skip: Int): PosServicePaymentPage!
@@ -90,7 +94,9 @@ async function listPayments(context: KeystoneContext, actor: PosActor, filter: F
   // Operations still waiting for an answer are asked about first (the register's list of its
   // shift and the panel's report): there is no scheduled job.
   await reconcileOnRead(context, actor.companyId, filter.shiftId ? { shiftId: filter.shiftId } : {});
-  const range = filter.shiftId ? null : await rangeOf(context, actor, filter);
+  // What is left to settle matters whatever its date.
+  const allDates = !!filter.needsReview && !filter.from && !filter.to;
+  const range = filter.shiftId || allDates ? null : await rangeOf(context, actor, filter);
   const where = servicePaymentsWhere({ ...actor, canSeeAll }, filter, range);
   const prisma = posPrisma(context);
   const [rows, total] = await Promise.all([
@@ -116,6 +122,9 @@ async function listPayments(context: KeystoneContext, actor: PosActor, filter: F
         message: true,
         retryable: true,
         needsManualReview: true,
+        redeemCode: true,
+        balanceBeforeCents: true,
+        balanceAfterCents: true,
         nextCheckAt: true,
         createdAt: true,
         resolvedAt: true,
@@ -129,7 +138,8 @@ async function listPayments(context: KeystoneContext, actor: PosActor, filter: F
   const list = unwrap(rows) as any[];
   const names = await loadPaymentNames(context, actor.companyId, list);
   const canSeeProfit = actor.permissions.has(POS_PERMISSION.COST_VIEW);
-  return { total: unwrap(total) as number, items: list.map((row) => paymentInfo(row, names(row), canSeeProfit)) };
+  const canResolve = actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE);
+  return { total: unwrap(total) as number, items: list.map((row) => paymentInfo(row, names(row), canSeeProfit, canResolve)) };
 }
 
 const resolver = {
@@ -141,6 +151,7 @@ const resolver = {
     return {
       active,
       storeReference: active ? account.storeReference : null,
+      ...(active ? depositInfo(account) : {}),
       rechargeCommissionBps: account.rechargeCommissionBps,
       billFeeCents: account.billFeeCents,
       lowRechargesCents: account.lowRechargesCents,
@@ -148,6 +159,13 @@ const resolver = {
       billProviderCostCents: POS_SERVICE_BILL_PROVIDER_COST_CENTS,
       canManage: actor.permissions.has(POS_PERMISSION.SERVICES_MANAGE),
     };
+  },
+
+  posServiceRequest: async (_root: unknown, _args: unknown, context: KeystoneContext) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SERVICES_MANAGE, "Solo el dueño o un gerente ven la solicitud de servicios.");
+    await assertPosReadable(context, actor.companyId);
+    return readServiceRequest(context, actor);
   },
 
   posServiceBalance: async (_root: unknown, _args: unknown, context: KeystoneContext) => {

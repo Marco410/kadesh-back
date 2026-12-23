@@ -4,6 +4,8 @@ import {
   POS_SERVICE_CHECK_EVERY_S,
   POS_SERVICE_CHECK_SCHEDULE_S,
   POS_SERVICE_MAX_AMOUNT_CENTS,
+  POS_SERVICE_REGISTER_WAIT_MS,
+  POS_SERVICE_REPEAT_WINDOW_MS,
   POS_SERVICE_REVIEW_AFTER_MS,
   POS_SERVICE_SELL_TIMEOUT_MS,
   POS_SERVICE_STATUS,
@@ -14,11 +16,15 @@ import { getServiceCatalog } from "./provider";
 import {
   balanceKindOf,
   ProviderNotReadyError,
+  ProviderNotSentError,
   ProviderUnreachableError,
   type ProviderBalance,
+  type ProviderCredentials,
   type ProviderStore,
   type ServicePaymentProvider,
   type ServiceProduct,
+  type SellInput,
+  type SellResult,
   type ServiceProductType,
   type StatusResult,
 } from "./types";
@@ -31,11 +37,17 @@ import {
  * - The balance that pays it (top-ups or services; a bill also pays the provider's $7) is asked
  *   before anything is sent; if it does not cover it, nothing is recorded.
  * - Our `externalId` is made and the row saved as `pending` before calling the provider.
- * - A sale is never sent twice. A timeout or network error leaves it `unconfirmed` and its status
- *   is asked by `externalId`: once inside the same request, then on the schedule
- *   (30, 30, 60, 120, 180 s, then every 300 s) by the register, and on reads of the cut and the report (no scheduled job). After 30
- *   minutes without an answer it goes to manual review. Only when the provider says it never got
- *   it (`not_found`) is it rejected as `retryable`, and the cashier may start a new one.
+ * - The provider may take 90 seconds. The register waits 12 and gets the row still `pending`; the
+ *   same call goes on in this process and writes how it ended.
+ * - A sale is never sent twice. What happens when there is no answer depends on the provider:
+ *   - It can be asked (`supportsStatusQuery`): the row is `unconfirmed` and its status is asked by
+ *     `externalId`, once right away, then on the schedule (30, 30, 60, 120, 180 s, then every
+ *     300 s) by the register, and on reads of the cut and the report (no scheduled job). After 30
+ *     minutes it goes to manual review. Only when the provider says it never got it (`not_found`)
+ *     is it rejected as `retryable`.
+ *   - It cannot (RNP): it goes to review at once, with the balance before and after as evidence,
+ *     and the store's owner or manager says how it ended (`resolveServicePayment`).
+ * - The same number is not sent again within five minutes: the provider would refuse it.
  * - Every request and answer of the provider is kept on the row.
  * - The same `clientUuid` (double click, a retry of the register) returns the same row.
  */
@@ -45,8 +57,10 @@ export type ServiceAccount = {
   id: string | null;
   companyId: string;
   storeReference: string;
-  /** The store's own API key with the provider, decrypted in memory for the call. Null with the mock. */
-  apiKey: string | null;
+  /** The store's own access to the provider, decrypted in memory for the call. Null with the mock. */
+  credentials: ProviderCredentials | null;
+  /** Who asked for the service: receipts go there when the customer gives no email. */
+  requestEmail: string | null;
   isActive: boolean;
   rechargeCommissionBps: number;
   billFeeCents: number;
@@ -54,12 +68,12 @@ export type ServiceAccount = {
   lowServicesCents: number;
 };
 
-/** The store as the provider sees it: its reference and its own API key. */
-export function storeOf(account: Pick<ServiceAccount, "storeReference" | "apiKey">): ProviderStore {
-  return { reference: account.storeReference, apiKey: account.apiKey };
+/** The store as the provider sees it: its reference and its own access. */
+export function storeOf(account: Pick<ServiceAccount, "storeReference" | "credentials">): ProviderStore {
+  return { reference: account.storeReference, credentials: account.credentials };
 }
 
-export type ProviderLogEntry = { at: string; kind: "sell" | "status"; request: unknown; response: unknown };
+export type ProviderLogEntry = { at: string; kind: "sell" | "status" | "resolved"; request: unknown; response: unknown };
 
 export type ServicePaymentRow = {
   id: string;
@@ -86,6 +100,16 @@ export type ServicePaymentRow = {
   providerRequest: unknown;
   providerResponse: unknown;
   providerLog: ProviderLogEntry[];
+  /** The provider's number for the sale; `folio` is the carrier's. */
+  providerSaleId: string | null;
+  /** What the customer redeems (gift cards). */
+  redeemCode: string | null;
+  providerDate: string | null;
+  /** The balance that pays it, before the sale and after it. */
+  balanceBeforeCents: number | null;
+  balanceAfterCents: number | null;
+  /** Settled by a person when its shift was already closed: that cut does not change. */
+  resolvedAfterClose: boolean;
   createdAt: Date;
   resolvedAt: Date | null;
   shiftId: string | null;
@@ -109,6 +133,11 @@ export type ServicePaymentPatch = Partial<
     | "providerResponse"
     | "providerLog"
     | "resolvedAt"
+    | "providerSaleId"
+    | "redeemCode"
+    | "providerDate"
+    | "balanceAfterCents"
+    | "resolvedAfterClose"
   >
 >;
 
@@ -123,10 +152,11 @@ export interface ServicePaymentRepo {
    */
   transition(id: string, from: { status: PosServiceStatus; checkAttempts?: number }, patch: ServicePaymentPatch): Promise<ServicePaymentRow | null>;
   findById(companyId: string, id: string): Promise<ServicePaymentRow | null>;
-  /** Unconfirmed rows whose next check is due, and pending rows stuck for a minute (the process died mid-call). */
+  /** The last operation of the business on a number since `since` that was not rejected. */
+  findRecent(companyId: string, reference: string, since: Date): Promise<{ id: string; createdAt: Date } | null>;
   /**
    * A business's operations still waiting for an answer whose check is due (all of them with
-   * `force`), optionally of one shift; plus `pending` ones older than a minute (the process died).
+   * `force`), optionally of one shift; plus `pending` ones whose call was lost (the process died).
    */
   findDue(companyId: string, now: Date, take: number, options?: { shiftId?: string; force?: boolean }): Promise<ServicePaymentRow[]>;
 }
@@ -135,13 +165,15 @@ export type ServiceDeps = {
   repo: ServicePaymentRepo;
   provider: ServicePaymentProvider;
   /**
-   * The business's API key with the provider (decrypted, in memory only), for the status checks
-   * of its stored operations. Null with the mock.
+   * The business's access to the provider (decrypted, in memory only), for the checks of its
+   * stored operations. Null with the mock.
    */
-  apiKey: string | null;
+  credentials: ProviderCredentials | null;
   now?: () => Date;
   /** Tests shorten the waits. */
-  timeouts?: { sellMs?: number; statusMs?: number };
+  timeouts?: { waitMs?: number; sellMs?: number; statusMs?: number };
+  /** An operation was left for a person to settle: told once, by whoever wrote it. */
+  onReview?: (row: ServicePaymentRow) => void;
 };
 
 /** A rule said no. `reason` lets the register react (insufficient balance shows the balances). */
@@ -216,12 +248,31 @@ export function validateOperation(product: ServiceProduct, reference: string, am
   }
 }
 
+/** The same number written with spaces or dashes is the same number. */
+export function cleanReference(value: string): string {
+  return value.replace(/[\s-]+/g, "");
+}
+
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
+
+/** Bills and gift cards go with an email for the receipt: the customer's, or else the store's. */
+export function receiptEmail(type: ServiceProductType, customer: string | null | undefined, store: string | null | undefined): string | null {
+  if (type !== "bill" && type !== "gift_card") return null;
+  const typed = customer?.trim() ?? "";
+  if (typed && (typed.length > 120 || !EMAIL_RE.test(typed))) throw new ServicePaymentError("Revisa el correo del cliente.", "bad_email");
+  const email = typed || store?.trim() || "";
+  if (!EMAIL_RE.test(email)) throw new ServicePaymentError("Escribe el correo del cliente para mandarle el comprobante.", "no_email");
+  return email;
+}
+
 export type SellRequest = {
   account: ServiceAccount;
   clientUuid: string;
   productId: string;
   reference: string;
   amountCents: number;
+  /** The customer's email, when they give one. */
+  email?: string | null;
   shiftId: string | null;
   registerId: string | null;
   branchId: string | null;
@@ -238,10 +289,19 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
   if (existing) return existing;
 
   // 2. Product, amount and reference, checked here (never trusting the register).
-  const reference = req.reference.trim();
+  const reference = cleanReference(req.reference);
   const store = storeOf(account);
   const product = await findProduct(provider, store, req.productId);
   validateOperation(product, reference, req.amountCents);
+  const email = receiptEmail(product.type, req.email, account.requestEmail);
+  const recent = await repo.findRecent(account.companyId, reference, new Date(nowOf(deps).getTime() - POS_SERVICE_REPEAT_WINDOW_MS));
+  if (recent) {
+    const left = Math.ceil((new Date(recent.createdAt).getTime() + POS_SERVICE_REPEAT_WINDOW_MS - nowOf(deps).getTime()) / 60_000);
+    throw new ServicePaymentError(
+      `Ya hiciste una operación con ese número hace un momento. Espera ${left <= 1 ? "un minuto" : `${left} minutos`} para hacer otra; no se cobró nada.`,
+      "repeated_reference",
+    );
+  }
 
   // 3. The balance that pays it, before anything is recorded.
   let balance: ProviderBalance;
@@ -266,7 +326,15 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
 
   // 4. Our id first, the row as pending, then the call.
   const externalId = randomUUID();
-  const sellInput = { productId: product.id, reference, amountCents: req.amountCents, externalId };
+  const sellInput: SellInput = {
+    productId: product.id,
+    type: product.type,
+    sendAs: product.sendAs ?? null,
+    reference,
+    amountCents: req.amountCents,
+    externalId,
+    email,
+  };
   const { row, created } = await repo.insert({
     companyId: account.companyId,
     clientUuid: req.clientUuid,
@@ -291,6 +359,12 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
     providerRequest: { store: store.reference, ...sellInput },
     providerResponse: null,
     providerLog: [],
+    providerSaleId: null,
+    redeemCode: null,
+    providerDate: null,
+    balanceBeforeCents: available,
+    balanceAfterCents: null,
+    resolvedAfterClose: false,
     resolvedAt: null,
     shiftId: req.shiftId,
     registerId: req.registerId,
@@ -299,51 +373,139 @@ export async function sellService(deps: ServiceDeps, req: SellRequest): Promise<
   });
   if (!created) return row;
 
-  // 5. One send, never repeated.
+  // 5. One send, never repeated. If it takes longer than the register waits, it goes on alone and
+  // writes the result when it arrives.
+  const ending = sendOnce(deps, store, row, sellInput);
+  let timer: NodeJS.Timeout | undefined;
+  const wait = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), deps.timeouts?.waitMs ?? POS_SERVICE_REGISTER_WAIT_MS);
+  });
   try {
-    const result = await provider.sell(store, sellInput, { timeoutMs: deps.timeouts?.sellMs ?? POS_SERVICE_SELL_TIMEOUT_MS });
-    const at = nowOf(deps);
-    const rejectedMessage =
-      result.code === "insufficient_balance"
-        ? "La compañía dice que tu saldo no alcanza."
-        : result.message
-          ? `La compañía rechazó la operación: ${result.message}.`
-          : "La compañía rechazó la operación.";
-    const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
-      status: result.status === "approved" ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
-      folio: result.folio,
-      message: result.status === "approved" ? null : rejectedMessage,
-      providerResponse: result.response,
-      providerLog: appendLog(row, { at: at.toISOString(), kind: "sell", request: result.request, response: result.response }),
-      resolvedAt: at,
-    });
-    return done ?? (await repo.findById(account.companyId, row.id)) ?? row;
+    return (await Promise.race([ending, wait])) ?? row;
+  } finally {
+    clearTimeout(timer);
+    // Nobody else listens to it after the register leaves: a failure to write must not end the
+    // process. The row stays `pending` and is picked up as an interrupted one.
+    ending.catch((error) => console.error("[services] could not record how a sale ended", { id: row.id, name: (error as Error)?.name }));
+  }
+}
+
+const REVIEW_MESSAGE = "La compañía no contestó. El dueño o un gerente lo confirma en Servicios y recargas; no lo cobres de nuevo.";
+
+/** The call to the provider and how it ended, written on the row. */
+async function sendOnce(deps: ServiceDeps, store: ProviderStore, row: ServicePaymentRow, sellInput: SellInput): Promise<ServicePaymentRow> {
+  const { repo, provider } = deps;
+  const latest = async () => (await repo.findById(row.companyId, row.id)) ?? row;
+  let result: SellResult;
+  try {
+    result = await provider.sell(store, sellInput, { timeoutMs: deps.timeouts?.sellMs ?? POS_SERVICE_SELL_TIMEOUT_MS });
   } catch (error) {
     const at = nowOf(deps);
-    if (error instanceof ProviderNotReadyError) {
+    if (error instanceof ProviderNotReadyError || error instanceof ProviderNotSentError) {
       // Nothing left the server: it is safe to say no.
       const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
         status: POS_SERVICE_STATUS.REJECTED,
-        message: "Los servicios aún no están disponibles.",
+        message:
+          error instanceof ProviderNotSentError
+            ? "No hubo conexión con la compañía y no se cobró nada: puedes intentarlo de nuevo."
+            : "Los servicios aún no están disponibles. Escríbenos a soporte.",
         retryable: true,
         resolvedAt: at,
       });
-      return done ?? row;
+      return done ?? latest();
     }
     const request = error instanceof ProviderUnreachableError ? error.request : sellInput;
     const response = { error: error instanceof Error ? error.message : String(error) };
+    const providerLog = appendLog(row, { at: at.toISOString(), kind: "sell", request, response });
+    if (!provider.supportsStatusQuery) return leaveForReview(deps, store, row, { providerResponse: response, providerLog });
     const unconfirmed = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
       status: POS_SERVICE_STATUS.UNCONFIRMED,
       message: "La compañía no contestó a tiempo. Estamos confirmando el pago.",
       providerResponse: response,
-      providerLog: appendLog(row, { at: at.toISOString(), kind: "sell", request, response }),
+      providerLog,
       checkAttempts: 0,
       nextCheckAt: at,
     });
-    if (!unconfirmed) return (await repo.findById(account.companyId, row.id)) ?? row;
-    // 6. One status check inside the same request; it does not count as a scheduled one.
+    if (!unconfirmed) return latest();
+    // One status check right away; it does not count as a scheduled one.
     return checkServicePayment(deps, unconfirmed, { counts: false });
   }
+
+  // Outside the try: failing to write an answer we did get must not look like having no answer.
+  const at = nowOf(deps);
+  const rejectedMessage =
+    result.code === "insufficient_balance"
+      ? "La compañía dice que tu saldo no alcanza."
+      : result.code === "duplicate"
+        ? "La compañía no acepta otra operación con ese número hasta que pasen 5 minutos."
+        : result.message
+          ? `La compañía rechazó la operación: ${result.message}.`
+          : "La compañía rechazó la operación.";
+  const approved = result.status === "approved";
+  const done = await repo.transition(row.id, { status: POS_SERVICE_STATUS.PENDING }, {
+    status: approved ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
+    folio: result.folio,
+    message: approved ? null : rejectedMessage,
+    providerResponse: result.response,
+    providerLog: appendLog(row, { at: at.toISOString(), kind: "sell", request: result.request, response: result.response }),
+    providerSaleId: result.saleId ?? null,
+    redeemCode: result.redeemCode ?? null,
+    providerDate: result.providerDate ?? null,
+    balanceAfterCents: result.balanceAfterCents ?? null,
+    resolvedAt: at,
+  });
+  return done ?? latest();
+}
+
+/**
+ * Nobody can say how it ended: it waits for the store's owner or manager. The balance is read once,
+ * next to the one from before the sale: if it went down by the amount, the sale went through.
+ */
+async function leaveForReview(
+  deps: ServiceDeps,
+  store: ProviderStore,
+  row: ServicePaymentRow,
+  patch: Pick<ServicePaymentPatch, "providerResponse" | "providerLog"> = {},
+): Promise<ServicePaymentRow> {
+  const balance = await deps.provider.getBalance(store).catch(() => null);
+  // `checkAttempts` moves so that two readers at once do not both leave it for review.
+  const done = await deps.repo.transition(row.id, { status: row.status, checkAttempts: row.checkAttempts }, {
+    ...patch,
+    status: POS_SERVICE_STATUS.UNCONFIRMED,
+    checkAttempts: row.checkAttempts + 1,
+    needsManualReview: true,
+    nextCheckAt: null,
+    message: REVIEW_MESSAGE,
+    balanceAfterCents: balance ? availableFor(row.type, balance) : null,
+  });
+  if (done) deps.onReview?.(done);
+  return done ?? (await deps.repo.findById(row.companyId, row.id)) ?? row;
+}
+
+export type Resolution = { outcome: "approved" | "rejected"; folio: string | null; note: string | null; by: string; afterClose: boolean };
+
+/**
+ * A person says how an operation without an answer ended. Only one that is waiting for it, and
+ * only once: null when someone else already did it.
+ */
+export async function resolveServicePayment(repo: ServicePaymentRepo, row: ServicePaymentRow, input: Resolution, at: Date): Promise<ServicePaymentRow | null> {
+  if (row.status !== POS_SERVICE_STATUS.UNCONFIRMED || !row.needsManualReview) return null;
+  const approved = input.outcome === "approved";
+  return repo.transition(row.id, { status: POS_SERVICE_STATUS.UNCONFIRMED, checkAttempts: row.checkAttempts }, {
+    status: approved ? POS_SERVICE_STATUS.APPROVED : POS_SERVICE_STATUS.REJECTED,
+    needsManualReview: false,
+    folio: approved ? input.folio : null,
+    message: approved ? null : "Se confirmó que no se aplicó.",
+    nextCheckAt: null,
+    resolvedAt: at,
+    resolvedAfterClose: input.afterClose,
+    providerLog: appendLog(row, {
+      at: at.toISOString(),
+      kind: "resolved",
+      request: { by: input.by, note: input.note },
+      response: { outcome: input.outcome, folio: input.folio },
+    }),
+  });
 }
 
 /**
@@ -356,11 +518,12 @@ export async function checkServicePayment(
   options: { counts?: boolean } = {},
 ): Promise<ServicePaymentRow> {
   if (row.status !== POS_SERVICE_STATUS.UNCONFIRMED || row.needsManualReview) return row;
+  if (!deps.provider.supportsStatusQuery) return leaveForReview(deps, { reference: row.storeReference, credentials: deps.credentials }, row);
   const counts = options.counts ?? true;
   let result: StatusResult | null = null;
   let failure: unknown = null;
   try {
-    result = await deps.provider.getStatus({ reference: row.storeReference, apiKey: deps.apiKey }, row.externalId, { timeoutMs: deps.timeouts?.statusMs ?? POS_SERVICE_STATUS_TIMEOUT_MS });
+    result = await deps.provider.getStatus({ reference: row.storeReference, credentials: deps.credentials }, row.externalId, { timeoutMs: deps.timeouts?.statusMs ?? POS_SERVICE_STATUS_TIMEOUT_MS });
   } catch (error) {
     failure = error;
   }
@@ -396,12 +559,13 @@ export async function checkServicePayment(
     patch = {
       needsManualReview: true,
       nextCheckAt: null,
-      message: "Pasaron 30 minutos sin respuesta de la compañía. Kadesh lo revisa a mano; no lo cobres de nuevo.",
+      message: REVIEW_MESSAGE,
     };
   } else {
     patch = { nextCheckAt: new Date(at.getTime() + nextCheckDelaySeconds(attempts) * 1000) };
   }
   const done = await deps.repo.transition(row.id, from, { ...patch, checkAttempts: attempts, providerLog: log, ...(result ? { providerResponse: result.response } : {}) });
+  if (done?.needsManualReview) deps.onReview?.(done);
   return done ?? (await deps.repo.findById(row.companyId, row.id)) ?? row;
 }
 
@@ -435,7 +599,7 @@ export async function reconcileServicePayments(
     for (let row = queue.shift(); row; row = queue.shift()) {
       let current = row;
       if (current.status === POS_SERVICE_STATUS.PENDING) {
-        // The process died between saving and the answer: ask, never resend.
+        // The process died between saving and the answer: ask, or leave it for review. Never resend.
         const moved = await repo.transition(current.id, { status: POS_SERVICE_STATUS.PENDING }, {
           status: POS_SERVICE_STATUS.UNCONFIRMED,
           checkAttempts: 0,

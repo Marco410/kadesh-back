@@ -1,6 +1,6 @@
 # Notification
 
-La campana de Kadesh, para Kadesh Pet y Kadesh Negocios. Hay una fila por destinatario, así que cada persona tiene su propio leído / no leído.
+La campana de Kadesh, para Kadesh Pet, Kadesh Negocios y Kadesh POS. Cada campana muestra lo de su `product` (la de Negocios, todo menos `pos`). Hay una fila por destinatario, así que cada persona tiene su propio leído / no leído.
 
 ## Cómo se crea
 
@@ -9,6 +9,15 @@ Solo el servidor crea notificaciones, con `notify(context, { audience, product, 
 - `audience: "platform_admins"` crea una fila por cada admin de plataforma. También acepta una lista de ids de usuario.
 - Los tipos viven en `constants.ts` (`NOTIFICATION_TYPE`). Un tipo nuevo se agrega ahí y en el front, para su ícono y su enlace.
 - En `body` y `metadata` nunca van valores sensibles (contraseñas, tokens, datos bancarios). Solo nombres de campos y referencias.
+
+## Avisos de Kadesh POS
+
+`utils/pos/serviceRequest.ts`. Sin plantilla de WhatsApp: solo campana.
+
+| Tipo | Producto | Cuándo | A quién |
+| --- | --- | --- | --- |
+| `pos.services_requested` | `saas` | una tienda pidió activar servicios y recargas (corregir el nombre no avisa) | admins; abre la pestaña Kadesh POS de la empresa |
+| `pos.services_activated` | `pos` | Kadesh activó la tienda | quien la pidió y quien administra servicios; abre Configuración → Servicios y recargas |
 
 ## Push a la app de Kadesh Pet
 

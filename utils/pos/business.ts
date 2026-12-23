@@ -1,6 +1,7 @@
 import type { KeystoneContext } from "@keystone-6/core/types";
 import { POS_DEFAULT_TAX_BPS, POS_VAT_MODE } from "../../models/Pos/constants";
 import { unwrap } from "./errors";
+import { PAYMENT_METHODS_SELECT, type PaymentMethodSettings } from "./paymentMethods";
 
 /**
  * The business's look in the POS (`PosBusinessSettings` + the company's name and logo). Read with
@@ -26,6 +27,16 @@ export const POS_BUSINESS_TYPEDEFS = `
     vatMode: String!
     "VAT of new products, in basis points (1600 or 800)."
     defaultVatBps: Int!
+    "Payment methods the register offers (fiado depends on the customer)."
+    payCash: Boolean!
+    payCard: Boolean!
+    payCardTerminal: Boolean!
+    payTransfer: Boolean!
+    "Account customers transfer to; null while it is not set."
+    transferHolder: String
+    transferBank: String
+    transferClabe: String
+    transferCard: String
   }
 `;
 
@@ -42,11 +53,16 @@ export const BUSINESS_SETTINGS_SELECT = {
   ticketQrLabel: true,
   vatMode: true,
   defaultVatBps: true,
+  ...PAYMENT_METHODS_SELECT,
+  transferHolder: true,
+  transferBank: true,
+  transferClabe: true,
+  transferCard: true,
 } as const;
 
 export const BRAND_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-type SettingsRow = {
+type SettingsRow = PaymentMethodSettings & {
   brandColor: string | null;
   legalName: string;
   taxId: string;
@@ -59,6 +75,10 @@ type SettingsRow = {
   ticketQrLabel: string;
   vatMode: string;
   defaultVatBps: number;
+  transferHolder: string;
+  transferBank: string;
+  transferClabe: string;
+  transferCard: string;
 };
 
 export async function logoUrl(context: KeystoneContext, filename: string | null | undefined): Promise<string | null> {
@@ -90,6 +110,14 @@ export function businessInfo(
     ticketQrLabel: settings?.ticketQrLabel || null,
     vatMode: settings?.vatMode || POS_VAT_MODE.ITEMIZED,
     defaultVatBps: settings?.defaultVatBps ?? POS_DEFAULT_TAX_BPS,
+    payCash: settings?.payCash ?? true,
+    payCard: settings?.payCard ?? true,
+    payCardTerminal: settings?.payCardTerminal ?? true,
+    payTransfer: settings?.payTransfer ?? true,
+    transferHolder: settings?.transferHolder || null,
+    transferBank: settings?.transferBank || null,
+    transferClabe: settings?.transferClabe || null,
+    transferCard: settings?.transferCard || null,
   };
 }
 

@@ -2,6 +2,7 @@ import { list } from "@keystone-6/core";
 import { checkbox, image, integer, relationship, select, text } from "@keystone-6/core/fields";
 import { normalizeSearchText } from "../../../utils/helpers/normalizeSearchText";
 import { forcePosCompany, posCatalogAccess } from "../../../utils/pos/access";
+import { visualError } from "../../../utils/pos/visual";
 import { POS_DEFAULT_TAX_BPS, POS_MAX_TAKE, POS_PRODUCT_TYPE, POS_PRODUCT_TYPE_OPTIONS, POS_UNIT_OPTIONS } from "../constants";
 import { createdAtField, posCompanyField, prismaBlock, updatedAtField } from "../fields";
 
@@ -25,6 +26,8 @@ export default list({
     },
     validateInput: ({ operation, resolvedData, addValidationError }: any) => {
       if (operation === "delete") return;
+      const badVisual = visualError(resolvedData);
+      if (badVisual) addValidationError(badVisual);
       for (const field of ["taxBps", "iepsBps"]) {
         const value = resolvedData[field];
         if (typeof value === "number" && (value < 0 || value > 10_000)) addValidationError(`${field} va de 0 a 10000.`);
@@ -45,6 +48,8 @@ export default list({
     satUnitKey: text({ ui: { description: "Clave de unidad del SAT, p. ej. H87 (pieza) o KGM." } }),
     sellWithoutStock: checkbox({ defaultValue: false, ui: { description: "Se vende aunque no haya existencia." } }),
     image: image({ storage: "s3_pos" }),
+    icon: text({ ui: { description: "Icono propio mientras no hay foto. Vacío: el de su categoría o marca." } }),
+    color: text({ ui: { description: "Color propio, #RRGGBB. Vacío: el de su categoría o marca." } }),
     category: relationship({ ref: "PosCategory", many: false }),
     brand: relationship({ ref: "PosBrand", many: false }),
     variants: relationship({ ref: "PosVariant.product", many: true }),
