@@ -1,5 +1,5 @@
 import { list } from "@keystone-6/core";
-import { checkbox, integer, text, timestamp } from "@keystone-6/core/fields";
+import { checkbox, integer, json, text, timestamp } from "@keystone-6/core/fields";
 import { isPlatformAdmin } from "../../../utils/access/tenant";
 import { clearServiceAccountCache } from "../../../utils/pos/servicePayments";
 import { POS_MAX_TAKE } from "../constants";
@@ -31,14 +31,22 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
  *
  * It also keeps the store's sign-in to the top-ups portal (`portal*`): username, password and the
  * bank reference the portal gives when the point of sale is created. The store only sees the bank
- * reference, as the concept of its deposits, next to the two accounts it transfers to
- * (`deposit*`). The password is encrypted, and unlike the API key it can be read
+ * reference, as the concept of its deposits, next to the accounts it transfers to
+ * (`*DepositAccounts`). The password is encrypted, and unlike the API key it can be read
  * back, one at a time and with a trace in the activity log (`adminRevealPosPortalPassword`).
  *
  * Only platform admins read or write it through the generated API: the POS reads it through
  * custom queries scoped to the session's business.
  */
 const adminOnly = ({ session }: any) => isPlatformAdmin(session);
+
+/** `[{ bank, holder, clabe }]`: empty, or from 2 to 10 (utils/pos/depositAccounts.ts). */
+const depositAccountsField = (description: string) =>
+  json({
+    defaultValue: [],
+    graphql: { omit: { create: true, update: true } },
+    ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description },
+  });
 
 const depositField = (description: string) =>
   text({
@@ -110,6 +118,9 @@ export default list({
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "Concepto o referencia bancaria que da el portal. La tienda la ve en su POS para sus depósitos." },
     }),
     /** Where the store transfers to top up each balance. Written only by `adminSavePosDepositAccounts`; the store reads them. */
+    rechargesDepositAccounts: depositAccountsField("Cuentas para depositar recargas: banco, beneficiario y CLABE de cada una."),
+    servicesDepositAccounts: depositAccountsField("Cuentas para depositar pagos de servicios."),
+    /** Old single accounts: a copy of the first of each list, for fronts published before the lists. */
     depositRechargesBank: depositField("Banco de la cuenta para depositar recargas."),
     depositRechargesHolder: depositField("Beneficiario de la cuenta de recargas."),
     depositRechargesClabe: depositField("CLABE de la cuenta de recargas."),

@@ -1,3 +1,4 @@
+import { readDepositAccounts } from "./depositAccounts";
 import type { KeystoneContext } from "@keystone-6/core/types";
 import {
   POS_ACTIVITY,
@@ -64,10 +65,12 @@ export const POS_SERVICE_TYPEDEFS = `
     storeReference: String
     "What goes in the concept of its deposits: the portal's bank reference, or the store's reference."
     depositReference: String
-    "Where it transfers to top up its recharges balance. Null until Kadesh types it."
-    rechargesDeposit: PosDepositAccount
-    "Where it transfers to top up its services balance."
-    servicesDeposit: PosDepositAccount
+    "Where it transfers to top up its recharges balance: any of them. Empty until Kadesh types them."
+    rechargesDeposits: [PosDepositAccount!]!
+    "Where it transfers to top up its services balance: any of them."
+    servicesDeposits: [PosDepositAccount!]!
+    rechargesDeposit: PosDepositAccount @deprecated(reason: "Only the first one. Use rechargesDeposits.")
+    servicesDeposit: PosDepositAccount @deprecated(reason: "Only the first one. Use servicesDeposits.")
     rechargeCommissionBps: Int!
     billFeeCents: Int!
     lowRechargesCents: Int!
@@ -172,14 +175,11 @@ export type StoredServiceAccount = Omit<ServiceAccount, "storeReference" | "cred
   /** The store's user and password with the provider: the same ones of its portal. */
   portalUsername: string | null;
   portalPasswordEnc: string | null;
-  /** The store's deposits: the concept and the two accounts it transfers to. */
+  /** The store's deposits: the concept and the accounts it transfers to. */
   portalBankReference: string | null;
-  depositRechargesBank: string | null;
-  depositRechargesHolder: string | null;
-  depositRechargesClabe: string | null;
-  depositServicesBank: string | null;
-  depositServicesHolder: string | null;
-  depositServicesClabe: string | null;
+  /** JSON lists, read with `readDepositAccounts`. */
+  rechargesDepositAccounts: unknown;
+  servicesDepositAccounts: unknown;
   activatedAt: Date | null;
 };
 
@@ -198,31 +198,26 @@ export function servicesAvailable(account: Pick<StoredServiceAccount, "isActive"
 
 const DEPOSIT_SELECT = {
   portalBankReference: true,
-  depositRechargesBank: true,
-  depositRechargesHolder: true,
-  depositRechargesClabe: true,
-  depositServicesBank: true,
-  depositServicesHolder: true,
-  depositServicesClabe: true,
+  rechargesDepositAccounts: true,
+  servicesDepositAccounts: true,
 } as const;
 
 const NO_DEPOSIT = {
   portalBankReference: null,
-  depositRechargesBank: null,
-  depositRechargesHolder: null,
-  depositRechargesClabe: null,
-  depositServicesBank: null,
-  depositServicesHolder: null,
-  depositServicesClabe: null,
+  rechargesDepositAccounts: [],
+  servicesDepositAccounts: [],
 };
 
 /** How the store deposits, as its own people see it. */
 export function depositInfo(account: StoredServiceAccount) {
-  const view = (bank: string | null, holder: string | null, clabe: string | null) => (bank && holder && clabe ? { bank, holder, clabe } : null);
+  const rechargesDeposits = readDepositAccounts(account.rechargesDepositAccounts);
+  const servicesDeposits = readDepositAccounts(account.servicesDepositAccounts);
   return {
     depositReference: account.portalBankReference || account.storeReference,
-    rechargesDeposit: view(account.depositRechargesBank, account.depositRechargesHolder, account.depositRechargesClabe),
-    servicesDeposit: view(account.depositServicesBank, account.depositServicesHolder, account.depositServicesClabe),
+    rechargesDeposits,
+    servicesDeposits,
+    rechargesDeposit: rechargesDeposits[0] ?? null,
+    servicesDeposit: servicesDeposits[0] ?? null,
   };
 }
 
