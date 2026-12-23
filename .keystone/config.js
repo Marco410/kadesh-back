@@ -2905,8 +2905,8 @@ async function checkReceipts(context, ticketTokens) {
         body: JSON.stringify({ ids: ids.slice(start, start + 1e3) })
       });
       if (!response.ok) continue;
-      const json28 = await response.json();
-      for (const [id, receipt] of Object.entries(json28.data ?? {})) {
+      const json29 = await response.json();
+      for (const [id, receipt] of Object.entries(json29.data ?? {})) {
         if (receipt.status === "error" && receipt.details?.error === "DeviceNotRegistered") {
           const token = ticketTokens.get(id);
           if (token) dead.push(token);
@@ -2981,8 +2981,8 @@ async function sendPushToUsers(context, userIds, message, notificationIds) {
         console.error("[push] Expo respondi\xF3", response.status, await response.text().catch(() => ""));
         continue;
       }
-      const json28 = await response.json();
-      (json28.data ?? []).forEach((ticket, index) => {
+      const json29 = await response.json();
+      (json29.data ?? []).forEach((ticket, index) => {
         const token = batch[index];
         if (!token) return;
         const push = byUser.get(ownerOf.get(token) ?? "");
@@ -24326,6 +24326,67 @@ var PosDevice_default = (0, import_core137.list)({
 var import_core139 = require("@keystone-6/core");
 var import_fields164 = require("@keystone-6/core/fields");
 
+// utils/pos/paymentMethods.ts
+var PAYMENT_METHODS_SELECT = { payCash: true, payCard: true, payCardTerminal: true, payTransfer: true };
+function isValidClabe(value2) {
+  if (!/^\d{18}$/.test(value2)) return false;
+  const sum = [...value2.slice(0, 17)].reduce((total, digit, i) => total + Number(digit) * [3, 7, 1][i % 3] % 10, 0);
+  return (10 - sum % 10) % 10 === Number(value2[17]);
+}
+function isValidCardNumber(value2) {
+  if (!/^\d{15,16}$/.test(value2)) return false;
+  const sum = [...value2].reverse().reduce((total, digit, i) => {
+    const n = Number(digit) * (i % 2 ? 2 : 1);
+    return total + (n > 9 ? n - 9 : n);
+  }, 0);
+  return sum % 10 === 0;
+}
+function assertMethodsEnabled(settings, payments, viaTerminal = false) {
+  if (!settings) return;
+  const off = {
+    [POS_PAYMENT_METHOD.CASH]: !settings.payCash && "efectivo",
+    [POS_PAYMENT_METHOD.CARD]: viaTerminal ? !settings.payCardTerminal && "tarjeta en la terminal Mercado Pago" : !settings.payCard && "tarjeta en otra terminal",
+    [POS_PAYMENT_METHOD.TRANSFER]: !settings.payTransfer && "transferencia"
+  };
+  for (const p of payments) {
+    const label = p.amountCents > 0 && off[p.method];
+    if (label) throw posRuleError(`El negocio no acepta ${label}. Recarga la caja para ver los m\xE9todos de pago actuales.`, "method_off");
+  }
+}
+async function readPaymentMethods(prisma, companyId) {
+  return unwrap2(await prisma.posBusinessSettings.findUnique({ where: { key: companyId }, select: PAYMENT_METHODS_SELECT }));
+}
+
+// utils/pos/depositAccounts.ts
+var DEPOSIT_ACCOUNTS_MIN = 2;
+var DEPOSIT_ACCOUNTS_MAX = 10;
+var MAX_TEXT = 120;
+function readDepositAccounts(value2) {
+  if (!Array.isArray(value2)) return [];
+  return value2.flatMap((item) => {
+    const { bank, holder, clabe } = item ?? {};
+    return typeof bank === "string" && typeof holder === "string" && typeof clabe === "string" && bank && holder && clabe ? [{ bank, holder, clabe }] : [];
+  });
+}
+function cleanDepositAccounts(input, label) {
+  const accounts = [];
+  for (const [index, row] of input.entries()) {
+    const bank = (row.bank ?? "").trim();
+    const holder = (row.holder ?? "").trim();
+    const clabe = (row.clabe ?? "").replace(/[\s-]/g, "");
+    if (!bank && !holder && !clabe) continue;
+    const name = `la cuenta ${index + 1} de ${label}`;
+    if (!bank || !holder || !clabe) return { error: `Completa banco, beneficiario y CLABE de ${name}, o deja los tres vac\xEDos.` };
+    if (bank.length > MAX_TEXT || holder.length > MAX_TEXT) return { error: `El banco y el beneficiario de ${name} llevan hasta ${MAX_TEXT} caracteres.` };
+    if (!isValidClabe(clabe)) return { error: `La CLABE de ${name} no es v\xE1lida. Revisa sus 18 d\xEDgitos.` };
+    if (accounts.some((account) => account.clabe === clabe)) return { error: `La CLABE de ${name} est\xE1 repetida.` };
+    accounts.push({ bank, holder, clabe });
+  }
+  if (accounts.length > 0 && accounts.length < DEPOSIT_ACCOUNTS_MIN) return { error: `Captura al menos ${DEPOSIT_ACCOUNTS_MIN} cuentas de ${label}.` };
+  if (accounts.length > DEPOSIT_ACCOUNTS_MAX) return { error: `Puedes guardar hasta ${DEPOSIT_ACCOUNTS_MAX} cuentas de ${label}.` };
+  return { accounts };
+}
+
 // utils/store/orders.ts
 var import_crypto5 = require("crypto");
 
@@ -25762,8 +25823,8 @@ async function callRnp(fn, root, credentials, fields, options) {
   if (/^\s*\{/.test(body) && /no permitida/i.test(unescapeUnicode(body))) throw new RnpNotSentError("RNP refused the access", "access");
   throw new RnpUnknownError(`Unreadable answer (HTTP ${status})`, redact(body, credentials).slice(0, KEPT_BODY_CHARS));
 }
-function unescapeUnicode(json28) {
-  return json28.replace(/\\u([0-9a-f]{4})/gi, (_whole, hex) => String.fromCharCode(parseInt(hex, 16)));
+function unescapeUnicode(json29) {
+  return json29.replace(/\\u([0-9a-f]{4})/gi, (_whole, hex) => String.fromCharCode(parseInt(hex, 16)));
 }
 
 // utils/servicePayments/rnpCatalog.ts
@@ -26507,10 +26568,12 @@ var POS_SERVICE_TYPEDEFS = `
     storeReference: String
     "What goes in the concept of its deposits: the portal's bank reference, or the store's reference."
     depositReference: String
-    "Where it transfers to top up its recharges balance. Null until Kadesh types it."
-    rechargesDeposit: PosDepositAccount
-    "Where it transfers to top up its services balance."
-    servicesDeposit: PosDepositAccount
+    "Where it transfers to top up its recharges balance: any of them. Empty until Kadesh types them."
+    rechargesDeposits: [PosDepositAccount!]!
+    "Where it transfers to top up its services balance: any of them."
+    servicesDeposits: [PosDepositAccount!]!
+    rechargesDeposit: PosDepositAccount @deprecated(reason: "Only the first one. Use rechargesDeposits.")
+    servicesDeposit: PosDepositAccount @deprecated(reason: "Only the first one. Use servicesDeposits.")
     rechargeCommissionBps: Int!
     billFeeCents: Int!
     lowRechargesCents: Int!
@@ -26610,28 +26673,23 @@ function servicesAvailable(account) {
 }
 var DEPOSIT_SELECT = {
   portalBankReference: true,
-  depositRechargesBank: true,
-  depositRechargesHolder: true,
-  depositRechargesClabe: true,
-  depositServicesBank: true,
-  depositServicesHolder: true,
-  depositServicesClabe: true
+  rechargesDepositAccounts: true,
+  servicesDepositAccounts: true
 };
 var NO_DEPOSIT = {
   portalBankReference: null,
-  depositRechargesBank: null,
-  depositRechargesHolder: null,
-  depositRechargesClabe: null,
-  depositServicesBank: null,
-  depositServicesHolder: null,
-  depositServicesClabe: null
+  rechargesDepositAccounts: [],
+  servicesDepositAccounts: []
 };
 function depositInfo(account) {
-  const view4 = (bank, holder, clabe) => bank && holder && clabe ? { bank, holder, clabe } : null;
+  const rechargesDeposits = readDepositAccounts(account.rechargesDepositAccounts);
+  const servicesDeposits = readDepositAccounts(account.servicesDepositAccounts);
   return {
     depositReference: account.portalBankReference || account.storeReference,
-    rechargesDeposit: view4(account.depositRechargesBank, account.depositRechargesHolder, account.depositRechargesClabe),
-    servicesDeposit: view4(account.depositServicesBank, account.depositServicesHolder, account.depositServicesClabe)
+    rechargesDeposits,
+    servicesDeposits,
+    rechargesDeposit: rechargesDeposits[0] ?? null,
+    servicesDeposit: servicesDeposits[0] ?? null
   };
 }
 async function loadServiceAccount(context, companyId) {
@@ -26964,6 +27022,11 @@ async function loadPaymentNames(context, companyId, rows2) {
 
 // models/Pos/PosServiceAccount/PosServiceAccount.ts
 var adminOnly10 = ({ session: session2 }) => isPlatformAdmin(session2);
+var depositAccountsField = (description) => (0, import_fields164.json)({
+  defaultValue: [],
+  graphql: { omit: { create: true, update: true } },
+  ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description }
+});
 var depositField = (description) => (0, import_fields164.text)({
   db: { isNullable: true },
   graphql: { omit: { create: true, update: true } },
@@ -27032,6 +27095,9 @@ var PosServiceAccount_default = (0, import_core139.list)({
       ui: { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" }, description: "Concepto o referencia bancaria que da el portal. La tienda la ve en su POS para sus dep\xF3sitos." }
     }),
     /** Where the store transfers to top up each balance. Written only by `adminSavePosDepositAccounts`; the store reads them. */
+    rechargesDepositAccounts: depositAccountsField("Cuentas para depositar recargas: banco, beneficiario y CLABE de cada una."),
+    servicesDepositAccounts: depositAccountsField("Cuentas para depositar pagos de servicios."),
+    /** Old single accounts: a copy of the first of each list, for fronts published before the lists. */
     depositRechargesBank: depositField("Banco de la cuenta para depositar recargas."),
     depositRechargesHolder: depositField("Beneficiario de la cuenta de recargas."),
     depositRechargesClabe: depositField("CLABE de la cuenta de recargas."),
@@ -31187,9 +31253,9 @@ async function provisionSignupCompany(context, userId, companyName) {
 // utils/analytics/attribution.ts
 var UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"];
 var SIGNUP_APPS = /* @__PURE__ */ new Set(["pos"]);
-var MAX_TEXT = 200;
+var MAX_TEXT2 = 200;
 var MAX_PATH2 = 300;
-function text136(value2, max = MAX_TEXT) {
+function text136(value2, max = MAX_TEXT2) {
   if (typeof value2 !== "string") return void 0;
   const trimmed = value2.trim();
   return trimmed ? trimmed.slice(0, max) : void 0;
@@ -47891,37 +47957,6 @@ function posCardSettingsUrl(result6, reason) {
 // utils/pos/checkoutCore.ts
 var import_crypto15 = require("crypto");
 
-// utils/pos/paymentMethods.ts
-var PAYMENT_METHODS_SELECT = { payCash: true, payCard: true, payCardTerminal: true, payTransfer: true };
-function isValidClabe(value2) {
-  if (!/^\d{18}$/.test(value2)) return false;
-  const sum = [...value2.slice(0, 17)].reduce((total, digit, i) => total + Number(digit) * [3, 7, 1][i % 3] % 10, 0);
-  return (10 - sum % 10) % 10 === Number(value2[17]);
-}
-function isValidCardNumber(value2) {
-  if (!/^\d{15,16}$/.test(value2)) return false;
-  const sum = [...value2].reverse().reduce((total, digit, i) => {
-    const n = Number(digit) * (i % 2 ? 2 : 1);
-    return total + (n > 9 ? n - 9 : n);
-  }, 0);
-  return sum % 10 === 0;
-}
-function assertMethodsEnabled(settings, payments, viaTerminal = false) {
-  if (!settings) return;
-  const off = {
-    [POS_PAYMENT_METHOD.CASH]: !settings.payCash && "efectivo",
-    [POS_PAYMENT_METHOD.CARD]: viaTerminal ? !settings.payCardTerminal && "tarjeta en la terminal Mercado Pago" : !settings.payCard && "tarjeta en otra terminal",
-    [POS_PAYMENT_METHOD.TRANSFER]: !settings.payTransfer && "transferencia"
-  };
-  for (const p of payments) {
-    const label = p.amountCents > 0 && off[p.method];
-    if (label) throw posRuleError(`El negocio no acepta ${label}. Recarga la caja para ver los m\xE9todos de pago actuales.`, "method_off");
-  }
-}
-async function readPaymentMethods(prisma, companyId) {
-  return unwrap2(await prisma.posBusinessSettings.findUnique({ where: { key: companyId }, select: PAYMENT_METHODS_SELECT }));
-}
-
 // utils/pos/money.ts
 function lineGrossCents(unitPriceCents, quantityMilli) {
   return Math.round(unitPriceCents * quantityMilli / POS_QTY_SCALE);
@@ -49566,11 +49601,11 @@ async function applyStockChange(prisma, input) {
       input.mode === "add" && prev ? { ...line, valueMilli: prev.valueMilli + line.valueMilli } : line
     );
   }
-  const json28 = [...merged.values()].map((l) => ({ variant: l.variantId, value: l.valueMilli, cost: l.unitCostCents }));
+  const json29 = [...merged.values()].map((l) => ({ variant: l.variantId, value: l.valueMilli, cost: l.unitCostCents }));
   return unwrap2(
     await prisma.$queryRawUnsafe(
       STOCK_CHANGE_SQL,
-      JSON.stringify(json28),
+      JSON.stringify(json29),
       input.branchId,
       input.companyId,
       input.mode,
@@ -60919,7 +60954,7 @@ var definition107 = `
 `;
 var MAX_EVENTS = 50;
 var MAX_METADATA_KEYS = 20;
-var MAX_TEXT2 = 200;
+var MAX_TEXT3 = 200;
 var CLOCK_WINDOW_MS = 10 * 60 * 1e3;
 var ADMIN_VIEW_DEDUPE_MS = 10 * 60 * 1e3;
 var CLIENT_ERROR_REPEAT_MS = 10 * 60 * 1e3;
@@ -60933,7 +60968,7 @@ var MX_DAY2 = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit"
 });
-function text139(value2, max = MAX_TEXT2) {
+function text139(value2, max = MAX_TEXT3) {
   if (typeof value2 !== "string") return null;
   const trimmed = value2.trim();
   return trimmed ? trimmed.slice(0, max) : null;
@@ -60943,7 +60978,7 @@ function flatMetadata(value2) {
   const out = {};
   for (const [key, v] of Object.entries(value2).slice(0, MAX_METADATA_KEYS)) {
     const k = key.slice(0, 40);
-    if (typeof v === "string") out[k] = v.slice(0, MAX_TEXT2);
+    if (typeof v === "string") out[k] = v.slice(0, MAX_TEXT3);
     else if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
     else if (typeof v === "boolean" || v === null) out[k] = v;
   }
@@ -61753,44 +61788,41 @@ var typeDefs113 = `
 
   input AdminPosDepositAccountsInput {
     companyId: ID!
-    recharges: AdminPosDepositAccountInput!
-    services: AdminPosDepositAccountInput!
+    "Empty rows are ignored. None, or from 2 to 10."
+    recharges: [AdminPosDepositAccountInput!]!
+    services: [AdminPosDepositAccountInput!]!
   }
 `;
 var definition111 = `
   "Returns the id of the store's services account."
   adminSavePosDepositAccounts(input: AdminPosDepositAccountsInput!): ID!
 `;
-var MAX_TEXT3 = 120;
 function fail19(message, code = "BAD_USER_INPUT") {
   throw new import_graphql19.GraphQLError(message, { extensions: { code } });
 }
-function cleanAccount(input, label) {
-  const bank = (input.bank ?? "").trim();
-  const holder = (input.holder ?? "").trim();
-  const clabe = (input.clabe ?? "").replace(/[\s-]/g, "");
-  if (!bank && !holder && !clabe) return { bank: null, holder: null, clabe: null };
-  if (!bank || !holder || !clabe) fail19(`Completa banco, beneficiario y CLABE de la cuenta de ${label}, o deja los tres vac\xEDos.`);
-  if (bank.length > MAX_TEXT3 || holder.length > MAX_TEXT3) fail19(`El banco y el beneficiario llevan hasta ${MAX_TEXT3} caracteres.`);
-  if (!isValidClabe(clabe)) fail19(`La CLABE de ${label} no es v\xE1lida. Revisa sus 18 d\xEDgitos.`);
-  return { bank, holder, clabe };
+function accountsOf(input, label) {
+  const result6 = cleanDepositAccounts(input, label);
+  return "error" in result6 ? fail19(result6.error) : result6.accounts;
 }
 var resolver111 = {
   adminSavePosDepositAccounts: async (_root, { input }, context) => {
     if (!isPlatformAdmin(context.session)) fail19("Solo un administrador de Kadesh cambia las cuentas para depositar.", "FORBIDDEN");
     const { companyId } = input;
-    const recharges = cleanAccount(input.recharges, "recargas");
-    const services = cleanAccount(input.services, "servicios");
+    const recharges = accountsOf(input.recharges, "recargas");
+    const services = accountsOf(input.services, "servicios");
     const prisma = context.sudo().prisma;
     const company = unwrap2(await prisma.saasCompany.findUnique({ where: { id: companyId }, select: { name: true } }));
     if (!company) fail19("No encontramos la empresa.");
     const data = {
-      depositRechargesBank: recharges.bank,
-      depositRechargesHolder: recharges.holder,
-      depositRechargesClabe: recharges.clabe,
-      depositServicesBank: services.bank,
-      depositServicesHolder: services.holder,
-      depositServicesClabe: services.clabe
+      rechargesDepositAccounts: recharges,
+      servicesDepositAccounts: services,
+      // The first of each, for fronts published before the lists.
+      depositRechargesBank: recharges[0]?.bank ?? null,
+      depositRechargesHolder: recharges[0]?.holder ?? null,
+      depositRechargesClabe: recharges[0]?.clabe ?? null,
+      depositServicesBank: services[0]?.bank ?? null,
+      depositServicesHolder: services[0]?.holder ?? null,
+      depositServicesClabe: services[0]?.clabe ?? null
     };
     let row;
     try {
@@ -61807,7 +61839,7 @@ var resolver111 = {
       fail19("No se pudo guardar. Intenta de nuevo.", "INTERNAL_SERVER_ERROR");
     }
     clearServiceAccountCache(companyId);
-    const state = (account) => account.clabe ? `termina en ${account.clabe.slice(-4)}` : "vac\xEDa";
+    const state = (accounts) => accounts.length ? `${accounts.length} (${accounts.map((a) => `termina en ${a.clabe.slice(-4)}`).join(", ")})` : "ninguna";
     void logActivity(context, {
       type: ACTIVITY_EVENT.ADMIN_POS_SERVICE_ACCOUNT_CHANGED,
       companyId,
@@ -75966,7 +75998,7 @@ var resolver182 = {
     return {
       active,
       storeReference: active ? account.storeReference : null,
-      ...active ? depositInfo(account) : {},
+      ...active ? depositInfo(account) : { rechargesDeposits: [], servicesDeposits: [] },
       rechargeCommissionBps: account.rechargeCommissionBps,
       billFeeCents: account.billFeeCents,
       lowRechargesCents: account.lowRechargesCents,

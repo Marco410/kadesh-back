@@ -151,7 +151,7 @@ const resolver = {
     return {
       active,
       storeReference: active ? account.storeReference : null,
-      ...(active ? depositInfo(account) : {}),
+      ...(active ? depositInfo(account) : { rechargesDeposits: [], servicesDeposits: [] }),
       rechargeCommissionBps: account.rechargeCommissionBps,
       billFeeCents: account.billFeeCents,
       lowRechargesCents: account.lowRechargesCents,
