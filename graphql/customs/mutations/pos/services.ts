@@ -288,9 +288,9 @@ const resolver = {
     await assertPosWritable(context, actor.companyId);
     const account = await requireServicesOn(context, actor.companyId);
     const int = (v: number, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
-    // Below what each bill costs the store, it would lose money on every payment.
-    if (!int(input.billFeeCents, POS_SERVICE_BILL_PROVIDER_COST_CENTS, POS_SERVICE_MAX_FEE_CENTS)) {
-      throw posRuleError(`La comisión por pago de servicio va de ${mxn(POS_SERVICE_BILL_PROVIDER_COST_CENTS)} a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
+    // It must leave the store something: more than what each bill costs it.
+    if (!int(input.billFeeCents, POS_SERVICE_BILL_PROVIDER_COST_CENTS + 1, POS_SERVICE_MAX_FEE_CENTS)) {
+      throw posRuleError(`La comisión por pago de servicio debe ser mayor a ${mxn(POS_SERVICE_BILL_PROVIDER_COST_CENTS)} y de hasta ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
     }
     if (!int(input.lowRechargesCents, 0, 100_000_000) || !int(input.lowServicesCents, 0, 100_000_000)) {
       throw posRuleError("Revisa los avisos de saldo bajo.", "bad_threshold");

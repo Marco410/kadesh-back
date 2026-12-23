@@ -152,8 +152,8 @@ export default list({
     }),
     billFeeCents: integer({
       defaultValue: 1000,
-      validation: { isRequired: true, min: 700, max: 10_000 },
-      ui: { description: "Cuota que la tienda cobra al cliente por cada pago de servicio, en centavos. Mínimo 700: lo que le cuesta cada pago." },
+      validation: { isRequired: true, min: 701, max: 10_000 },
+      ui: { description: "Cuota que la tienda cobra al cliente por cada pago de servicio, en centavos. Mayor a 700: lo que le cuesta cada pago." },
     }),
     lowRechargesCents: integer({ defaultValue: 50_000, validation: { isRequired: true, min: 0 } }),
     lowServicesCents: integer({ defaultValue: 100_000, validation: { isRequired: true, min: 0 } }),
