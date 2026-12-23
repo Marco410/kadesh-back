@@ -2105,6 +2105,14 @@ model PosBusinessSettings {
   ticketQrLabel     String       @default("")
   vatMode           String       @default("itemized")
   defaultVatBps     Int          @default(1600)
+  payCash           Boolean      @default(true)
+  payCard           Boolean      @default(true)
+  payCardTerminal   Boolean      @default(true)
+  payTransfer       Boolean      @default(true)
+  transferHolder    String       @default("")
+  transferBank      String       @default("")
+  transferClabe     String       @default("")
+  transferCard      String       @default("")
   createdAt         DateTime?    @default(now())
   updatedAt         DateTime?    @updatedAt
 

@@ -9,7 +9,8 @@ import { createdAtField, posCompanyField, updatedAtField } from "../fields";
  * `posSaveBusinessSettings`. `brandColor` paints the app and the on-screen ticket (null = Kadesh
  * carmine); the rest says what the printed ticket carries. The logo is `SaasCompany.logo` (the
  * same one Negocios shows), set with `posSetBusinessLogo`. Header and footer stay per branch.
- * Taxes (`vatMode`, `defaultVatBps`) are written by `posSaveTaxSettings`.
+ * Taxes (`vatMode`, `defaultVatBps`) are written by `posSaveTaxSettings`; payment methods
+ * (`pay*`, `transfer*`) by `posSavePaymentMethods`.
  */
 export default list({
   access: posLedgerAccess,
@@ -37,6 +38,18 @@ export default list({
     vatMode: select({ type: "string", options: POS_VAT_MODE_OPTIONS, defaultValue: POS_VAT_MODE.ITEMIZED, validation: { isRequired: true } }),
     /** VAT of new products and imports, in basis points: 1600 or 800. */
     defaultVatBps: integer({ defaultValue: POS_DEFAULT_TAX_BPS, validation: { isRequired: true } }),
+    /** What the register offers. Fiado depends on the customer, not on this. */
+    payCash: checkbox({ defaultValue: true }),
+    /** Card charged outside the POS, typed by hand. */
+    payCard: checkbox({ defaultValue: true }),
+    /** Card on the register's Mercado Pago terminal, where one is assigned. */
+    payCardTerminal: checkbox({ defaultValue: true }),
+    payTransfer: checkbox({ defaultValue: true }),
+    /** Account the cashier shows to a customer who pays by transfer. Digits only. */
+    transferHolder: text(),
+    transferBank: text(),
+    transferClabe: text(),
+    transferCard: text(),
     createdAt: createdAtField(),
     updatedAt: updatedAtField(),
   },

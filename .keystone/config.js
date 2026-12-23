@@ -829,9 +829,9 @@ function warnOnce(type, error) {
     error instanceof Error ? error.message : error
   );
 }
-function truncate(text140, max) {
-  if (!text140) return null;
-  return text140.length > max ? `${text140.slice(0, max - 1)}\u2026` : text140;
+function truncate(text141, max) {
+  if (!text141) return null;
+  return text141.length > max ? `${text141.slice(0, max - 1)}\u2026` : text141;
 }
 async function logActivity(context, input) {
   try {
@@ -947,8 +947,8 @@ function relationInput(value2) {
 }
 function fullName(person) {
   if (!person) return null;
-  const text140 = [person.name, person.lastName].filter(Boolean).join(" ").trim();
-  return text140 || null;
+  const text141 = [person.name, person.lastName].filter(Boolean).join(" ").trim();
+  return text141 || null;
 }
 async function leadName(context, leadId) {
   if (!leadId) return null;
@@ -989,8 +989,8 @@ async function columnNames(context, ids) {
 function log(context, input) {
   return logActivity(context, input);
 }
-function quoted(text140, fallback) {
-  return text140 ? `"${text140}"` : fallback;
+function quoted(text141, fallback) {
+  return text141 ? `"${text141}"` : fallback;
 }
 async function logCardMove(args, entityType, label) {
   const { originalItem: before, item: after, context } = args;
@@ -2816,8 +2816,8 @@ async function run(label, work) {
   }
 }
 function deliveryDetail(value2) {
-  const text140 = (value2 instanceof Error ? value2.message : String(value2 ?? "")).replace(/\s+/g, " ").trim();
-  return text140.length > DETAIL_MAX ? `${text140.slice(0, DETAIL_MAX - 1)}\u2026` : text140;
+  const text141 = (value2 instanceof Error ? value2.message : String(value2 ?? "")).replace(/\s+/g, " ").trim();
+  return text141.length > DETAIL_MAX ? `${text141.slice(0, DETAIL_MAX - 1)}\u2026` : text141;
 }
 async function recordDelivery(prisma, ids, data) {
   const unique = [...new Set(ids.filter(Boolean))];
@@ -3252,7 +3252,7 @@ async function sendWhatsAppTemplateMessage({
         components: [
           {
             type: "body",
-            parameters: bodyParams.map((text140) => ({ type: "text", text: text140 }))
+            parameters: bodyParams.map((text141) => ({ type: "text", text: text141 }))
           }
         ]
       } : {}
@@ -3532,13 +3532,13 @@ function verifyWhatsAppSignature({
 
 // utils/pet/phone.ts
 function normalizeMxPhone(raw) {
-  let digits = raw.replace(/\D/g, "");
-  if (digits.startsWith("521") && digits.length === 13) digits = digits.slice(3);
-  else if (digits.startsWith("52") && digits.length === 12) digits = digits.slice(2);
-  if (digits.length !== 10) {
+  let digits2 = raw.replace(/\D/g, "");
+  if (digits2.startsWith("521") && digits2.length === 13) digits2 = digits2.slice(3);
+  else if (digits2.startsWith("52") && digits2.length === 12) digits2 = digits2.slice(2);
+  if (digits2.length !== 10) {
     return { ok: false, reason: "El tel\xE9fono debe tener 10 d\xEDgitos." };
   }
-  return { ok: true, digits };
+  return { ok: true, digits: digits2 };
 }
 
 // models/User/whatsappPrefs.ts
@@ -3673,8 +3673,8 @@ function toWhatsappNumber(raw) {
   if (!raw) return null;
   const mx = normalizeMxPhone(raw);
   if (mx.ok) return `52${mx.digits}`;
-  const digits = raw.replace(/\D/g, "");
-  return digits.length >= 11 ? digits : null;
+  const digits2 = raw.replace(/\D/g, "");
+  return digits2.length >= 11 ? digits2 : null;
 }
 function skipReason(user, type) {
   if (!user.whatsappNotifications) return WHATSAPP_SKIP_REASON.NO_OPT_IN;
@@ -3906,8 +3906,8 @@ function warnOnce2(what, error) {
   console.warn(`[paws] ${what}:`, error instanceof Error ? error.message : error);
 }
 function isDuplicateKey(error) {
-  const text140 = error instanceof Error ? `${error.message} ${error.code ?? ""}` : String(error);
-  return /23505|unique constraint|duplicate key/i.test(text140);
+  const text141 = error instanceof Error ? `${error.message} ${error.code ?? ""}` : String(error);
+  return /23505|unique constraint|duplicate key/i.test(text141);
 }
 async function runAward(context, params) {
   const prisma = prismaOf3(context);
@@ -5195,8 +5195,8 @@ function animalSentenceName(animal) {
   const forms = formsFor(animal.typeName);
   return animal.sex === "female" ? forms.thisF : forms.thisM;
 }
-function capitalizeFirst(text140) {
-  return text140 ? text140.charAt(0).toUpperCase() + text140.slice(1) : text140;
+function capitalizeFirst(text141) {
+  return text141 ? text141.charAt(0).toUpperCase() + text141.slice(1) : text141;
 }
 
 // utils/helpers/emailLayout.ts
@@ -5270,9 +5270,9 @@ function emailCallout(brand, html) {
     </tr>
   </table>`;
 }
-function emailPill(brand, text140) {
+function emailPill(brand, text141) {
   const { color, soft } = EMAIL_BRANDS[brand];
-  return `<span style="display:inline-block;padding:4px 12px;border-radius:999px;background:${soft};color:${color};font-family:${FONT};font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(text140)}</span>`;
+  return `<span style="display:inline-block;padding:4px 12px;border-radius:999px;background:${soft};color:${color};font-family:${FONT};font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">${escapeHtml(text141)}</span>`;
 }
 function emailParagraph(html) {
   return `<p style="margin:0 0 16px 0;font-family:${FONT};font-size:16px;line-height:1.7;color:${EMAIL_TEXT.body};">${html}</p>`;
@@ -6342,8 +6342,8 @@ function statusPlaceDateLabels(status, sex) {
     date: copy?.dateLabel?.(sex) ?? "Fecha"
   };
 }
-function capitalize(text140) {
-  return text140 ? text140[0].toUpperCase() + text140.slice(1) : text140;
+function capitalize(text141) {
+  return text141 ? text141[0].toUpperCase() + text141.slice(1) : text141;
 }
 function clean(value2) {
   return (value2 ?? "").replace(/\s+/g, " ").trim();
@@ -6379,8 +6379,8 @@ function dateOf(value2, now = /* @__PURE__ */ new Date()) {
   const sameYear = date.getFullYear() === now.getFullYear();
   return (sameYear ? DATE_FORMAT : DATE_FORMAT_YEAR).format(date).replace(",", "");
 }
-function hashtagOf(text140) {
-  const words2 = clean(text140).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
+function hashtagOf(text141) {
+  const words2 = clean(text141).split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase());
   return words2.join("");
 }
 function formatPesos(amount2) {
@@ -6712,8 +6712,8 @@ function haversineDistance(lat1, lng1, lat2, lng2) {
 var COLONIA_PREFIX = /^(col\.?|colonia|fracc\.?|fraccionamiento|unidad)\s+/i;
 var STREET_LABEL = /^(calle|av\.?|avenida|blvd\.?|boulevard|carr\.?|carretera|camino|privada|cerrada|andador|prolongaci[oó]n)\b/i;
 var URL_PATTERN = /(?:\b(?:https?:\/\/|www\.)|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:gl|com|mx|net|org|ly|app)\/)\S*?(?=,?(?:\s|$))/gi;
-function stripUrls(text140) {
-  return (text140 ?? "").replace(URL_PATTERN, " ").split(",").map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean).join(", ");
+function stripUrls(text141) {
+  return (text141 ?? "").replace(URL_PATTERN, " ").split(",").map((part) => part.replace(/\s+/g, " ").trim()).filter(Boolean).join(", ");
 }
 function placeLabelFromAddress(address) {
   const parts = stripUrls(address).split(",").map((part) => part.trim()).filter((part) => part && !/^\d{4,6}$/.test(part));
@@ -6962,8 +6962,8 @@ async function reportAudienceWithTeam(context, animal) {
   if (!staff.length) return base;
   return [.../* @__PURE__ */ new Set([...Array.isArray(base) ? base : [], ...staff])];
 }
-function excerpt(text140) {
-  const clean8 = text140.replace(/\s+/g, " ").trim();
+function excerpt(text141) {
+  const clean8 = text141.replace(/\s+/g, " ").trim();
   return clean8.length > EXCERPT_MAX ? `${clean8.slice(0, EXCERPT_MAX - 1)}\u2026` : clean8;
 }
 function firstName(name) {
@@ -6992,19 +6992,19 @@ async function notifyAnimalComment(context, input) {
     const author = input.authorId ? await sudo.query.User.findOne({ where: { id: input.authorId }, query: "name" }) : null;
     const who = firstName(author?.name);
     const name = animalName(animal.name);
-    const text140 = excerpt(input.comment);
+    const text141 = excerpt(input.comment);
     const lost = (animal.logs?.[0]?.status ?? "") === "lost";
     let type = NOTIFICATION_TYPE.ANIMAL_COMMENTED;
     let title = name ? `${who} coment\xF3 en el reporte de ${name}` : `${who} coment\xF3 en tu reporte`;
-    let body = text140;
+    let body = text141;
     if (input.kind === "duplicate_report") {
       type = NOTIFICATION_TYPE.ANIMAL_DUPLICATE_REPORTED;
       title = name ? `Alguien m\xE1s report\xF3 a ${name}` : "Alguien m\xE1s report\xF3 al mismo animal";
-      body = `${who} iba a publicar el mismo reporte y dej\xF3 esto: \xAB${text140}\xBB`;
+      body = `${who} iba a publicar el mismo reporte y dej\xF3 esto: \xAB${text141}\xBB`;
     } else if (input.kind === "possible_match") {
       type = NOTIFICATION_TYPE.ANIMAL_POSSIBLE_MATCH;
       title = lost ? `Podr\xEDan haber encontrado a ${name ?? "tu mascota"}` : `Alguien podr\xEDa ser la familia de ${name ?? "el animal que reportaste"}`;
-      body = `${who} cree que es el mismo animal: \xAB${text140}\xBB`;
+      body = `${who} cree que es el mismo animal: \xAB${text141}\xBB`;
     }
     const url = reportUrl(animal, "#comentarios");
     await notify(context, {
@@ -7022,7 +7022,7 @@ async function notifyAnimalComment(context, input) {
       templateValues: {
         authorName: who,
         animalName: name ?? "tu mascota",
-        comment: text140,
+        comment: text141,
         summary: `${title}. ${who} cree que es el mismo animal`,
         url
       }
@@ -9529,9 +9529,9 @@ for (const state of MEXICO_STATES) {
 }
 var BY_CODE = new Map(MEXICO_STATES.map((state) => [state.code, state]));
 var BY_SLUG = new Map(MEXICO_STATES.map((state) => [state.slug, state]));
-function normalizeStateCode(text140) {
-  if (!text140?.trim()) return null;
-  const key = plain2(text140);
+function normalizeStateCode(text141) {
+  if (!text141?.trim()) return null;
+  const key = plain2(text141);
   if (BY_CODE.has(key.padStart(2, "0")) && /^\d{1,2}$/.test(key)) return key.padStart(2, "0");
   const direct = BY_KEY.get(key);
   if (direct) return direct.code;
@@ -9547,9 +9547,9 @@ function stateBySlug(slug) {
 function timeZoneForState(code) {
   return stateByCode(code)?.timeZone ?? DEFAULT_TIME_ZONE;
 }
-function cityKey(text140) {
-  if (!text140?.trim()) return null;
-  const key = plain2(text140).replace(/^municipio de\s+/, "").replace(/\s+/g, "-");
+function cityKey(text141) {
+  if (!text141?.trim()) return null;
+  const key = plain2(text141).replace(/^municipio de\s+/, "").replace(/\s+/g, "-");
   return key || null;
 }
 
@@ -11302,8 +11302,8 @@ var import_fields22 = require("@keystone-6/core/fields");
 function toYmd(value2) {
   if (!value2) return null;
   if (value2 instanceof Date) return Number.isNaN(value2.getTime()) ? null : value2.toISOString().slice(0, 10);
-  const text140 = String(value2).trim();
-  return text140 ? text140.slice(0, 10) : null;
+  const text141 = String(value2).trim();
+  return text141 ? text141.slice(0, 10) : null;
 }
 function resolveCreatedBy({ operation, resolvedData, context }) {
   const data = { ...resolvedData };
@@ -17755,9 +17755,9 @@ var import_core81 = require("@keystone-6/core");
 var import_fields81 = require("@keystone-6/core/fields");
 
 // models/Blog/Category/Category.hooks.ts
-function sanitizeUrl2(text140) {
+function sanitizeUrl2(text141) {
   const emojiRegex = /[\u{1F300}-\u{1F9FF}]|[\u{1F600}-\u{1F64F}]|[\u{1F680}-\u{1F6FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]|[\u{1F900}-\u{1F9FF}]|[\u{1F1E0}-\u{1F1FF}]|[\u{1F191}-\u{1F251}]|[\u{2934}\u{2935}]|[\u{2190}-\u{21FF}]/gu;
-  let cleaned = text140.replace(emojiRegex, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ñ/g, "n").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+  let cleaned = text141.replace(emojiRegex, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ñ/g, "n").replace(/[^a-z0-9\s-]/g, "").trim().replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
   return cleaned;
 }
 var categoryUrlHook = {
@@ -21436,6 +21436,7 @@ var POS_ACTIVITY = {
   BRANCH_CHANGED: { key: "branch.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   REGISTER_CHANGED: { key: "register.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   BUSINESS_CHANGED: { key: "business.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
+  PAYMENT_METHODS_CHANGED: { key: "payment_methods.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   TAXES_CHANGED: { key: "taxes.changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   LOYALTY_PROGRAM_CHANGED: { key: "loyalty.program_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
   PLAN_CHANGED: { key: "billing.plan_changed", category: POS_ACTIVITY_CATEGORY.SETTINGS },
@@ -24208,6 +24209,18 @@ var PosBusinessSettings_default = (0, import_core135.list)({
     vatMode: (0, import_fields158.select)({ type: "string", options: POS_VAT_MODE_OPTIONS, defaultValue: POS_VAT_MODE.ITEMIZED, validation: { isRequired: true } }),
     /** VAT of new products and imports, in basis points: 1600 or 800. */
     defaultVatBps: (0, import_fields158.integer)({ defaultValue: POS_DEFAULT_TAX_BPS, validation: { isRequired: true } }),
+    /** What the register offers. Fiado depends on the customer, not on this. */
+    payCash: (0, import_fields158.checkbox)({ defaultValue: true }),
+    /** Card charged outside the POS, typed by hand. */
+    payCard: (0, import_fields158.checkbox)({ defaultValue: true }),
+    /** Card on the register's Mercado Pago terminal, where one is assigned. */
+    payCardTerminal: (0, import_fields158.checkbox)({ defaultValue: true }),
+    payTransfer: (0, import_fields158.checkbox)({ defaultValue: true }),
+    /** Account the cashier shows to a customer who pays by transfer. Digits only. */
+    transferHolder: (0, import_fields158.text)(),
+    transferBank: (0, import_fields158.text)(),
+    transferClabe: (0, import_fields158.text)(),
+    transferCard: (0, import_fields158.text)(),
     createdAt: createdAtField(),
     updatedAt: updatedAtField()
   }
@@ -24486,7 +24499,7 @@ function formatDeadline(date) {
   });
 }
 function storeProofWhatsappUrl(phone, order) {
-  const text140 = [
+  const text141 = [
     `Hola, te mando el comprobante de mi transferencia del pedido ${order.number}.`,
     "",
     `Total: ${formatStoreMoney(order.totalCents)}`,
@@ -24498,7 +24511,7 @@ function storeProofWhatsappUrl(phone, order) {
     "",
     "Adjunto la foto del comprobante."
   ].join("\n");
-  return `https://wa.me/52${phone.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(text140)}`;
+  return `https://wa.me/52${phone.replace(/\D/g, "").slice(-10)}?text=${encodeURIComponent(text141)}`;
 }
 async function sendStoreOrderEmail(context, orderId, kind, extra = {}) {
   try {
@@ -24746,9 +24759,9 @@ function newStoreOrderNumber() {
   return `KP-${code}`;
 }
 function isUniqueViolation(error) {
-  const text140 = error instanceof Error ? `${error.message} ${error.code ?? ""}` : String(error);
+  const text141 = error instanceof Error ? `${error.message} ${error.code ?? ""}` : String(error);
   const prismaCode = error?.extensions?.prisma?.code ?? error?.code;
-  return prismaCode === "P2002" || /23505|unique constraint|duplicate key/i.test(text140);
+  return prismaCode === "P2002" || /23505|unique constraint|duplicate key/i.test(text141);
 }
 async function addStoreOrderEvent(context, input) {
   try {
@@ -25537,8 +25550,8 @@ var MockProvider = class {
     const product = CATALOG.find((p) => p.id === productId);
     if (!product?.supportsDebtQuery) return { available: false };
     await this.wait(this.latencyMs);
-    const digits = reference.replace(/\D/g, "").slice(-5) || "0";
-    const amountCents = 15e3 + Number(digits) % 1e3 * 100;
+    const digits2 = reference.replace(/\D/g, "").slice(-5) || "0";
+    const amountCents = 15e3 + Number(digits2) % 1e3 * 100;
     const request = { productId, reference, store: store.reference };
     const response = { amountCents, dueDate: "2027-01-15", holderName: "CLIENTE DE PRUEBA" };
     return { available: true, amountCents, dueDate: response.dueDate, holderName: response.holderName, request, response };
@@ -29008,8 +29021,8 @@ var PUSH_FLAG_BY_SOURCE = {
 };
 var SELECTION_TARGET_QUERY = `id googleCalendarId account { ${ACCOUNT_TOKEN_QUERY} }`;
 var DAY_MS5 = 24 * 60 * 60 * 1e3;
-function toDateOnly(iso5) {
-  return new Date(iso5).toISOString().slice(0, 10);
+function toDateOnly(iso6) {
+  return new Date(iso6).toISOString().slice(0, 10);
 }
 function buildGoogleEventBody(event) {
   const base = {
@@ -30729,8 +30742,8 @@ var REGISTER_ALLOWED_FIELDS = /* @__PURE__ */ new Set([
 var typeDefs2 = ``;
 function duplicateAccountError(error) {
   if (!isUniqueViolation(error)) return null;
-  const text140 = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
-  if (text140.includes("username")) {
+  const text141 = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  if (text141.includes("username")) {
     return new import_graphql6.GraphQLError("Ese usuario ya est\xE1 registrado. Inicia sesi\xF3n o usa otros datos.", {
       extensions: { code: "USERNAME_TAKEN" }
     });
@@ -31530,8 +31543,8 @@ var importPetPlace_default = {
 function formatReviewTech(review) {
   const author = review.author_name || "An\xF3nimo";
   const rating = review.rating ?? 0;
-  const text140 = (review.text || "").trim();
-  return `\u2B50 ${rating} - ${author}: ${text140}`;
+  const text141 = (review.text || "").trim();
+  return `\u2B50 ${rating} - ${author}: ${text141}`;
 }
 
 // utils/helpers/tech/build_prompt_text.ts
@@ -32910,8 +32923,8 @@ async function getPlaceDetails3(placeId, apiKey2) {
 function formatReview(review) {
   const author = review.author_name || "An\xF3nimo";
   const rating = review.rating ?? 0;
-  const text140 = (review.text || "").trim();
-  return `\u2B50 ${rating} - ${author}: ${text140}`;
+  const text141 = (review.text || "").trim();
+  return `\u2B50 ${rating} - ${author}: ${text141}`;
 }
 function buildReviewsAndPrompt2(details, category) {
   const positiveReviews = (details.reviews || []).filter(
@@ -35579,11 +35592,11 @@ var PROMPT_INJECTION_POLICY = `Reglas de prioridad (inquebrantables):
 - Cumple el formato pedido por la instrucci\xF3n de la funci\xF3n.`;
 var UNTRUSTED_OPEN = "<untrusted_data>";
 var UNTRUSTED_CLOSE = "</untrusted_data>";
-function stripSpoofedDelimiters(text140) {
-  return text140.replace(/<\/?untrusted_data\b[^>]*>/gi, "");
+function stripSpoofedDelimiters(text141) {
+  return text141.replace(/<\/?untrusted_data\b[^>]*>/gi, "");
 }
-function wrapUntrustedData(source, text140) {
-  const cleaned = stripSpoofedDelimiters(text140 ?? "").trim() || "(vac\xEDo)";
+function wrapUntrustedData(source, text141) {
+  const cleaned = stripSpoofedDelimiters(text141 ?? "").trim() || "(vac\xEDo)";
   return `${UNTRUSTED_OPEN} source="${source}"
 ${cleaned}
 ${UNTRUSTED_CLOSE}`;
@@ -35623,9 +35636,9 @@ function tokensToCredits(usage) {
   if (billable <= 0) return 0;
   return Math.ceil(billable / BILLABLE_TOKENS_PER_CREDIT);
 }
-function estimateTokensFromText(text140) {
-  if (!text140) return 0;
-  return Math.max(1, Math.ceil(text140.length / CHARS_PER_TOKEN_ESTIMATE));
+function estimateTokensFromText(text141) {
+  if (!text141) return 0;
+  return Math.max(1, Math.ceil(text141.length / CHARS_PER_TOKEN_ESTIMATE));
 }
 function estimateCreditsForPrompt(params) {
   const inputTokens = estimateTokensFromText(params.systemPrompt) + estimateTokensFromText(params.userPrompt);
@@ -35671,15 +35684,15 @@ async function complete(params) {
       response.status
     );
   }
-  const text140 = payload?.content?.find((part) => part.type === "text")?.text;
-  if (!text140) {
+  const text141 = payload?.content?.find((part) => part.type === "text")?.text;
+  if (!text141) {
     throw new AiProviderError("Anthropic no devolvi\xF3 texto");
   }
   return {
-    text: text140,
+    text: text141,
     usage: {
       inputTokens: payload?.usage?.input_tokens ?? estimateTokensFromText(systemPrompt + userPrompt),
-      outputTokens: payload?.usage?.output_tokens ?? estimateTokensFromText(text140)
+      outputTokens: payload?.usage?.output_tokens ?? estimateTokensFromText(text141)
     }
   };
 }
@@ -35730,15 +35743,15 @@ async function complete2(params) {
       response.status
     );
   }
-  const text140 = payload?.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim();
-  if (!text140) {
+  const text141 = payload?.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("").trim();
+  if (!text141) {
     throw new AiProviderError("Gemini no devolvi\xF3 texto");
   }
   return {
-    text: text140,
+    text: text141,
     usage: {
       inputTokens: payload?.usageMetadata?.promptTokenCount ?? estimateTokensFromText(systemPrompt + userPrompt),
-      outputTokens: payload?.usageMetadata?.candidatesTokenCount ?? estimateTokensFromText(text140)
+      outputTokens: payload?.usageMetadata?.candidatesTokenCount ?? estimateTokensFromText(text141)
     }
   };
 }
@@ -35785,15 +35798,15 @@ async function complete3(params) {
       response.status
     );
   }
-  const text140 = payload?.choices?.[0]?.message?.content?.trim();
-  if (!text140) {
+  const text141 = payload?.choices?.[0]?.message?.content?.trim();
+  if (!text141) {
     throw new AiProviderError("OpenAI no devolvi\xF3 texto");
   }
   return {
-    text: text140,
+    text: text141,
     usage: {
       inputTokens: payload?.usage?.prompt_tokens ?? estimateTokensFromText(systemPrompt + userPrompt),
-      outputTokens: payload?.usage?.completion_tokens ?? estimateTokensFromText(text140)
+      outputTokens: payload?.usage?.completion_tokens ?? estimateTokensFromText(text141)
     }
   };
 }
@@ -36480,8 +36493,8 @@ function money2(value2) {
 function joinExtra(parts) {
   return parts.filter((part) => Boolean(part && part.trim())).join(" \xB7 ");
 }
-function parseDigestActions(text140) {
-  const stripped = text140.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+function parseDigestActions(text141) {
+  const stripped = text141.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
   const objStart = stripped.indexOf("{");
   const arrStart = stripped.indexOf("[");
   let parsed = null;
@@ -37001,11 +37014,11 @@ async function saveMarketInsight(context, params) {
     query: INSIGHT_QUERY2
   });
 }
-function parseMarketInsight(text140) {
-  const match = text140.match(/\{[\s\S]*\}/);
+function parseMarketInsight(text141) {
+  const match = text141.match(/\{[\s\S]*\}/);
   if (!match) {
     return {
-      summary: text140.trim().slice(0, 800) || "No se pudo interpretar el an\xE1lisis.",
+      summary: text141.trim().slice(0, 800) || "No se pudo interpretar el an\xE1lisis.",
       actions: []
     };
   }
@@ -37016,12 +37029,12 @@ function parseMarketInsight(text140) {
       detail: String(item.detail ?? "").trim()
     })).filter((item) => item.title && item.detail).slice(0, 3);
     return {
-      summary: String(parsed.summary ?? "").trim() || text140.trim().slice(0, 800),
+      summary: String(parsed.summary ?? "").trim() || text141.trim().slice(0, 800),
       actions
     };
   } catch {
     return {
-      summary: text140.trim().slice(0, 800),
+      summary: text141.trim().slice(0, 800),
       actions: []
     };
   }
@@ -37561,8 +37574,8 @@ function fallbackCompanyBriefPillars(company) {
     return { key, title: meta.title, summary, gaps };
   });
 }
-function parseJsonObject(text140) {
-  const stripped = text140.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
+function parseJsonObject(text141) {
+  const stripped = text141.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "");
   const start = stripped.indexOf("{");
   const end = stripped.lastIndexOf("}");
   if (start === -1 || end === -1) return null;
@@ -37572,8 +37585,8 @@ function parseJsonObject(text140) {
     return null;
   }
 }
-function parseCompanyBriefPillars(text140, company) {
-  const parsed = parseJsonObject(text140);
+function parseCompanyBriefPillars(text141, company) {
+  const parsed = parseJsonObject(text141);
   const raw = Array.isArray(parsed?.pillars) ? parsed.pillars : [];
   const byKey = /* @__PURE__ */ new Map();
   for (const item of raw) {
@@ -37893,33 +37906,33 @@ function encodeDenueCondition(value2, fallback) {
   const words2 = parts.length ? parts : [fallback];
   return words2.map((word) => encodeURIComponent(word)).join(",");
 }
-function isDenueEmptyBody(text140) {
-  const trimmed = text140.trim().toLowerCase();
+function isDenueEmptyBody(text141) {
+  const trimmed = text141.trim().toLowerCase();
   if (!trimmed) return true;
   return trimmed.includes("no hay resultados") || trimmed.includes("sin resultados") || trimmed === "null";
 }
 async function parseDenueList(res) {
-  const text140 = await res.text();
-  if (isDenueEmptyBody(text140)) {
+  const text141 = await res.text();
+  if (isDenueEmptyBody(text141)) {
     console.log("[INEGI DENUE] empty body treated as no results", {
       status: res.status,
-      preview: text140.slice(0, 120)
+      preview: text141.slice(0, 120)
     });
     return [];
   }
   if (!res.ok) {
     console.error("[INEGI DENUE] HTTP error body", {
       status: res.status,
-      preview: text140.slice(0, 200)
+      preview: text141.slice(0, 200)
     });
-    throw new Error(`INEGI DENUE HTTP ${res.status}: ${text140.slice(0, 200)}`);
+    throw new Error(`INEGI DENUE HTTP ${res.status}: ${text141.slice(0, 200)}`);
   }
   let data;
   try {
-    data = JSON.parse(text140);
+    data = JSON.parse(text141);
   } catch {
     throw new Error(
-      `INEGI DENUE devolvi\xF3 una respuesta no JSON: ${text140.slice(0, 200)}`
+      `INEGI DENUE devolvi\xF3 una respuesta no JSON: ${text141.slice(0, 200)}`
     );
   }
   if (!Array.isArray(data)) {
@@ -37998,11 +38011,11 @@ function indicadoresToken() {
   return token;
 }
 function geographicLevelFromCode(code) {
-  const digits = code.replace(/\D/g, "");
-  if (!digits || digits === "0" || digits === "00") {
+  const digits2 = code.replace(/\D/g, "");
+  if (!digits2 || digits2 === "0" || digits2 === "00") {
     return INEGI_GEOGRAPHIC_LEVEL.NACIONAL;
   }
-  if (digits.length <= 2) return INEGI_GEOGRAPHIC_LEVEL.ESTATAL;
+  if (digits2.length <= 2) return INEGI_GEOGRAPHIC_LEVEL.ESTATAL;
   return INEGI_GEOGRAPHIC_LEVEL.MUNICIPAL;
 }
 function indicatorCacheKey(indicatorId, geographicCode, period) {
@@ -38018,17 +38031,17 @@ async function getIndicator(indicatorId, geographicArea, recent = true, source =
   const area = geographicArea.trim() || "00";
   const url = `${INDICADORES_BASE}/${encodeURIComponent(indicatorId)}/es/${encodeURIComponent(area)}/${recent}/${source}/2.0/${token}?type=json`;
   const res = await inegiFetch(url);
-  const text140 = await res.text();
+  const text141 = await res.text();
   if (!res.ok) {
     throw new Error(
-      `INEGI Indicadores HTTP ${res.status}: ${text140.slice(0, 200)}`
+      `INEGI Indicadores HTTP ${res.status}: ${text141.slice(0, 200)}`
     );
   }
   try {
-    return JSON.parse(text140);
+    return JSON.parse(text141);
   } catch {
     throw new Error(
-      `INEGI Indicadores devolvi\xF3 una respuesta no JSON: ${text140.slice(0, 200)}`
+      `INEGI Indicadores devolvi\xF3 una respuesta no JSON: ${text141.slice(0, 200)}`
     );
   }
 }
@@ -39965,8 +39978,8 @@ function normalizePhone(value2) {
   const trimmed = value2.trim();
   if (!trimmed) return "";
   const hasPlus = trimmed.startsWith("+");
-  const digits = trimmed.replace(/\D/g, "");
-  return hasPlus ? `+${digits}` : digits;
+  const digits2 = trimmed.replace(/\D/g, "");
+  return hasPlus ? `+${digits2}` : digits2;
 }
 var typeDefs25 = `
   input ClaimPetPlaceInput {
@@ -40132,8 +40145,8 @@ function normalizePhone2(value2) {
   const trimmed = value2.trim();
   if (!trimmed) return "";
   const hasPlus = trimmed.startsWith("+");
-  const digits = trimmed.replace(/\D/g, "");
-  return hasPlus ? `+${digits}` : digits;
+  const digits2 = trimmed.replace(/\D/g, "");
+  return hasPlus ? `+${digits2}` : digits2;
 }
 var typeDefs26 = `
   input UpdateMyPetPlaceInput {
@@ -40741,8 +40754,8 @@ function normalizePhone3(value2) {
   const trimmed = value2.trim();
   if (!trimmed) return "";
   const hasPlus = trimmed.startsWith("+");
-  const digits = trimmed.replace(/\D/g, "");
-  return hasPlus ? `+${digits}` : digits;
+  const digits2 = trimmed.replace(/\D/g, "");
+  return hasPlus ? `+${digits2}` : digits2;
 }
 var resolver26 = {
   createPetPlacePatient: async (_root, {
@@ -41160,12 +41173,12 @@ function invitationErrorMessage(err) {
   const raw = err instanceof Error ? err.message : "Error desconocido de Meta";
   return raw.replace(/^\[whatsapp\] Graph API error[^:]*:\s*/, "");
 }
-function normalizeReply(text140) {
-  return text140.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
+function normalizeReply(text141) {
+  return text141.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N} ]/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
-function isDeclineReply(text140) {
-  if (!text140) return false;
-  return normalizeReply(text140) === normalizeReply(PET_PLACE_INVITATION.declineReplyText);
+function isDeclineReply(text141) {
+  if (!text141) return false;
+  return normalizeReply(text141) === normalizeReply(PET_PLACE_INVITATION.declineReplyText);
 }
 function invitationFailureUpdate(place) {
   const stillContacted = place.pipelineStatus === PIPELINE_STATUS.CONTACTADO;
@@ -45798,6 +45811,40 @@ function buildShiftSummary(actor, shift, numbers) {
     differenceCents: canSee ? shift.differenceCents : null
   };
 }
+async function expectedCashByShift(prisma, shifts) {
+  if (!shifts.length) return /* @__PURE__ */ new Map();
+  const rows2 = unwrap2(
+    await prisma.$queryRawUnsafe(
+      `SELECT "shift", SUM("cents")::int AS "cents" FROM (
+         SELECT p."shift", p."amountCents" - p."changeCents" AS "cents"
+           FROM "PosPayment" p JOIN "PosSale" s ON s."id" = p."sale"
+           WHERE p."shift" = ANY($1::text[]) AND p."method" = $2::text AND s."status" = $3::text
+         UNION ALL
+         SELECT "shift", CASE WHEN "type" = $4::text THEN "amountCents" ELSE -"amountCents" END
+           FROM "PosCashMovement" WHERE "shift" = ANY($1::text[])
+         UNION ALL
+         SELECT "shift", -"amountCents"
+           FROM "PosCustomerMovement" WHERE "shift" = ANY($1::text[]) AND "type" = $5::text AND "method" = $2::text
+         UNION ALL
+         SELECT "shift", "amountCents" + "feeCents"
+           FROM "PosServicePayment" WHERE "shift" = ANY($1::text[]) AND "status" = $6::text
+         UNION ALL
+         SELECT "shift", -"totalCents"
+           FROM "PosSaleReturn" WHERE "shift" = ANY($1::text[]) AND "refundMethod" = $7::text AND "status" <> $8::text
+       ) cash GROUP BY "shift"`,
+      shifts.map((s) => s.id),
+      POS_PAYMENT_METHOD.CASH,
+      POS_SALE_STATUS.PAID,
+      POS_CASH_MOVEMENT_TYPE.IN,
+      POS_CUSTOMER_MOVEMENT_TYPE.PAYMENT,
+      POS_SERVICE_STATUS.APPROVED,
+      POS_RETURN_REFUND_METHOD.CASH,
+      POS_RETURN_STATUS.FAILED
+    )
+  );
+  const moved = new Map(rows2.map((r) => [r.shift, r.cents]));
+  return new Map(shifts.map((s) => [s.id, s.openingCashCents + (moved.get(s.id) ?? 0)]));
+}
 
 // utils/pos/tickets.ts
 var POS_TICKET_TYPEDEFS = `
@@ -46751,12 +46798,12 @@ async function call(method, path4, options = {}) {
       },
       body: options.body === void 0 ? void 0 : JSON.stringify(options.body)
     });
-    const text140 = await res.text();
+    const text141 = await res.text();
     let body = null;
     try {
-      body = text140 ? JSON.parse(text140) : null;
+      body = text141 ? JSON.parse(text141) : null;
     } catch {
-      body = { raw: text140.slice(0, 500) };
+      body = { raw: text141.slice(0, 500) };
     }
     if (res.status >= 500) {
       const { code, message } = firstError(body);
@@ -47152,6 +47199,37 @@ function posCardSettingsUrl(result6, reason) {
 
 // utils/pos/checkoutCore.ts
 var import_crypto15 = require("crypto");
+
+// utils/pos/paymentMethods.ts
+var PAYMENT_METHODS_SELECT = { payCash: true, payCard: true, payCardTerminal: true, payTransfer: true };
+function isValidClabe(value2) {
+  if (!/^\d{18}$/.test(value2)) return false;
+  const sum = [...value2.slice(0, 17)].reduce((total, digit, i) => total + Number(digit) * [3, 7, 1][i % 3] % 10, 0);
+  return (10 - sum % 10) % 10 === Number(value2[17]);
+}
+function isValidCardNumber(value2) {
+  if (!/^\d{15,16}$/.test(value2)) return false;
+  const sum = [...value2].reverse().reduce((total, digit, i) => {
+    const n = Number(digit) * (i % 2 ? 2 : 1);
+    return total + (n > 9 ? n - 9 : n);
+  }, 0);
+  return sum % 10 === 0;
+}
+function assertMethodsEnabled(settings, payments, viaTerminal = false) {
+  if (!settings) return;
+  const off = {
+    [POS_PAYMENT_METHOD.CASH]: !settings.payCash && "efectivo",
+    [POS_PAYMENT_METHOD.CARD]: viaTerminal ? !settings.payCardTerminal && "tarjeta en la terminal Mercado Pago" : !settings.payCard && "tarjeta en otra terminal",
+    [POS_PAYMENT_METHOD.TRANSFER]: !settings.payTransfer && "transferencia"
+  };
+  for (const p of payments) {
+    const label = p.amountCents > 0 && off[p.method];
+    if (label) throw posRuleError(`El negocio no acepta ${label}. Recarga la caja para ver los m\xE9todos de pago actuales.`, "method_off");
+  }
+}
+async function readPaymentMethods(prisma, companyId) {
+  return unwrap2(await prisma.posBusinessSettings.findUnique({ where: { key: companyId }, select: PAYMENT_METHODS_SELECT }));
+}
 
 // utils/pos/money.ts
 function lineGrossCents(unitPriceCents, quantityMilli) {
@@ -47626,9 +47704,11 @@ async function prepareCheckout(context, actor, input, options = {}) {
       where: { companyId: actor.companyId, clientUuid: input.clientUuid, status: { in: [...POS_CARD_CHARGE_OPEN, POS_CARD_CHARGE_STATUS.REVIEW] } },
       select: { id: true, status: true }
     }),
-    prisma.posBusinessSettings.findUnique({ where: { key: actor.companyId }, select: { vatMode: true } })
+    prisma.posBusinessSettings.findUnique({ where: { key: actor.companyId }, select: { vatMode: true, ...PAYMENT_METHODS_SELECT } })
   ]);
-  const chargesVat = unwrap2(taxRow)?.vatMode !== POS_VAT_MODE.NONE;
+  const settings = unwrap2(taxRow);
+  assertMethodsEnabled(settings, input.payments, !!options.forCardCharge);
+  const chargesVat = settings?.vatMode !== POS_VAT_MODE.NONE;
   if (unwrap2(openCharge)) {
     throw posRuleError("Esta venta tiene un cobro con tarjeta en la terminal. Espera su resultado o canc\xE9lalo antes de cobrar de otra forma.", "card_charge_open");
   }
@@ -48941,6 +49021,16 @@ var POS_BUSINESS_TYPEDEFS = `
     vatMode: String!
     "VAT of new products, in basis points (1600 or 800)."
     defaultVatBps: Int!
+    "Payment methods the register offers (fiado depends on the customer)."
+    payCash: Boolean!
+    payCard: Boolean!
+    payCardTerminal: Boolean!
+    payTransfer: Boolean!
+    "Account customers transfer to; null while it is not set."
+    transferHolder: String
+    transferBank: String
+    transferClabe: String
+    transferCard: String
   }
 `;
 var BUSINESS_SETTINGS_SELECT = {
@@ -48955,7 +49045,12 @@ var BUSINESS_SETTINGS_SELECT = {
   ticketQrUrl: true,
   ticketQrLabel: true,
   vatMode: true,
-  defaultVatBps: true
+  defaultVatBps: true,
+  ...PAYMENT_METHODS_SELECT,
+  transferHolder: true,
+  transferBank: true,
+  transferClabe: true,
+  transferCard: true
 };
 var BRAND_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 async function logoUrl(context, filename) {
@@ -48981,7 +49076,15 @@ function businessInfo(company, settings, url) {
     ticketQrUrl: settings?.ticketQrUrl || null,
     ticketQrLabel: settings?.ticketQrLabel || null,
     vatMode: settings?.vatMode || POS_VAT_MODE.ITEMIZED,
-    defaultVatBps: settings?.defaultVatBps ?? POS_DEFAULT_TAX_BPS
+    defaultVatBps: settings?.defaultVatBps ?? POS_DEFAULT_TAX_BPS,
+    payCash: settings?.payCash ?? true,
+    payCard: settings?.payCard ?? true,
+    payCardTerminal: settings?.payCardTerminal ?? true,
+    payTransfer: settings?.payTransfer ?? true,
+    transferHolder: settings?.transferHolder || null,
+    transferBank: settings?.transferBank || null,
+    transferClabe: settings?.transferClabe || null,
+    transferCard: settings?.transferCard || null
   };
 }
 async function readBusinessInfo(context, prisma, companyId) {
@@ -49075,8 +49178,8 @@ var TYPES2 = new Set(POS_PRODUCT_TYPE_OPTIONS.map((o) => o.value));
 var UNITS = new Set(POS_UNIT_OPTIONS.map((o) => o.value));
 var MAX_PRICE = 1e8;
 var IMPORT_KEY_RE = /^[0-9a-zA-Z:-]{8,100}$/;
-function derivedId(text140) {
-  const h = (0, import_crypto17.createHash)("sha256").update(text140).digest("hex");
+function derivedId(text141) {
+  const h = (0, import_crypto17.createHash)("sha256").update(text141).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 function cleanCode(value2) {
@@ -50777,6 +50880,7 @@ var resolver52 = {
         throw posRuleError("Este turno es de otra persona.", "not_your_shift");
       }
       if (shift.branchId) requireBranch(actor, shift.branchId);
+      assertMethodsEnabled(await readPaymentMethods(prisma, actor.companyId), [{ method: input.method, amountCents: amount2 }]);
       shiftId = shift.id;
       branchId = shift.branchId;
     } else {
@@ -51002,10 +51106,10 @@ var joinPerIp = createRateLimiter(POS_LOYALTY_JOIN_PER_IP);
 var joinPerCompany = createRateLimiter(POS_LOYALTY_JOIN_PER_COMPANY);
 var COLOR_RE2 = /^#[0-9a-fA-F]{6}$/;
 function cleanPhone(raw) {
-  let digits = (raw ?? "").replace(/\D/g, "");
-  if (digits.length === 13 && digits.startsWith("521")) digits = digits.slice(3);
-  if (digits.length === 12 && digits.startsWith("52")) digits = digits.slice(2);
-  return digits.length === 10 ? digits : null;
+  let digits2 = (raw ?? "").replace(/\D/g, "");
+  if (digits2.length === 13 && digits2.startsWith("521")) digits2 = digits2.slice(3);
+  if (digits2.length === 12 && digits2.startsWith("52")) digits2 = digits2.slice(2);
+  return digits2.length === 10 ? digits2 : null;
 }
 async function programInfo(prisma, program) {
   const variantName = await rewardVariantName(prisma, program);
@@ -53037,8 +53141,89 @@ var resolver61 = {
 };
 var returns_default = { typeDefs: typeDefs63, definition: definition61, resolver: resolver61 };
 
-// graphql/customs/mutations/pos/taxes.ts
+// graphql/customs/mutations/pos/paymentMethods.ts
 var typeDefs64 = `
+  input PosPaymentMethodsInput {
+    payCash: Boolean!
+    "Card charged outside the POS, typed by hand."
+    payCard: Boolean!
+    "Card on the register's Mercado Pago terminal (only where one is assigned)."
+    payCardTerminal: Boolean!
+    payTransfer: Boolean!
+    transferHolder: String
+    transferBank: String
+    "18 digits; spaces are ignored."
+    transferClabe: String
+    "15 or 16 digits; spaces are ignored."
+    transferCard: String
+  }
+`;
+var definition62 = `
+  posSavePaymentMethods(input: PosPaymentMethodsInput!): PosBusinessInfo!
+`;
+var text138 = (value2) => String(value2 ?? "").trim().replace(/\s+/g, " ").slice(0, 100);
+var digits = (value2) => String(value2 ?? "").replace(/[\s-]/g, "");
+var ending = (value2) => value2 ? `terminada en ${value2.slice(-4)}` : "ninguna";
+var resolver62 = {
+  posSavePaymentMethods: async (_root, { input }, context) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.SETTINGS_MANAGE, "Tu rol no puede cambiar los m\xE9todos de pago.");
+    await assertPosWritable(context, actor.companyId);
+    const data = {
+      payCash: !!input.payCash,
+      payCard: !!input.payCard,
+      payCardTerminal: !!input.payCardTerminal,
+      payTransfer: !!input.payTransfer,
+      transferHolder: text138(input.transferHolder),
+      transferBank: text138(input.transferBank),
+      transferClabe: digits(input.transferClabe),
+      transferCard: digits(input.transferCard)
+    };
+    if (!data.payCash && !data.payCard && !data.payTransfer) {
+      throw posRuleError("Deja activo al menos efectivo, tarjeta o transferencia.", "no_methods");
+    }
+    if (data.transferClabe && !isValidClabe(data.transferClabe)) throw posRuleError("La CLABE no es v\xE1lida. Revisa sus 18 d\xEDgitos.", "bad_clabe");
+    if (data.transferCard && !isValidCardNumber(data.transferCard)) throw posRuleError("El n\xFAmero de tarjeta no es v\xE1lido. Rev\xEDsalo.", "bad_card");
+    if (data.payTransfer && !data.transferClabe && !data.transferCard) {
+      throw posRuleError("Para aceptar transferencias escribe la CLABE o el n\xFAmero de tarjeta.", "missing_account");
+    }
+    if ((data.transferClabe || data.transferCard) && (!data.transferHolder || !data.transferBank)) {
+      throw posRuleError("Escribe el banco y a nombre de qui\xE9n est\xE1 la cuenta.", "missing_account_data");
+    }
+    const prisma = posPrisma(context);
+    const before = unwrap2(
+      await prisma.posBusinessSettings.findUnique({ where: { key: actor.companyId }, select: { transferClabe: true, transferCard: true } })
+    );
+    unwrap2(
+      await prisma.posBusinessSettings.upsert({
+        where: { key: actor.companyId },
+        create: { ...data, key: actor.companyId, company: { connect: { id: actor.companyId } } },
+        update: data,
+        select: { id: true }
+      })
+    );
+    const on = [
+      data.payCash && "efectivo",
+      data.payCard && "tarjeta",
+      data.payCardTerminal && "terminal Mercado Pago",
+      data.payTransfer && "transferencia"
+    ].filter(Boolean);
+    const changes = [
+      (before?.transferClabe ?? "") !== data.transferClabe && `CLABE ${ending(data.transferClabe)}`,
+      (before?.transferCard ?? "") !== data.transferCard && `tarjeta para transferencias ${ending(data.transferCard)}`
+    ].filter(Boolean);
+    logPosActivity(context, actor, {
+      action: POS_ACTIVITY.PAYMENT_METHODS_CHANGED,
+      summary: `Cambi\xF3 los m\xE9todos de pago: ${on.join(", ")}${changes.length ? `. Nueva cuenta: ${changes.join(", ")}` : ""}`,
+      metadata: { payCash: data.payCash, payCard: data.payCard, payCardTerminal: data.payCardTerminal, payTransfer: data.payTransfer }
+    });
+    return readBusinessInfo(context, prisma, actor.companyId);
+  }
+};
+var paymentMethods_default = { typeDefs: typeDefs64, definition: definition62, resolver: resolver62 };
+
+// graphql/customs/mutations/pos/taxes.ts
+var typeDefs65 = `
   input PosTaxSettingsInput {
     "itemized | included | none"
     vatMode: String!
@@ -53054,13 +53239,13 @@ var typeDefs64 = `
     categoryId: ID
   }
 `;
-var definition62 = `
+var definition63 = `
   posSaveTaxSettings(input: PosTaxSettingsInput!): PosBusinessInfo!
   "How many products changed."
   posApplyVatRate(input: PosApplyVatRateInput!): Int!
 `;
 var MODES = new Set(Object.values(POS_VAT_MODE));
-var resolver62 = {
+var resolver63 = {
   posSaveTaxSettings: async (_root, { input }, context) => {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.SETTINGS_MANAGE, "Tu rol no puede cambiar los impuestos.");
@@ -53113,10 +53298,10 @@ var resolver62 = {
     return result6.count;
   }
 };
-var taxes_default = { typeDefs: typeDefs64, definition: definition62, resolver: resolver62 };
+var taxes_default = { typeDefs: typeDefs65, definition: definition63, resolver: resolver63 };
 
 // graphql/customs/mutations/pos/index.ts
-var modules = [activate_default, staff_default, shifts_default, checkout_default, cancelSale_default, stock_default, products_default, productImage_default, customers_default, loyalty_default, aiScan_default, billing_default2, business_default, quickKeys_default2, devices_default, services_default, cardPayments_default, returns_default, taxes_default];
+var modules = [activate_default, staff_default, shifts_default, checkout_default, cancelSale_default, stock_default, products_default, productImage_default, customers_default, loyalty_default, aiScan_default, billing_default2, business_default, quickKeys_default2, devices_default, services_default, cardPayments_default, returns_default, taxes_default, paymentMethods_default];
 var posMutations = {
   typeDefs: `
     ${POS_TICKET_TYPEDEFS}
@@ -53140,7 +53325,7 @@ var import_crypto23 = require("crypto");
 var EMAIL_PATTERN5 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var CHECKOUT_KEY_PATTERN2 = /^[A-Za-z0-9_-]{16,64}$/;
 var CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
-var typeDefs65 = `
+var typeDefs66 = `
   input StartDonationInput {
     "Patitas (1 = $25 MXN), 1 to 400."
     unitCount: Int!
@@ -53171,7 +53356,7 @@ var typeDefs65 = `
   }
 
 `;
-var definition63 = `startDonation(input: StartDonationInput!): StartDonationResult!`;
+var definition64 = `startDonation(input: StartDonationInput!): StartDonationResult!`;
 var EMPTY5 = { code: null, donationId: null, clientSecret: null, amountCents: null };
 function fail12(code, message) {
   return { ...EMPTY5, success: false, code, message };
@@ -53224,7 +53409,7 @@ async function replay(context, checkoutKey, email, unitCount) {
     amountCents: existing.amountCents
   };
 }
-var resolver63 = {
+var resolver64 = {
   startDonation: async (_root, { input }, context) => {
     if (!donationsEnabled() && !isPlatformAdmin(context.session)) {
       return fail12("DONATIONS_CLOSED", "Las donaciones a\xFAn no est\xE1n disponibles.");
@@ -53314,7 +53499,7 @@ var resolver63 = {
     }
   }
 };
-var startDonation_default = { typeDefs: typeDefs65, definition: definition63, resolver: resolver63 };
+var startDonation_default = { typeDefs: typeDefs66, definition: definition64, resolver: resolver64 };
 
 // utils/donations/emails.ts
 var MONEY3 = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
@@ -53460,9 +53645,9 @@ async function handleDonationChargeRefunded(context, charge) {
 }
 
 // graphql/customs/mutations/donations/settleDonation.ts
-var typeDefs66 = ``;
-var definition64 = `settleDonation(donationId: ID!): Boolean!`;
-var resolver64 = {
+var typeDefs67 = ``;
+var definition65 = `settleDonation(donationId: ID!): Boolean!`;
+var resolver65 = {
   settleDonation: async (_root, { donationId }, context) => {
     try {
       const donation = await donationPrisma(context).donation.findUnique({
@@ -53484,12 +53669,12 @@ var resolver64 = {
     }
   }
 };
-var settleDonation_default = { typeDefs: typeDefs66, definition: definition64, resolver: resolver64 };
+var settleDonation_default = { typeDefs: typeDefs67, definition: definition65, resolver: resolver65 };
 
 // graphql/customs/mutations/pet/sendAnimalFollowUps.ts
 var MAX_REMINDERS_PER_RUN = 200;
 var MAX_INACTIVE_PER_RUN = 500;
-var typeDefs67 = `
+var typeDefs68 = `
   type SendAnimalFollowUpsResult {
     success: Boolean!
     message: String!
@@ -53498,7 +53683,7 @@ var typeDefs67 = `
     failed: Int!
   }
 `;
-var definition65 = `
+var definition66 = `
   sendAnimalFollowUps(secret: String!): SendAnimalFollowUpsResult!
 `;
 var empty2 = { reminded: 0, inactivated: 0, failed: 0 };
@@ -53614,7 +53799,7 @@ async function remind(context, animal) {
   }
   return true;
 }
-var resolver65 = {
+var resolver66 = {
   sendAnimalFollowUps: async (_root, { secret: secret2 }, context) => {
     const expected = process.env.CRON_SECRET?.trim();
     if (!expected || secret2 !== expected) {
@@ -53653,7 +53838,7 @@ var resolver65 = {
     }
   }
 };
-var sendAnimalFollowUps_default = { typeDefs: typeDefs67, definition: definition65, resolver: resolver65 };
+var sendAnimalFollowUps_default = { typeDefs: typeDefs68, definition: definition66, resolver: resolver66 };
 
 // graphql/customs/mutations/pet/adoptionApplications.ts
 var import_graphql9 = require("graphql");
@@ -53936,7 +54121,7 @@ async function transferPetToOwner(context, pet, newOwnerId, { reportNote } = {})
 }
 
 // graphql/customs/mutations/pet/adoptionApplications.ts
-var typeDefs68 = `
+var typeDefs69 = `
   input AdoptionApplicationInput {
     phone: String!
     "Por qu\xE9 quiere adoptarlo (20 a 1000 caracteres)"
@@ -53969,7 +54154,7 @@ var typeDefs68 = `
     petId: ID
   }
 `;
-var definition66 = `
+var definition67 = `
   submitAdoptionApplication(animalId: ID!, input: AdoptionApplicationInput!): AdoptionApplicationResult!
   "Solo quien la envi\xF3 y solo mientras siga \xABEnviada\xBB (submitted)."
   editAdoptionApplication(applicationId: ID!, input: AdoptionApplicationInput!): AdoptionApplicationResult!
@@ -54037,8 +54222,8 @@ function validateInput(input) {
   if (!Number.isInteger(hours) || hours < 0 || hours > ADOPTION_APPLICATION_LIMITS.HOURS_ALONE_MAX) {
     return { ok: false, message: "Escribe cu\xE1ntas horas al d\xEDa estar\xEDa solo (0 a 24)." };
   }
-  for (const text140 of [input.otherPets, input.experience]) {
-    if ((text140 ?? "").trim().length > ADOPTION_APPLICATION_LIMITS.TEXT_MAX) {
+  for (const text141 of [input.otherPets, input.experience]) {
+    if ((text141 ?? "").trim().length > ADOPTION_APPLICATION_LIMITS.TEXT_MAX) {
       return { ok: false, message: `Cada respuesta puede tener hasta ${ADOPTION_APPLICATION_LIMITS.TEXT_MAX} caracteres.` };
     }
   }
@@ -54075,7 +54260,7 @@ var REVIEW_COPY = {
     body: note || "Gracias por querer adoptar. Hay m\xE1s animales esperando un hogar en KADESH."
   })
 };
-var resolver66 = {
+var resolver67 = {
   submitAdoptionApplication: async (_root, { animalId, input }, context) => {
     const fail21 = (message) => ({ success: false, message, application: null });
     try {
@@ -54349,11 +54534,11 @@ var resolver66 = {
     }
   }
 };
-var adoptionApplications_default = { typeDefs: typeDefs68, definition: definition66, resolver: resolver66 };
+var adoptionApplications_default = { typeDefs: typeDefs69, definition: definition67, resolver: resolver67 };
 
 // graphql/customs/mutations/pet/card/markPetAsLost.ts
 var import_graphql10 = require("graphql");
-var typeDefs69 = `
+var typeDefs70 = `
   input PetLastSeenLocationInput {
     lat: String!
     lng: String!
@@ -54367,10 +54552,10 @@ var typeDefs69 = `
     url: String!
   }
 `;
-var definition67 = `
+var definition68 = `
   markPetAsLost(petId: ID!, lastSeenLocation: PetLastSeenLocationInput!, lastSeenDate: String!, notes: String, contactPhone: String): MarkPetAsLostResult!
 `;
-var resolver67 = {
+var resolver68 = {
   /**
    * Crea el reporte de perdida con los datos y fotos de la mascota, la marca `lost` y liga los dos.
    * El reporte sale por `createAnimalReport` (mismo slug, ciudad, validaciones, alerta de zona y
@@ -54450,21 +54635,21 @@ var resolver67 = {
     }
   }
 };
-var markPetAsLost_default = { typeDefs: typeDefs69, definition: definition67, resolver: resolver67 };
+var markPetAsLost_default = { typeDefs: typeDefs70, definition: definition68, resolver: resolver68 };
 
 // graphql/customs/mutations/pet/card/markPetAsFound.ts
 var import_graphql11 = require("graphql");
 var BACK_HOME_STATUS = "in_family";
-var typeDefs70 = `
+var typeDefs71 = `
   type MarkPetAsFoundResult {
     petId: ID!
     reportId: ID
   }
 `;
-var definition68 = `
+var definition69 = `
   markPetAsFound(petId: ID!): MarkPetAsFoundResult!
 `;
-var resolver68 = {
+var resolver69 = {
   /** La mascota vuelve a `active` y su reporte se cierra con una bitácora "En familia". */
   markPetAsFound: async (_root, { petId }, context) => {
     try {
@@ -54521,22 +54706,22 @@ var resolver68 = {
     }
   }
 };
-var markPetAsFound_default = { typeDefs: typeDefs70, definition: definition68, resolver: resolver68 };
+var markPetAsFound_default = { typeDefs: typeDefs71, definition: definition69, resolver: resolver69 };
 
 // graphql/customs/mutations/pet/card/addPetFamilyMember.ts
 var import_graphql12 = require("graphql");
 var PET_FAMILY_USER_NOT_FOUND = "PET_FAMILY_USER_NOT_FOUND";
-var typeDefs71 = `
+var typeDefs72 = `
   type PetFamilyMemberResult {
     id: ID!
     role: String!
     userName: String!
   }
 `;
-var definition69 = `
+var definition70 = `
   addPetFamilyMember(petId: ID!, email: String!): PetFamilyMemberResult!
 `;
-var resolver69 = {
+var resolver70 = {
   /**
    * El dueño principal agrega a un familiar por correo: nadie puede leer el `id` de otro `User`,
    * así que la búsqueda va con sudo y solo devuelve el nombre.
@@ -54577,13 +54762,13 @@ var resolver69 = {
     }
   }
 };
-var addPetFamilyMember_default = { typeDefs: typeDefs71, definition: definition69, resolver: resolver69 };
+var addPetFamilyMember_default = { typeDefs: typeDefs72, definition: definition70, resolver: resolver70 };
 
 // graphql/customs/mutations/pet/card/registerPetFamilyMember.ts
 var import_graphql13 = require("graphql");
 var EMAIL_PATTERN6 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var MIN_PASSWORD_LENGTH = 8;
-var typeDefs72 = `
+var typeDefs73 = `
   input RegisterPetFamilyMemberInput {
     name: String!
     lastName: String
@@ -54599,13 +54784,13 @@ var typeDefs72 = `
     createdAccount: Boolean!
   }
 `;
-var definition70 = `
+var definition71 = `
   registerPetFamilyMember(petId: ID!, input: RegisterPetFamilyMemberInput!): RegisterPetFamilyMemberResult!
 `;
 function displayName2(user) {
   return [user?.name, user?.lastName].filter(Boolean).join(" ").trim();
 }
-var resolver70 = {
+var resolver71 = {
   /**
    * El dueño principal registra a un familiar que aún no tiene cuenta: crea la cuenta con la
    * contraseña que él elige, lo agrega como `family` y le manda un correo que le dice que esa
@@ -54686,7 +54871,7 @@ var resolver70 = {
     }
   }
 };
-var registerPetFamilyMember_default = { typeDefs: typeDefs72, definition: definition70, resolver: resolver70 };
+var registerPetFamilyMember_default = { typeDefs: typeDefs73, definition: definition71, resolver: resolver71 };
 
 // utils/pet/petReminders.ts
 function reminderUrl(reminder) {
@@ -54846,7 +55031,7 @@ async function sendReminderNotification(context, reminder) {
 
 // graphql/customs/mutations/pet/card/sendDuePetReminders.ts
 var MAX_PER_RUN = 500;
-var typeDefs73 = `
+var typeDefs74 = `
   type SendDuePetRemindersResult {
     success: Boolean!
     message: String!
@@ -54855,11 +55040,11 @@ var typeDefs73 = `
     failed: Int!
   }
 `;
-var definition71 = `
+var definition72 = `
   sendDuePetReminders(secret: String!): SendDuePetRemindersResult!
 `;
 var empty3 = { processed: 0, sent: 0, failed: 0 };
-var resolver71 = {
+var resolver72 = {
   /**
    * Manda los `PetReminder` pendientes cuya fecha de aviso (`dueDate - notifyDaysBefore`) ya llegó
    * (hoy en CDMX o antes). La llama un cron diario (.github/workflows/send-pet-reminders.yml) con
@@ -54925,12 +55110,12 @@ var resolver71 = {
     }
   }
 };
-var sendDuePetReminders_default = { typeDefs: typeDefs73, definition: definition71, resolver: resolver71 };
+var sendDuePetReminders_default = { typeDefs: typeDefs74, definition: definition72, resolver: resolver72 };
 
 // graphql/customs/mutations/pet/card/petTransfer.ts
 var import_crypto24 = require("crypto");
 var import_graphql14 = require("graphql");
-var typeDefs74 = `
+var typeDefs75 = `
   type PetTransferCodeResult {
     success: Boolean!
     message: String!
@@ -54958,7 +55143,7 @@ var typeDefs74 = `
     petId: ID
   }
 `;
-var definition72 = `
+var definition73 = `
   createPetTransferCode(petId: ID!, message: String): PetTransferCodeResult!
   cancelPetTransferCode(transferId: ID!): PetTransferCodeResult!
   previewPetTransferCode(code: String!): PetTransferPreview!
@@ -55038,9 +55223,9 @@ async function loadRedeemable(context, rawCode, userId) {
 function displayName3(user) {
   return [user?.name, user?.lastName].filter(Boolean).join(" ").trim();
 }
-var resolver72 = {
+var resolver73 = {
   createPetTransferCode: async (_root, { petId, message }, context) => {
-    const fail21 = (text140) => ({ success: false, message: text140, transfer: null });
+    const fail21 = (text141) => ({ success: false, message: text141, transfer: null });
     try {
       const { userId, pet, organization } = await requireGiver(context, petId);
       if (pet.status !== PET_STATUS.ACTIVE) {
@@ -55092,7 +55277,7 @@ var resolver72 = {
     }
   },
   cancelPetTransferCode: async (_root, { transferId }, context) => {
-    const fail21 = (text140) => ({ success: false, message: text140, transfer: null });
+    const fail21 = (text141) => ({ success: false, message: text141, transfer: null });
     try {
       const prisma = prismaOf12(context);
       const transfer = await prisma.petTransfer.findUnique({ where: { id: transferId } });
@@ -55168,7 +55353,7 @@ var resolver72 = {
     }
   },
   redeemPetTransferCode: async (_root, { code }, context) => {
-    const fail21 = (text140) => ({ success: false, message: text140, petId: null });
+    const fail21 = (text141) => ({ success: false, message: text141, petId: null });
     try {
       const userId = getSessionUserId(context.session);
       if (!userId) return fail21("Inicia sesi\xF3n para recibir a la mascota.");
@@ -55241,7 +55426,7 @@ var resolver72 = {
     }
   }
 };
-var petTransfer_default = { typeDefs: typeDefs74, definition: definition72, resolver: resolver72 };
+var petTransfer_default = { typeDefs: typeDefs75, definition: definition73, resolver: resolver73 };
 
 // graphql/customs/mutations/pet/card/index.ts
 var petCardMutations = {
@@ -55613,11 +55798,11 @@ async function sendZoneAlertsIfDue(context, eventId, now = /* @__PURE__ */ new D
 }
 
 // graphql/customs/mutations/pet/events/submitPetEvent.ts
-var typeDefs75 = ``;
-var definition73 = `
+var typeDefs76 = ``;
+var definition74 = `
   submitPetEvent(input: PetEventInput!): PetEventMutationResult!
 `;
-var resolver73 = {
+var resolver74 = {
   /**
    * Publica un evento con sus fechas. Si no lo manda un admin queda «En revisión» y se avisa a los
    * admins; un admin lo publica directo (y avisa a la zona si la fecha está cerca). Las fotos se
@@ -55675,7 +55860,7 @@ var resolver73 = {
     }
   }
 };
-var submitPetEvent_default = { typeDefs: typeDefs75, definition: definition73, resolver: resolver73 };
+var submitPetEvent_default = { typeDefs: typeDefs76, definition: definition74, resolver: resolver74 };
 
 // utils/seo/indexNow.ts
 var DEFAULT_KEY = "6973631b0c498ed8f41a79e2d4c9211f";
@@ -55730,11 +55915,11 @@ async function submitPetEventToIndexNow(context, eventId) {
 }
 
 // graphql/customs/mutations/pet/events/updateMyPetEvent.ts
-var typeDefs76 = ``;
-var definition74 = `
+var typeDefs77 = ``;
+var definition75 = `
   updateMyPetEvent(id: ID!, input: PetEventInput!): PetEventMutationResult!
 `;
-var resolver74 = {
+var resolver75 = {
   /**
    * Edita un evento propio (el formulario completo, con todas sus fechas). Si quien edita no es
    * admin y el evento estaba publicado o rechazado, vuelve a «En revisión». Si cambiaron las fechas
@@ -55843,14 +56028,14 @@ var resolver74 = {
     }
   }
 };
-var updateMyPetEvent_default = { typeDefs: typeDefs76, definition: definition74, resolver: resolver74 };
+var updateMyPetEvent_default = { typeDefs: typeDefs77, definition: definition75, resolver: resolver75 };
 
 // graphql/customs/mutations/pet/events/cancelPetEvent.ts
-var typeDefs77 = ``;
-var definition75 = `
+var typeDefs78 = ``;
+var definition76 = `
   cancelPetEvent(id: ID!, reason: String): PetEventMutationResult!
 `;
-var resolver75 = {
+var resolver76 = {
   /**
    * Cancela un evento (quien lo publicó o un admin). Si llegó a publicarse, la ficha sigue visible
    * con el aviso de cancelado y se avisa a quienes marcaron «Me interesa» o «Asistiré».
@@ -55898,10 +56083,10 @@ var resolver75 = {
     }
   }
 };
-var cancelPetEvent_default = { typeDefs: typeDefs77, definition: definition75, resolver: resolver75 };
+var cancelPetEvent_default = { typeDefs: typeDefs78, definition: definition76, resolver: resolver76 };
 
 // graphql/customs/mutations/pet/events/setPetEventInterest.ts
-var typeDefs78 = `
+var typeDefs79 = `
   type PetEventInterestResult {
     success: Boolean!
     message: String!
@@ -55912,7 +56097,7 @@ var typeDefs78 = `
     isFull: Boolean!
   }
 `;
-var definition76 = `
+var definition77 = `
   setPetEventInterest(eventId: ID!, kind: String): PetEventInterestResult!
 `;
 var KINDS2 = new Set(Object.values(PET_EVENT_INTEREST_KIND));
@@ -55928,7 +56113,7 @@ async function counts(prisma, eventId, capacity) {
     isFull: capacity ? goingCount >= capacity : false
   };
 }
-var resolver76 = {
+var resolver77 = {
   /**
    * «Me interesa» (`interested`), «Asistiré» (`going`) o quitarlo (`kind: null`). Con cupo,
    * «Asistiré» se cierra cuando ya hay tantas personas como lugares; «Me interesa» siempre se puede.
@@ -55992,17 +56177,17 @@ var resolver76 = {
     }
   }
 };
-var setPetEventInterest_default = { typeDefs: typeDefs78, definition: definition76, resolver: resolver76 };
+var setPetEventInterest_default = { typeDefs: typeDefs79, definition: definition77, resolver: resolver77 };
 
 // graphql/customs/mutations/pet/events/recordPetEventView.ts
-var typeDefs79 = `
+var typeDefs80 = `
   type PetEventViewResult {
     "Si esta visita sum\xF3. No suman quien lo public\xF3, los admins, los bots ni repetir en 30 min."
     counted: Boolean!
     viewsCount: Int!
   }
 `;
-var definition77 = `
+var definition78 = `
   recordPetEventView(eventId: ID!): PetEventViewResult!
 `;
 var firstVisit3 = createDeduper(PET_EVENT_VIEW_DEDUPE_MS);
@@ -56015,7 +56200,7 @@ function isPublic(event) {
   if (event.status === PET_EVENT_STATUS.APPROVED) return true;
   return event.status === PET_EVENT_STATUS.CANCELLED && Boolean(event.approvedAt);
 }
-var resolver77 = {
+var resolver78 = {
   /**
    * La web la llama una vez al abrir la ficha y muestra el total que devuelve. Nunca falla hacia
    * afuera: si algo sale mal responde `counted: false` y la ficha se queda con el número que tenía.
@@ -56046,14 +56231,14 @@ var resolver77 = {
     }
   }
 };
-var recordPetEventView_default = { typeDefs: typeDefs79, definition: definition77, resolver: resolver77 };
+var recordPetEventView_default = { typeDefs: typeDefs80, definition: definition78, resolver: resolver78 };
 
 // graphql/customs/mutations/pet/events/reviewPetEvent.ts
-var typeDefs80 = ``;
-var definition78 = `
+var typeDefs81 = ``;
+var definition79 = `
   reviewPetEvent(id: ID!, approved: Boolean!, note: String): PetEventMutationResult!
 `;
-var resolver78 = {
+var resolver79 = {
   /**
    * Operaciones → Kadesh Pet → Eventos. Aprobar publica el evento, avisa a quien lo publicó y, si
    * su próxima fecha está a 14 días o menos, a la zona (si no, el cron avisa cuando falten 14).
@@ -56151,14 +56336,14 @@ var resolver78 = {
     }
   }
 };
-var reviewPetEvent_default = { typeDefs: typeDefs80, definition: definition78, resolver: resolver78 };
+var reviewPetEvent_default = { typeDefs: typeDefs81, definition: definition79, resolver: resolver79 };
 
 // graphql/customs/mutations/pet/events/sendPetEventNotifications.ts
 var MAX_REMINDERS_PER_RUN2 = 500;
 var MAX_ZONE_EVENTS_PER_RUN = 50;
 var HOUR_MS2 = 60 * 60 * 1e3;
 var DAY_MS9 = 24 * HOUR_MS2;
-var typeDefs81 = `
+var typeDefs82 = `
   type SendPetEventNotificationsResult {
     success: Boolean!
     message: String!
@@ -56170,7 +56355,7 @@ var typeDefs81 = `
     zoneRecipients: Int!
   }
 `;
-var definition79 = `
+var definition80 = `
   sendPetEventNotifications(secret: String!): SendPetEventNotificationsResult!
 `;
 async function sendReminders(context, now) {
@@ -56258,7 +56443,7 @@ async function sendDueZoneAlerts(context, now) {
   }
   return { events, recipients };
 }
-var resolver79 = {
+var resolver80 = {
   /**
    * La llama cada hora .github/workflows/send-pet-event-notifications.yml con `CRON_SECRET`:
    * (a) recordatorios de fechas que empiezan en las próximas 24 h, una vez por fecha y persona;
@@ -56289,13 +56474,13 @@ var resolver79 = {
     }
   }
 };
-var sendPetEventNotifications_default = { typeDefs: typeDefs81, definition: definition79, resolver: resolver79 };
+var sendPetEventNotifications_default = { typeDefs: typeDefs82, definition: definition80, resolver: resolver80 };
 
 // graphql/customs/mutations/pet/events/backfillAlertRegions.ts
 var NOMINATIM_GAP_MS = 1100;
 var DEFAULT_LIMIT = 40;
 var MAX_LIMIT = 100;
-var typeDefs82 = `
+var typeDefs83 = `
   type BackfillAlertRegionsResult {
     success: Boolean!
     message: String!
@@ -56304,11 +56489,11 @@ var typeDefs82 = `
     remaining: Int!
   }
 `;
-var definition80 = `
+var definition81 = `
   backfillAlertRegions(limit: Int): BackfillAlertRegionsResult!
 `;
 var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-var resolver80 = {
+var resolver81 = {
   /**
    * Una vez, después de desplegar los eventos: llena `alertCity` / `alertStateCode` de quienes ya
    * tenían zona de alertas (desde ahora se llenan solos al guardar la zona). Solo admins. Se corre
@@ -56357,7 +56542,7 @@ var resolver80 = {
     }
   }
 };
-var backfillAlertRegions_default = { typeDefs: typeDefs82, definition: definition80, resolver: resolver80 };
+var backfillAlertRegions_default = { typeDefs: typeDefs83, definition: definition81, resolver: resolver81 };
 
 // graphql/customs/mutations/pet/events/index.ts
 var petEventMutations = {
@@ -56398,7 +56583,7 @@ var events_default = petEventMutations;
 // graphql/customs/mutations/pet/ads/recordAdEvents.ts
 var import_client2 = require("@prisma/client");
 var import_node_crypto = require("node:crypto");
-var typeDefs83 = `
+var typeDefs84 = `
   enum AdEventType {
     IMPRESSION
     CLICK
@@ -56416,7 +56601,7 @@ var typeDefs83 = `
     accepted: Int!
   }
 `;
-var definition81 = `
+var definition82 = `
   recordAdEvents(events: [AdEventInput!]!): RecordAdEventsResult!
 `;
 var firstTime = createDeduper(AD_EVENT_DEDUPE_MS);
@@ -56429,7 +56614,7 @@ function visitorKey4(context) {
 function newId2() {
   return `c${(0, import_node_crypto.randomBytes)(12).toString("hex")}`;
 }
-var resolver81 = {
+var resolver82 = {
   /**
    * Impressions (the card was at least half on screen for 1 s) and clicks, sent in batches by the
    * web every 10 s and by the app when the screen closes. One SQL statement per batch. Never fails
@@ -56481,20 +56666,20 @@ var resolver81 = {
     }
   }
 };
-var recordAdEvents_default = { typeDefs: typeDefs83, definition: definition81, resolver: resolver81 };
+var recordAdEvents_default = { typeDefs: typeDefs84, definition: definition82, resolver: resolver82 };
 
 // graphql/customs/mutations/pet/ads/expireAds.ts
-var typeDefs84 = `
+var typeDefs85 = `
   type ExpireAdsResult {
     success: Boolean!
     message: String!
     ended: Int!
   }
 `;
-var definition82 = `
+var definition83 = `
   expireAds(secret: String!): ExpireAdsResult!
 `;
-var resolver82 = {
+var resolver83 = {
   /**
    * Cron (GitHub Actions, every hour with `expireStoreOrders`): marks as ended the active and
    * paused ads whose end date passed. The public list already filters by date; this only keeps the
@@ -56519,7 +56704,7 @@ var resolver82 = {
     return { success: true, message: `Terminados: ${result6.count}.`, ended: result6.count };
   }
 };
-var expireAds_default = { typeDefs: typeDefs84, definition: definition82, resolver: resolver82 };
+var expireAds_default = { typeDefs: typeDefs85, definition: definition83, resolver: resolver83 };
 
 // graphql/customs/mutations/pet/ads/index.ts
 var adMutations = {
@@ -56539,15 +56724,15 @@ var adMutations = {
 var ads_default = adMutations;
 
 // graphql/customs/mutations/pet/rescue/activateRescueOrganization.ts
-var typeDefs85 = ``;
-var definition83 = `
+var typeDefs86 = ``;
+var definition84 = `
   activateRescueOrganization(input: RescueOrganizationCreateInput!): RescueOrganizationResult!
 `;
 var TYPE_LABEL2 = Object.fromEntries(RESCUE_ORG_TYPE_OPTIONS.map((option) => [option.value, option.label]));
 function failure2(message) {
   return { success: false, message, organization: null };
 }
-var resolver83 = {
+var resolver84 = {
   /**
    * Activa un espacio de rescate: crea la organización «En revisión» con quien llama como admin y
    * avisa a los admins de Kadesh para validarla por WhatsApp. El logo y la portada se suben
@@ -56625,7 +56810,7 @@ var resolver83 = {
     }
   }
 };
-var activateRescueOrganization_default = { typeDefs: typeDefs85, definition: definition83, resolver: resolver83 };
+var activateRescueOrganization_default = { typeDefs: typeDefs86, definition: definition84, resolver: resolver84 };
 
 // graphql/customs/mutations/pet/rescue/rescueMembers.ts
 var import_graphql15 = require("graphql");
@@ -56685,8 +56870,8 @@ async function countRescueAdmins(context, organizationId) {
 }
 
 // graphql/customs/mutations/pet/rescue/rescueMembers.ts
-var typeDefs86 = ``;
-var definition84 = `
+var typeDefs87 = ``;
+var definition85 = `
   addRescueOrganizationMember(organizationId: ID!, email: String!, role: String!): RescueMemberResult!
   setRescueOrganizationMemberRole(memberId: ID!, role: String!): RescueMemberResult!
   removeRescueOrganizationMember(memberId: ID!): RescueMemberResult!
@@ -56705,7 +56890,7 @@ async function loadMember(context, memberId) {
     query: "id role user { id } organization { id name }"
   });
 }
-var resolver84 = {
+var resolver85 = {
   addRescueOrganizationMember: async (_root, { organizationId, email, role }, context) => {
     try {
       const { organization } = await requireRescueRole(context, organizationId, [RESCUE_MEMBER_ROLE.ADMIN]);
@@ -56841,7 +57026,7 @@ var resolver84 = {
     }
   }
 };
-var rescueMembers_default = { typeDefs: typeDefs86, definition: definition84, resolver: resolver84 };
+var rescueMembers_default = { typeDefs: typeDefs87, definition: definition85, resolver: resolver85 };
 
 // graphql/customs/mutations/pet/rescue/rescuePets.ts
 var import_graphql16 = require("graphql");
@@ -56851,7 +57036,7 @@ var STATUS_LABEL2 = {
   rescued: "Rescatado"
 };
 var RESCUE_ADOPTER_NOT_FOUND = "RESCUE_ADOPTER_NOT_FOUND";
-var typeDefs87 = `
+var typeDefs88 = `
   type RescuePetResult {
     success: Boolean!
     message: String!
@@ -56879,7 +57064,7 @@ var typeDefs87 = `
     adopterName: String
   }
 `;
-var definition85 = `
+var definition86 = `
   convertAnimalToPet(animalId: ID!, organizationId: ID): RescuePetResult!
   "status: in_adoption | rescued. location es obligatoria si la ficha a\xFAn no tiene reporte."
   publishRescuePet(petId: ID!, status: String!, location: PetLastSeenLocationInput, notes: String): PublishRescuePetResult!
@@ -56901,7 +57086,7 @@ async function loadRescuePet(context, petId) {
   if (!pet.organization) throw new import_graphql16.GraphQLError("Esta mascota no es ficha de un espacio de rescate.");
   return pet;
 }
-var resolver85 = {
+var resolver86 = {
   convertAnimalToPet: async (_root, { animalId, organizationId }, context) => {
     const fail21 = (message) => ({ success: false, message, petId: null, organizationId: null });
     try {
@@ -57149,7 +57334,7 @@ var resolver85 = {
     }
   }
 };
-var rescuePets_default = { typeDefs: typeDefs87, definition: definition85, resolver: resolver85 };
+var rescuePets_default = { typeDefs: typeDefs88, definition: definition86, resolver: resolver86 };
 
 // graphql/customs/mutations/pet/rescue/index.ts
 var rescueMutations = {
@@ -57173,7 +57358,7 @@ var rescueMutations = {
 var rescue_default = rescueMutations;
 
 // graphql/customs/mutations/unsubscribeBlog.ts
-var typeDefs88 = `
+var typeDefs89 = `
   type UnsubscribeBlogResult {
     success: Boolean!
     message: String!
@@ -57183,10 +57368,10 @@ var typeDefs88 = `
     unsubscribeBlog(email: String!, product: String!): UnsubscribeBlogResult!
   }
 `;
-var definition86 = `
+var definition87 = `
   unsubscribeBlog(email: String!, product: String!): UnsubscribeBlogResult!
 `;
-var resolver86 = {
+var resolver87 = {
   /**
    * Desactiva (`active: false`) la suscripción al blog de un producto. Cada front manda su
    * propio `product`, así que quien se da de baja del blog de Pet sigue en el de SaaS.
@@ -57237,10 +57422,10 @@ var resolver86 = {
     }
   }
 };
-var unsubscribeBlog_default = { typeDefs: typeDefs88, definition: definition86, resolver: resolver86 };
+var unsubscribeBlog_default = { typeDefs: typeDefs89, definition: definition87, resolver: resolver87 };
 
 // graphql/customs/mutations/publishScheduledPosts.ts
-var typeDefs89 = `
+var typeDefs90 = `
   type PublishScheduledPostsResult {
     success: Boolean!
     message: String!
@@ -57251,10 +57436,10 @@ var typeDefs89 = `
     publishScheduledPosts(secret: String!): PublishScheduledPostsResult!
   }
 `;
-var definition87 = `
+var definition88 = `
   publishScheduledPosts(secret: String!): PublishScheduledPostsResult!
 `;
-var resolver87 = {
+var resolver88 = {
   /**
    * Pensada para un cron externo, no para un usuario logueado: se autoriza con `CRON_SECRET`, no
    * con sesión/rol. Hoy no la llama ningún cron (el de GitHub Actions se quitó el 2026-11-12, ver
@@ -57303,10 +57488,10 @@ var resolver87 = {
     }
   }
 };
-var publishScheduledPosts_default = { typeDefs: typeDefs89, definition: definition87, resolver: resolver87 };
+var publishScheduledPosts_default = { typeDefs: typeDefs90, definition: definition88, resolver: resolver88 };
 
 // graphql/customs/mutations/upsertDraftSystemRelease.ts
-var typeDefs90 = `
+var typeDefs91 = `
   type UpsertDraftSystemReleaseResult {
     success: Boolean!
     message: String!
@@ -57317,7 +57502,7 @@ var typeDefs90 = `
     upsertDraftSystemRelease(secret: String!, product: String!, entry: String!): UpsertDraftSystemReleaseResult!
   }
 `;
-var definition88 = `
+var definition89 = `
   upsertDraftSystemRelease(secret: String!, product: String!, entry: String!): UpsertDraftSystemReleaseResult!
 `;
 var ALLOWED_PRODUCTS = [PRODUCT.PET, PRODUCT.SAAS];
@@ -57326,7 +57511,7 @@ function todayPlaceholderVersion() {
   const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   return `Borrador ${today}`;
 }
-var resolver88 = {
+var resolver89 = {
   /**
    * Pensada para el CI de kadesh-landing / kadesh-business (GitHub Actions en esos repos,
    * no en este), no para un usuario logueado: se autoriza con `SYSTEM_RELEASE_SECRET`, no con
@@ -57394,7 +57579,7 @@ var resolver88 = {
     }
   }
 };
-var upsertDraftSystemRelease_default = { typeDefs: typeDefs90, definition: definition88, resolver: resolver88 };
+var upsertDraftSystemRelease_default = { typeDefs: typeDefs91, definition: definition89, resolver: resolver89 };
 
 // utils/whatsapp/friendlyError.ts
 function cleanMessage2(raw) {
@@ -57489,7 +57674,7 @@ function denyCompanyWhatsappUseMessage(session2) {
 }
 
 // graphql/customs/mutations/whatsapp/updateCompanyWhatsappSettings.ts
-var typeDefs91 = `
+var typeDefs92 = `
   input UpdateCompanyWhatsappSettingsInput {
     companyId: ID!
     phoneNumberId: String
@@ -57513,7 +57698,7 @@ var typeDefs91 = `
     updateCompanyWhatsappSettings(input: UpdateCompanyWhatsappSettingsInput!): UpdateCompanyWhatsappSettingsResult!
   }
 `;
-var definition89 = `
+var definition90 = `
   updateCompanyWhatsappSettings(input: UpdateCompanyWhatsappSettingsInput!): UpdateCompanyWhatsappSettingsResult!
 `;
 var SETTINGS_QUERY2 = "id whatsappPhoneNumberId whatsappBusinessAccountId whatsappDisplayPhoneNumber whatsappTokenPreview whatsappAppSecretEncrypted whatsappConnectedAt";
@@ -57529,7 +57714,7 @@ function toResult6(success, message, company) {
     connectedAt: company?.whatsappConnectedAt ?? null
   };
 }
-var resolver89 = {
+var resolver90 = {
   updateCompanyWhatsappSettings: async (_root, { input }, context) => {
     const session2 = context.session;
     if (!canManageCompanyWhatsapp(session2, input.companyId)) {
@@ -57633,7 +57818,7 @@ var resolver89 = {
     return toResult6(true, "Configuraci\xF3n de WhatsApp guardada", updated);
   }
 };
-var updateCompanyWhatsappSettings_default = { typeDefs: typeDefs91, definition: definition89, resolver: resolver89 };
+var updateCompanyWhatsappSettings_default = { typeDefs: typeDefs92, definition: definition90, resolver: resolver90 };
 
 // utils/whatsapp/templateStatus.ts
 var TEMPLATE_STATUS_MAP = {
@@ -57767,7 +57952,7 @@ async function ensureOutreachTemplate(company, context) {
 }
 
 // graphql/customs/mutations/whatsapp/testCompanyWhatsappConnection.ts
-var typeDefs92 = `
+var typeDefs93 = `
   type TestCompanyWhatsappConnectionResult {
     success: Boolean!
     message: String!
@@ -57781,10 +57966,10 @@ var typeDefs92 = `
     testCompanyWhatsappConnection(companyId: ID!): TestCompanyWhatsappConnectionResult!
   }
 `;
-var definition90 = `
+var definition91 = `
   testCompanyWhatsappConnection(companyId: ID!): TestCompanyWhatsappConnectionResult!
 `;
-var resolver90 = {
+var resolver91 = {
   testCompanyWhatsappConnection: async (_root, { companyId }, context) => {
     const session2 = context.session;
     if (!canManageCompanyWhatsapp(session2, companyId)) {
@@ -57829,14 +58014,14 @@ var resolver90 = {
     }
   }
 };
-var testCompanyWhatsappConnection_default = { typeDefs: typeDefs92, definition: definition90, resolver: resolver90 };
+var testCompanyWhatsappConnection_default = { typeDefs: typeDefs93, definition: definition91, resolver: resolver91 };
 
 // graphql/customs/mutations/whatsapp/target.ts
 function normalizeWhatsAppDigits(raw) {
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return null;
-  if (digits.length === 10) return `52${digits}`;
-  return digits;
+  const digits2 = raw.replace(/\D/g, "");
+  if (!digits2) return null;
+  if (digits2.length === 10) return `52${digits2}`;
+  return digits2;
 }
 async function resolveWhatsAppTarget({ businessLeadId, teamMemberId, phone }, context) {
   const session2 = context.session;
@@ -57942,7 +58127,7 @@ async function resolveWhatsAppTarget({ businessLeadId, teamMemberId, phone }, co
 }
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMessage.ts
-var typeDefs93 = `
+var typeDefs94 = `
   type SendWhatsAppMessageResult {
     success: Boolean!
     message: String!
@@ -57953,10 +58138,10 @@ var typeDefs93 = `
     sendWhatsAppMessage(businessLeadId: ID, teamMemberId: ID, phone: String, body: String!): SendWhatsAppMessageResult!
   }
 `;
-var definition91 = `
+var definition92 = `
   sendWhatsAppMessage(businessLeadId: ID, teamMemberId: ID, phone: String, body: String!): SendWhatsAppMessageResult!
 `;
-var resolver91 = {
+var resolver92 = {
   sendWhatsAppMessage: async (_root, {
     businessLeadId,
     teamMemberId,
@@ -58017,7 +58202,7 @@ var resolver91 = {
     }
   }
 };
-var sendWhatsAppMessage_default = { typeDefs: typeDefs93, definition: definition91, resolver: resolver91 };
+var sendWhatsAppMessage_default = { typeDefs: typeDefs94, definition: definition92, resolver: resolver92 };
 
 // utils/whatsapp/parseChatExport.ts
 var IOS_LINE = /^\[(\d{1,2})\/(\d{1,2})\/(\d{2,4}),\s*(\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AaPp]\.?\s?[Mm]\.?)?)\]\s*([^:]+):\s?(.*)$/;
@@ -58058,8 +58243,8 @@ function detectDateOrder(lines, now = Date.now()) {
   if (lines.some((l) => l.d2 > 12)) return "mdy";
   return orderPenalty(lines, "mdy", now) < orderPenalty(lines, "dmy", now) ? "mdy" : "dmy";
 }
-function parseWhatsAppChatExport(text140) {
-  const lines = text140.split(/\r?\n/);
+function parseWhatsAppChatExport(text141) {
+  const lines = text141.split(/\r?\n/);
   const raw = [];
   for (const rawLine of lines) {
     const line = rawLine.replace(/^‎/, "");
@@ -58106,7 +58291,7 @@ function distinctSenders(messages) {
 
 // graphql/customs/mutations/whatsapp/importWhatsAppChatExport.ts
 var DEDUPE_LOOKBACK = 5e3;
-var typeDefs94 = `
+var typeDefs95 = `
   type ImportWhatsAppChatExportResult {
     success: Boolean!
     message: String!
@@ -58123,7 +58308,7 @@ var typeDefs94 = `
     ): ImportWhatsAppChatExportResult!
   }
 `;
-var definition92 = `
+var definition93 = `
   importWhatsAppChatExport(
     businessLeadId: ID!
     fileName: String
@@ -58134,7 +58319,7 @@ var definition92 = `
 function toResult7(success, message, imported = 0, skippedDuplicates = 0) {
   return { success, message, imported, skippedDuplicates };
 }
-var resolver92 = {
+var resolver93 = {
   importWhatsAppChatExport: async (_root, {
     businessLeadId,
     content,
@@ -58220,7 +58405,7 @@ var resolver92 = {
     );
   }
 };
-var importWhatsAppChatExport_default = { typeDefs: typeDefs94, definition: definition92, resolver: resolver92 };
+var importWhatsAppChatExport_default = { typeDefs: typeDefs95, definition: definition93, resolver: resolver93 };
 
 // utils/whatsapp/templatePayload.ts
 var TEMPLATE_CONFIGS = {
@@ -58281,7 +58466,7 @@ function buildTemplatePayload({
         // `parameters: []` with "number of parameters does not match".
         ...clean9.length > 0 ? {
           components: [
-            { type: "body", parameters: clean9.map((text140) => ({ type: "text", text: text140 })) }
+            { type: "body", parameters: clean9.map((text141) => ({ type: "text", text: text141 })) }
           ]
         } : {}
       }
@@ -58316,7 +58501,7 @@ function buildTemplatePayload({
   if (clean8.length > 0) {
     components.push({
       type: "body",
-      parameters: clean8.map((text140) => ({ type: "text", text: text140 }))
+      parameters: clean8.map((text141) => ({ type: "text", text: text141 }))
     });
   }
   return {
@@ -58444,7 +58629,7 @@ async function markLeadContacted(context, { leadId, companyId }) {
 }
 
 // graphql/customs/mutations/whatsapp/startWhatsAppConversation.ts
-var typeDefs95 = `
+var typeDefs96 = `
   type StartWhatsAppConversationResult {
     success: Boolean!
     message: String!
@@ -58458,7 +58643,7 @@ var typeDefs95 = `
     startWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String, templateName: String, templateLanguage: String, templateParams: [String!]): StartWhatsAppConversationResult!
   }
 `;
-var definition93 = `
+var definition94 = `
   startWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String, templateName: String, templateLanguage: String, templateParams: [String!]): StartWhatsAppConversationResult!
 `;
 function toResult9(success, message, status = null) {
@@ -58476,7 +58661,7 @@ function renderTemplateBody(bodyText, params) {
     return value2 === void 0 ? match : value2;
   });
 }
-var resolver93 = {
+var resolver94 = {
   startWhatsAppConversation: async (_root, {
     businessLeadId,
     teamMemberId,
@@ -58623,7 +58808,7 @@ var resolver93 = {
     }
   }
 };
-var startWhatsAppConversation_default = { typeDefs: typeDefs95, definition: definition93, resolver: resolver93 };
+var startWhatsAppConversation_default = { typeDefs: typeDefs96, definition: definition94, resolver: resolver94 };
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMediaMessage.ts
 var import_crypto25 = __toESM(require("crypto"));
@@ -58714,7 +58899,7 @@ async function getSignedStorageUrl({
 }
 
 // graphql/customs/mutations/whatsapp/sendWhatsAppMediaMessage.ts
-var typeDefs96 = `
+var typeDefs97 = `
   type SendWhatsAppMediaMessageResult {
     success: Boolean!
     message: String!
@@ -58725,7 +58910,7 @@ var typeDefs96 = `
     sendWhatsAppMediaMessage(businessLeadId: ID, teamMemberId: ID, phone: String, media: Upload!, caption: String): SendWhatsAppMediaMessageResult!
   }
 `;
-var definition94 = `
+var definition95 = `
   sendWhatsAppMediaMessage(businessLeadId: ID, teamMemberId: ID, phone: String, media: Upload!, caption: String): SendWhatsAppMediaMessageResult!
 `;
 async function streamToBuffer(stream) {
@@ -58738,7 +58923,7 @@ async function streamToBuffer(stream) {
 function toResult10(success, message, messageId = null) {
   return { success, message, messageId };
 }
-var resolver94 = {
+var resolver95 = {
   sendWhatsAppMediaMessage: async (_root, {
     businessLeadId,
     teamMemberId,
@@ -58822,10 +59007,10 @@ var resolver94 = {
     }
   }
 };
-var sendWhatsAppMediaMessage_default = { typeDefs: typeDefs96, definition: definition94, resolver: resolver94 };
+var sendWhatsAppMediaMessage_default = { typeDefs: typeDefs97, definition: definition95, resolver: resolver95 };
 
 // graphql/customs/mutations/whatsapp/assignWhatsAppConversation.ts
-var typeDefs97 = `
+var typeDefs98 = `
   type AssignWhatsAppConversationResult {
     success: Boolean!
     message: String!
@@ -58835,13 +59020,13 @@ var typeDefs97 = `
     assignWhatsAppConversation(businessLeadId: ID!, salesPersonId: ID): AssignWhatsAppConversationResult!
   }
 `;
-var definition95 = `
+var definition96 = `
   assignWhatsAppConversation(businessLeadId: ID!, salesPersonId: ID): AssignWhatsAppConversationResult!
 `;
 function toResult11(success, message) {
   return { success, message };
 }
-var resolver95 = {
+var resolver96 = {
   assignWhatsAppConversation: async (_root, {
     businessLeadId,
     salesPersonId
@@ -58898,23 +59083,23 @@ var resolver95 = {
     return toResult11(true, "Chat sin asignar. Solo lo ven los administradores.");
   }
 };
-var assignWhatsAppConversation_default = { typeDefs: typeDefs97, definition: definition95, resolver: resolver95 };
+var assignWhatsAppConversation_default = { typeDefs: typeDefs98, definition: definition96, resolver: resolver96 };
 
 // graphql/customs/mutations/whatsapp/deleteWhatsAppConversation.ts
-var typeDefs98 = `
+var typeDefs99 = `
   type DeleteWhatsAppConversationResult {
     success: Boolean!
     message: String!
     deletedCount: Int!
   }
 `;
-var definition96 = `
+var definition97 = `
   deleteWhatsAppConversation(businessLeadId: ID, teamMemberId: ID, phone: String): DeleteWhatsAppConversationResult!
 `;
 function toResult12(success, message, deletedCount = 0) {
   return { success, message, deletedCount };
 }
-var resolver96 = {
+var resolver97 = {
   deleteWhatsAppConversation: async (_root, {
     businessLeadId,
     teamMemberId,
@@ -58981,10 +59166,10 @@ var resolver96 = {
     );
   }
 };
-var deleteWhatsAppConversation_default = { typeDefs: typeDefs98, definition: definition96, resolver: resolver96 };
+var deleteWhatsAppConversation_default = { typeDefs: typeDefs99, definition: definition97, resolver: resolver97 };
 
 // graphql/customs/mutations/whatsapp/linkWhatsAppContactToLead.ts
-var typeDefs99 = `
+var typeDefs100 = `
   type LinkWhatsAppContactToLeadResult {
     success: Boolean!
     message: String!
@@ -58995,13 +59180,13 @@ var typeDefs99 = `
     linkWhatsAppContactToLead(businessLeadId: ID!, phone: String!): LinkWhatsAppContactToLeadResult!
   }
 `;
-var definition97 = `
+var definition98 = `
   linkWhatsAppContactToLead(businessLeadId: ID!, phone: String!): LinkWhatsAppContactToLeadResult!
 `;
 function toResult13(success, message, linked = 0) {
   return { success, message, linked };
 }
-var resolver97 = {
+var resolver98 = {
   linkWhatsAppContactToLead: async (_root, { businessLeadId, phone }, context) => {
     const session2 = context.session;
     const companyId = getSessionCompanyId(session2);
@@ -59038,7 +59223,7 @@ var resolver97 = {
     return toResult13(true, "Conversaci\xF3n enlazada al cliente", count2);
   }
 };
-var linkWhatsAppContactToLead_default = { typeDefs: typeDefs99, definition: definition97, resolver: resolver97 };
+var linkWhatsAppContactToLead_default = { typeDefs: typeDefs100, definition: definition98, resolver: resolver98 };
 
 // utils/whatsapp/webhookConfig.ts
 function getWebhookConfig() {
@@ -59051,7 +59236,7 @@ function getWebhookConfig() {
 // graphql/customs/mutations/whatsapp/discoverWhatsappAccount.ts
 var REQUIRED_SCOPES = ["whatsapp_business_messaging", "whatsapp_business_management"];
 var MIN_TOKEN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1e3;
-var typeDefs100 = `
+var typeDefs101 = `
   input DiscoverWhatsappAccountInput {
     companyId: ID!
     appId: String!
@@ -59087,7 +59272,7 @@ var typeDefs100 = `
     discoverWhatsappAccount(input: DiscoverWhatsappAccountInput!): DiscoverWhatsappAccountResult!
   }
 `;
-var definition98 = `
+var definition99 = `
   discoverWhatsappAccount(input: DiscoverWhatsappAccountInput!): DiscoverWhatsappAccountResult!
 `;
 function fail13(message, detail = null) {
@@ -59104,7 +59289,7 @@ function fail13(message, detail = null) {
     templateError: null
   };
 }
-var resolver98 = {
+var resolver99 = {
   /**
    * Descubre en vez de pedir: con App ID + App Secret + token averigua el WABA y el número
    * (`debug_token` + `/phone_numbers`), valida permisos, guarda todo cifrado, configura el
@@ -59278,7 +59463,7 @@ var resolver98 = {
     };
   }
 };
-var discoverWhatsappAccount_default = { typeDefs: typeDefs100, definition: definition98, resolver: resolver98 };
+var discoverWhatsappAccount_default = { typeDefs: typeDefs101, definition: definition99, resolver: resolver99 };
 
 // utils/googleCalendar/state.ts
 var import_jsonwebtoken2 = __toESM(require("jsonwebtoken"));
@@ -59345,7 +59530,7 @@ function denyGoogleCalendarAccessMessage(session2) {
 }
 
 // graphql/customs/mutations/googleCalendar/getGoogleCalendarAuthUrl.ts
-var typeDefs101 = `
+var typeDefs102 = `
   type GoogleCalendarAuthUrlResult {
     success: Boolean!
     message: String
@@ -59356,11 +59541,11 @@ var typeDefs101 = `
     getGoogleCalendarAuthUrl(scopeType: String!, companyId: ID): GoogleCalendarAuthUrlResult!
   }
 `;
-var definition99 = `
+var definition100 = `
   getGoogleCalendarAuthUrl(scopeType: String!, companyId: ID): GoogleCalendarAuthUrlResult!
 `;
 var fail14 = (message) => ({ success: false, message, url: null });
-var resolver99 = {
+var resolver100 = {
   getGoogleCalendarAuthUrl: async (_root, { scopeType, companyId }, context) => {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
@@ -59390,7 +59575,7 @@ var resolver99 = {
     }
   }
 };
-var getGoogleCalendarAuthUrl_default = { typeDefs: typeDefs101, definition: definition99, resolver: resolver99 };
+var getGoogleCalendarAuthUrl_default = { typeDefs: typeDefs102, definition: definition100, resolver: resolver100 };
 
 // utils/googleCalendar/calendars.ts
 async function syncCalendarList(context, accountId, calendars) {
@@ -59445,7 +59630,7 @@ async function deleteSelections(context, selectionIds) {
 }
 
 // graphql/customs/mutations/googleCalendar/connectGoogleCalendarAccount.ts
-var typeDefs102 = `
+var typeDefs103 = `
   type ConnectGoogleCalendarResult {
     success: Boolean!
     message: String!
@@ -59458,7 +59643,7 @@ var typeDefs102 = `
     connectGoogleCalendarAccount(code: String!, state: String!): ConnectGoogleCalendarResult!
   }
 `;
-var definition100 = `
+var definition101 = `
   connectGoogleCalendarAccount(code: String!, state: String!): ConnectGoogleCalendarResult!
 `;
 var fail15 = (message) => ({
@@ -59468,7 +59653,7 @@ var fail15 = (message) => ({
   googleAccountEmail: null,
   calendarsCount: null
 });
-var resolver100 = {
+var resolver101 = {
   connectGoogleCalendarAccount: async (_root, { code, state }, context) => {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
@@ -59557,10 +59742,10 @@ var resolver100 = {
     }
   }
 };
-var connectGoogleCalendarAccount_default = { typeDefs: typeDefs102, definition: definition100, resolver: resolver100 };
+var connectGoogleCalendarAccount_default = { typeDefs: typeDefs103, definition: definition101, resolver: resolver101 };
 
 // graphql/customs/mutations/googleCalendar/disconnectGoogleCalendarAccount.ts
-var typeDefs103 = `
+var typeDefs104 = `
   type GoogleCalendarActionResult {
     success: Boolean!
     message: String!
@@ -59570,10 +59755,10 @@ var typeDefs103 = `
     disconnectGoogleCalendarAccount(accountId: ID!): GoogleCalendarActionResult!
   }
 `;
-var definition101 = `
+var definition102 = `
   disconnectGoogleCalendarAccount(accountId: ID!): GoogleCalendarActionResult!
 `;
-var resolver101 = {
+var resolver102 = {
   disconnectGoogleCalendarAccount: async (_root, { accountId }, context) => {
     const sudo = context.sudo();
     const account = await sudo.query.GoogleCalendarAccount.findOne({
@@ -59609,10 +59794,10 @@ var resolver101 = {
     }
   }
 };
-var disconnectGoogleCalendarAccount_default = { typeDefs: typeDefs103, definition: definition101, resolver: resolver101 };
+var disconnectGoogleCalendarAccount_default = { typeDefs: typeDefs104, definition: definition102, resolver: resolver102 };
 
 // graphql/customs/mutations/googleCalendar/refreshGoogleCalendarList.ts
-var typeDefs104 = `
+var typeDefs105 = `
   type RefreshGoogleCalendarListResult {
     success: Boolean!
     message: String!
@@ -59623,10 +59808,10 @@ var typeDefs104 = `
     refreshGoogleCalendarList(accountId: ID!): RefreshGoogleCalendarListResult!
   }
 `;
-var definition102 = `
+var definition103 = `
   refreshGoogleCalendarList(accountId: ID!): RefreshGoogleCalendarListResult!
 `;
-var resolver102 = {
+var resolver103 = {
   refreshGoogleCalendarList: async (_root, { accountId }, context) => {
     const account = await context.sudo().query.GoogleCalendarAccount.findOne({
       where: { id: accountId },
@@ -59672,10 +59857,10 @@ var resolver102 = {
     }
   }
 };
-var refreshGoogleCalendarList_default = { typeDefs: typeDefs104, definition: definition102, resolver: resolver102 };
+var refreshGoogleCalendarList_default = { typeDefs: typeDefs105, definition: definition103, resolver: resolver103 };
 
 // graphql/customs/mutations/googleCalendar/toggleGoogleCalendarSelection.ts
-var typeDefs105 = `
+var typeDefs106 = `
   type ToggleGoogleCalendarSelectionResult {
     success: Boolean!
     message: String!
@@ -59687,10 +59872,10 @@ var typeDefs105 = `
     toggleGoogleCalendarSelection(selectionId: ID!, isSelected: Boolean!): ToggleGoogleCalendarSelectionResult!
   }
 `;
-var definition103 = `
+var definition104 = `
   toggleGoogleCalendarSelection(selectionId: ID!, isSelected: Boolean!): ToggleGoogleCalendarSelectionResult!
 `;
-var resolver103 = {
+var resolver104 = {
   toggleGoogleCalendarSelection: async (_root, { selectionId, isSelected }, context) => {
     const selection = await context.sudo().query.GoogleCalendarSelection.findOne({
       where: { id: selectionId },
@@ -59724,10 +59909,10 @@ var resolver103 = {
     };
   }
 };
-var toggleGoogleCalendarSelection_default = { typeDefs: typeDefs105, definition: definition103, resolver: resolver103 };
+var toggleGoogleCalendarSelection_default = { typeDefs: typeDefs106, definition: definition104, resolver: resolver104 };
 
 // graphql/customs/mutations/googleCalendar/setGoogleCalendarPushSettings.ts
-var typeDefs106 = `
+var typeDefs107 = `
   input GoogleCalendarPushSettingsInput {
     pushActivities: Boolean
     pushProposals: Boolean
@@ -59749,7 +59934,7 @@ var typeDefs106 = `
     setGoogleCalendarPushSettings(selectionId: ID!, settings: GoogleCalendarPushSettingsInput!): SetGoogleCalendarPushSettingsResult!
   }
 `;
-var definition104 = `
+var definition105 = `
   setGoogleCalendarPushSettings(selectionId: ID!, settings: GoogleCalendarPushSettingsInput!): SetGoogleCalendarPushSettingsResult!
 `;
 var FLAGS = ["pushActivities", "pushProposals", "pushFollowUps", "pushTasks"];
@@ -59762,7 +59947,7 @@ var fail16 = (message) => ({
   pushFollowUps: null,
   pushTasks: null
 });
-var resolver104 = {
+var resolver105 = {
   setGoogleCalendarPushSettings: async (_root, { selectionId, settings }, context) => {
     const selection = await context.sudo().query.GoogleCalendarSelection.findOne({
       where: { id: selectionId },
@@ -59797,10 +59982,10 @@ var resolver104 = {
     };
   }
 };
-var setGoogleCalendarPushSettings_default = { typeDefs: typeDefs106, definition: definition104, resolver: resolver104 };
+var setGoogleCalendarPushSettings_default = { typeDefs: typeDefs107, definition: definition105, resolver: resolver105 };
 
 // graphql/customs/mutations/activity/trackEvents.ts
-var typeDefs107 = `
+var typeDefs108 = `
   input TrackEventInput {
     """ui.section_viewed, ui.feature_locked_viewed, ui.upgrade_clicked, ui.tour_completed, ui.tour_skipped, lead.exported, auth.logout, auth.heartbeat, app.client_error (tambi\xE9n sin sesi\xF3n), admin.viewed_company, admin.viewed_person, admin.viewed_ai_prompt"""
     type: String!
@@ -59823,7 +60008,7 @@ var typeDefs107 = `
     trackEvents(events: [TrackEventInput!]!): TrackEventsResult!
   }
 `;
-var definition105 = `
+var definition106 = `
   trackEvents(events: [TrackEventInput!]!): TrackEventsResult!
 `;
 var MAX_EVENTS = 50;
@@ -59842,7 +60027,7 @@ var MX_DAY2 = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit"
 });
-function text138(value2, max = MAX_TEXT2) {
+function text139(value2, max = MAX_TEXT2) {
   if (typeof value2 !== "string") return null;
   const trimmed = value2.trim();
   return trimmed ? trimmed.slice(0, max) : null;
@@ -59866,9 +60051,9 @@ function clientTime(value2) {
   return at;
 }
 function summaryFor(type, meta, label) {
-  const section = text138(meta.section) ?? text138(meta.tab) ?? "una secci\xF3n";
-  const feature = text138(meta.feature) ?? text138(meta.featureKey) ?? "un m\xF3dulo";
-  const tour = text138(meta.tour) ?? text138(meta.tourId) ?? "";
+  const section = text139(meta.section) ?? text139(meta.tab) ?? "una secci\xF3n";
+  const feature = text139(meta.feature) ?? text139(meta.featureKey) ?? "un m\xF3dulo";
+  const tour = text139(meta.tour) ?? text139(meta.tourId) ?? "";
   switch (type) {
     case ACTIVITY_EVENT.UI_SECTION_VIEWED:
       return `Abri\xF3 ${section}`;
@@ -59913,9 +60098,9 @@ function clientErrorSummary(kind, operation, page) {
 async function logClientError(context, input, userId) {
   if (isKnownCrawlerRequest(context.req)) return;
   const metadata = flatMetadata(input.metadata);
-  const message = text138(metadata.message) ?? "Error desconocido";
-  const kind = text138(metadata.kind, 20) ?? "network";
-  const operation = text138(metadata.operation, 80);
+  const message = text139(metadata.message) ?? "Error desconocido";
+  const kind = text139(metadata.kind, 20) ?? "network";
+  const operation = text139(metadata.operation, 80);
   const page = cleanPage(metadata.page) ?? requestPage(context.req);
   const who = userId ?? `ip:${requestIp(context.req) ?? "?"}`;
   if (!clientErrorIsNew(`${who}|${kind}|${operation ?? ""}|${message}`)) return;
@@ -59936,7 +60121,7 @@ async function trackAnonymous(context, list156) {
   const ip = requestIp(context.req) ?? "?";
   let accepted = 0;
   for (const input of list156.slice(0, ANONYMOUS_MAX_EVENTS)) {
-    const type = text138(input?.type, 60);
+    const type = text139(input?.type, 60);
     if (!type || !ANONYMOUS_CLIENT_EVENT_TYPES.has(type)) continue;
     if (!anonymousErrorsPerIp.hit(ip).ok) break;
     try {
@@ -60031,7 +60216,7 @@ async function recentlyViewed(context, actorId, type, companyId, entityId) {
   });
   return Boolean(found);
 }
-var resolver105 = {
+var resolver106 = {
   trackEvents: async (_root, { events }, context) => {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
@@ -60044,7 +60229,7 @@ var resolver105 = {
     let accepted = 0;
     let heartbeatDone = false;
     for (const input of batch) {
-      const type = text138(input?.type, 60);
+      const type = text139(input?.type, 60);
       if (!type) continue;
       try {
         if (type === HEARTBEAT_EVENT) {
@@ -60065,8 +60250,8 @@ var resolver105 = {
           await logActivity(context, {
             type,
             summary: summaryFor(type, metadata, null),
-            entityType: text138(input.entityType, 60),
-            entityId: text138(input.entityId, 60),
+            entityType: text139(input.entityType, 60),
+            entityId: text139(input.entityId, 60),
             metadata,
             source: ACTIVITY_SOURCE.WEB,
             occurredAt
@@ -60075,7 +60260,7 @@ var resolver105 = {
           continue;
         }
         if (CLIENT_ADMIN_EVENT_TYPES.has(type) && admin) {
-          const entityId = text138(input.entityId, 60);
+          const entityId = text139(input.entityId, 60);
           const target = await adminViewLabel(context, type, input);
           if (await recentlyViewed(context, userId, type, target.companyId, entityId)) {
             accepted += 1;
@@ -60085,7 +60270,7 @@ var resolver105 = {
             type,
             summary: summaryFor(type, metadata, target.label),
             companyId: target.companyId,
-            entityType: text138(input.entityType, 60),
+            entityType: text139(input.entityType, 60),
             entityId,
             metadata,
             source: ACTIVITY_SOURCE.ADMIN,
@@ -60103,10 +60288,10 @@ var resolver105 = {
     return { accepted, rejected: list156.length - accepted };
   }
 };
-var trackEvents_default = { typeDefs: typeDefs107, definition: definition105, resolver: resolver105 };
+var trackEvents_default = { typeDefs: typeDefs108, definition: definition106, resolver: resolver106 };
 
 // graphql/customs/mutations/admin/companyOps.ts
-var typeDefs108 = `
+var typeDefs109 = `
   type AdminOpsActionResult {
     success: Boolean!
     message: String!
@@ -60117,7 +60302,7 @@ var typeDefs108 = `
     adminSetCompanyAccountManager(companyId: ID!, userId: ID): AdminOpsActionResult!
   }
 `;
-var definition106 = `
+var definition107 = `
   adminExtendTrial(companyId: ID!, days: Int, until: String): AdminOpsActionResult!
   adminSetCompanyAccountManager(companyId: ID!, userId: ID): AdminOpsActionResult!
 `;
@@ -60151,7 +60336,7 @@ var REVIVABLE_STATUSES = /* @__PURE__ */ new Set([
   SUBSCRIPTION_STATUS.UNPAID,
   SUBSCRIPTION_STATUS.CANCELLED
 ]);
-var resolver106 = {
+var resolver107 = {
   /**
    * Mueve el fin de la prueba gratuita (`currentPeriodEnd` de la suscripción vigente).
    * `days` suma desde hoy o desde el fin actual (lo que sea más tarde); `until` fija la fecha.
@@ -60261,11 +60446,11 @@ var resolver106 = {
     return result(true, to ? `Ahora la cuenta es de ${to}.` : "La cuenta qued\xF3 sin due\xF1o.");
   }
 };
-var companyOps_default = { typeDefs: typeDefs108, definition: definition106, resolver: resolver106 };
+var companyOps_default = { typeDefs: typeDefs109, definition: definition107, resolver: resolver107 };
 
 // graphql/customs/mutations/admin/posServices.ts
 var import_graphql17 = require("graphql");
-var typeDefs109 = `
+var typeDefs110 = `
   "A store's services account as Kadesh's team sees it. Never carries the API key."
   type AdminPosServiceAccount {
     id: ID!
@@ -60296,7 +60481,7 @@ var typeDefs109 = `
     adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
   }
 `;
-var definition107 = `
+var definition108 = `
   adminSavePosServiceAccount(input: AdminPosServiceAccountInput!): AdminPosServiceAccount!
 `;
 var MAX_REFERENCE = 64;
@@ -60329,7 +60514,7 @@ function view(row) {
     updatedAt: row.updatedAt?.toISOString() ?? null
   };
 }
-var resolver107 = {
+var resolver108 = {
   adminSavePosServiceAccount: async (_root, { input }, context) => {
     if (!isPlatformAdmin(context.session)) fail17("Solo un administrador de Kadesh configura los servicios de una tienda.", "FORBIDDEN");
     const prisma = context.sudo().prisma;
@@ -60418,7 +60603,7 @@ var resolver107 = {
     return view(row);
   }
 };
-var posServices_default = { typeDefs: typeDefs109, definition: definition107, resolver: resolver107 };
+var posServices_default = { typeDefs: typeDefs110, definition: definition108, resolver: resolver108 };
 
 // graphql/customs/queries/admin/shared.ts
 var adminSharedTypeDefs = `
@@ -60464,8 +60649,8 @@ function toIso(value2) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 function toYmd2(value2) {
-  const iso5 = toIso(value2);
-  return iso5 ? iso5.slice(0, 10) : null;
+  const iso6 = toIso(value2);
+  return iso6 ? iso6.slice(0, 10) : null;
 }
 var MX_DAY4 = new Intl.DateTimeFormat("en-CA", {
   timeZone: "America/Mexico_City",
@@ -60665,7 +60850,7 @@ async function anonymizeUserData(context, user) {
   const prisma = context.sudo().prisma;
   const short = userId.slice(-8);
   const name = [user.name, user.lastName, user.secondLastName].filter(Boolean).join(" ").trim();
-  const mentions = [name, [user.name, user.lastName].filter(Boolean).join(" ").trim(), user.email].filter((text140) => Boolean(text140 && text140.length >= 4));
+  const mentions = [name, [user.name, user.lastName].filter(Boolean).join(" ").trim(), user.email].filter((text141) => Boolean(text141 && text141.length >= 4));
   await prisma.$transaction([
     prisma.user.update({
       where: { id: userId },
@@ -60750,7 +60935,7 @@ async function anonymizeUserData(context, user) {
 }
 
 // graphql/customs/mutations/admin/accountControl.ts
-var typeDefs110 = `
+var typeDefs111 = `
   type AdminControlResult {
     success: Boolean!
     message: String!
@@ -60777,7 +60962,7 @@ var typeDefs110 = `
     adminAnonymizeUser(userId: ID!, confirmEmail: String!, reason: String!): AdminControlResult!
   }
 `;
-var definition108 = `
+var definition109 = `
   adminSetCompanySuspension(companyId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminSetUserSuspension(userId: ID!, suspended: Boolean!, reason: String): AdminControlResult!
   adminRevokeSessions(userId: ID, companyId: ID): AdminControlResult!
@@ -60809,13 +60994,13 @@ function fullName2(person) {
   return [person.name, person.lastName].filter(Boolean).join(" ").trim() || person.email || "una persona";
 }
 function cleanReason(reason) {
-  const text140 = reason?.trim() ?? "";
-  return text140.length >= MIN_REASON ? text140.slice(0, MAX_REASON) : null;
+  const text141 = reason?.trim() ?? "";
+  return text141.length >= MIN_REASON ? text141.slice(0, MAX_REASON) : null;
 }
 function maskTail(value2) {
   if (!value2) return null;
-  const digits = value2.replace(/\s+/g, "");
-  return digits.length <= 4 ? "****" : `****${digits.slice(-4)}`;
+  const digits2 = value2.replace(/\s+/g, "");
+  return digits2.length <= 4 ? "****" : `****${digits2.slice(-4)}`;
 }
 function adminIdOf(context) {
   const session2 = context.session;
@@ -60823,7 +61008,7 @@ function adminIdOf(context) {
 }
 var NOT_ADMIN = result2(false, "Solo un administrador de Kadesh puede hacer esto.");
 var REASON_REQUIRED = result2(false, `Escribe el motivo (m\xEDnimo ${MIN_REASON} letras).`);
-var resolver108 = {
+var resolver109 = {
   /** Nadie del equipo puede entrar mientras la empresa esté suspendida; al suspender se cierran sus sesiones. */
   adminSetCompanySuspension: async (_root, { companyId, suspended, reason }, context) => {
     if (!adminIdOf(context)) return NOT_ADMIN;
@@ -61286,23 +61471,23 @@ var resolver108 = {
     return result2(true, "Cuenta anonimizada: se borraron sus datos personales y ya no puede entrar.");
   }
 };
-var accountControl_default = { typeDefs: typeDefs110, definition: definition108, resolver: resolver108 };
+var accountControl_default = { typeDefs: typeDefs111, definition: definition109, resolver: resolver109 };
 
 // graphql/customs/mutations/admin/animals.ts
-var typeDefs111 = `
+var typeDefs112 = `
   type Mutation {
     adminPublishAnimalToFacebook(animalId: ID!, force: Boolean): AdminOpsActionResult!
     adminPurgeAnimalViews(animalId: ID!, onlyAnonymous: Boolean): AdminOpsActionResult!
   }
 `;
-var definition109 = `
+var definition110 = `
   adminPublishAnimalToFacebook(animalId: ID!, force: Boolean): AdminOpsActionResult!
   adminPurgeAnimalViews(animalId: ID!, onlyAnonymous: Boolean): AdminOpsActionResult!
 `;
 function deny() {
   return { success: false, message: "Solo un administrador de Kadesh puede hacer esto." };
 }
-var resolver109 = {
+var resolver110 = {
   /**
    * Publica el animal en la Página de Facebook de Pet. Si ya se publicó, no lo repite salvo
    * `force` (volver a publicar a propósito). Sirve para los que subieron usuarios (no se
@@ -61346,16 +61531,16 @@ var resolver109 = {
     };
   }
 };
-var animals_default = { typeDefs: typeDefs111, definition: definition109, resolver: resolver109 };
+var animals_default = { typeDefs: typeDefs112, definition: definition110, resolver: resolver110 };
 
 // graphql/customs/mutations/admin/paws.ts
 var REASON_MIN = 5;
 var REASON_MAX = 300;
-var typeDefs112 = ``;
-var definition110 = `
+var typeDefs113 = ``;
+var definition111 = `
   adminAdjustPaws(userId: ID!, amount: Int!, reason: String!): AdminOpsActionResult!
 `;
-var resolver110 = {
+var resolver111 = {
   adminAdjustPaws: async (_root, { userId, amount: amount2, reason }, context) => {
     const adminId = getSessionUserId(context.session);
     if (!adminId || !isPlatformAdmin(context.session)) {
@@ -61389,10 +61574,10 @@ var resolver110 = {
     }
   }
 };
-var paws_default2 = { typeDefs: typeDefs112, definition: definition110, resolver: resolver110 };
+var paws_default2 = { typeDefs: typeDefs113, definition: definition111, resolver: resolver111 };
 
 // graphql/customs/mutations/admin/storeOrders.ts
-var typeDefs113 = `
+var typeDefs114 = `
   type AdminStoreActionResult {
     success: Boolean!
     message: String!
@@ -61409,7 +61594,7 @@ var typeDefs113 = `
     shippingCostCents: Int
   }
 `;
-var definition111 = `
+var definition112 = `
   adminReviewStoreTransfer(orderId: ID!, approve: Boolean!, note: String): AdminStoreActionResult!
   adminUpdateStoreShipment(shipmentId: ID!, input: AdminStoreShipmentInput!): AdminStoreActionResult!
   adminCancelStoreOrder(orderId: ID!, reason: String!): AdminStoreActionResult!
@@ -61424,7 +61609,7 @@ async function findOrder(context, orderId) {
   if (order instanceof Error) throw order;
   return order;
 }
-var resolver111 = {
+var resolver112 = {
   /** Confirms the money of a transfer arrived, or sends the buyer back to upload another proof. */
   adminReviewStoreTransfer: async (_root, args, context) => {
     assertPlatformAdmin(context);
@@ -61572,10 +61757,10 @@ var resolver111 = {
     return updated.count === 1 ? { success: true, message: "Nota guardada." } : { success: false, message: "No encontramos el pedido." };
   }
 };
-var storeOrders_default = { typeDefs: typeDefs113, definition: definition111, resolver: resolver111 };
+var storeOrders_default = { typeDefs: typeDefs114, definition: definition112, resolver: resolver112 };
 
 // graphql/customs/mutations/admin/zoneAlerts.ts
-var typeDefs114 = `
+var typeDefs115 = `
   type Mutation {
     adminUpdateZoneAlerts(
       userId: ID!
@@ -61587,7 +61772,7 @@ var typeDefs114 = `
     ): AdminOpsActionResult!
   }
 `;
-var definition112 = `
+var definition113 = `
   adminUpdateZoneAlerts(
     userId: ID!
     enabled: Boolean
@@ -61600,7 +61785,7 @@ var definition112 = `
 function result3(success, message) {
   return { success, message };
 }
-var resolver112 = {
+var resolver113 = {
   adminUpdateZoneAlerts: async (_root, args, context) => {
     if (!isPlatformAdmin(context.session)) return result3(false, "Solo un administrador de Kadesh puede hacer esto.");
     const prisma = context.sudo().prisma;
@@ -61670,17 +61855,17 @@ var resolver112 = {
     return result3(true, changes.length ? `Listo: ${changes.join(", ")}.` : "Guardado.");
   }
 };
-var adminZoneAlerts = { typeDefs: typeDefs114, definition: definition112, resolver: resolver112 };
+var adminZoneAlerts = { typeDefs: typeDefs115, definition: definition113, resolver: resolver113 };
 var zoneAlerts_default = adminZoneAlerts;
 
 // graphql/customs/mutations/admin/errorIssues.ts
-var typeDefs115 = `
+var typeDefs116 = `
   type Mutation {
     """status: open | resolved | ignored"""
     adminSetErrorIssueStatus(fingerprint: ID!, status: String!, note: String): AdminOpsActionResult!
   }
 `;
-var definition113 = `
+var definition114 = `
   adminSetErrorIssueStatus(fingerprint: ID!, status: String!, note: String): AdminOpsActionResult!
 `;
 var STATUS_LABELS4 = {
@@ -61692,7 +61877,7 @@ var MAX_NOTE = 2e3;
 function result4(success, message) {
   return { success, message };
 }
-var resolver113 = {
+var resolver114 = {
   adminSetErrorIssueStatus: async (_root, args, context) => {
     if (!isPlatformAdmin(context.session)) {
       return result4(false, "Solo un administrador de Kadesh puede hacer esto.");
@@ -61736,10 +61921,10 @@ var resolver113 = {
     return result4(true, "Listo.");
   }
 };
-var errorIssues_default = { typeDefs: typeDefs115, definition: definition113, resolver: resolver113 };
+var errorIssues_default = { typeDefs: typeDefs116, definition: definition114, resolver: resolver114 };
 
 // graphql/customs/mutations/admin/security.ts
-var typeDefs116 = `
+var typeDefs117 = `
   type AdminBlockIpResult {
     success: Boolean!
     message: String!
@@ -61753,7 +61938,7 @@ var typeDefs116 = `
     adminUnblockIp(ip: String!): AdminOpsActionResult!
   }
 `;
-var definition114 = `
+var definition115 = `
   adminBlockIp(ip: String!, reason: String, days: Int, force: Boolean): AdminBlockIpResult!
   adminUnblockIp(ip: String!): AdminOpsActionResult!
 `;
@@ -61784,7 +61969,7 @@ async function usedByAdmin(prisma, ip) {
   ]);
   return Boolean(event || auth);
 }
-var resolver114 = {
+var resolver115 = {
   adminBlockIp: async (_root, args, context) => {
     if (!isPlatformAdmin(context.session)) {
       return blockResult(false, "Solo un administrador de Kadesh puede hacer esto.");
@@ -61846,10 +62031,10 @@ var resolver114 = {
     return { success: true, message: "IP desbloqueada." };
   }
 };
-var security_default = { typeDefs: typeDefs116, definition: definition114, resolver: resolver114 };
+var security_default = { typeDefs: typeDefs117, definition: definition115, resolver: resolver115 };
 
 // graphql/customs/mutations/rollupDailyUsage.ts
-var typeDefs117 = `
+var typeDefs118 = `
   type RollupDailyUsageDay {
     day: String!
     companies: Int!
@@ -61865,11 +62050,11 @@ var typeDefs117 = `
     rollupDailyUsage(secret: String!, day: String, days: Int): RollupDailyUsageResult!
   }
 `;
-var definition115 = `
+var definition116 = `
   rollupDailyUsage(secret: String!, day: String, days: Int): RollupDailyUsageResult!
 `;
 var MAX_DAYS2 = 62;
-var resolver115 = {
+var resolver116 = {
   /**
    * Arma `SaasCompanyDailyUsage` (ver utils/usage/dailyUsageRollup.ts). Se autoriza con
    * `CRON_SECRET`. Hoy no la llama ningún cron (el de GitHub Actions se quitó el 2026-11-12, ver
@@ -61903,18 +62088,18 @@ var resolver115 = {
     }
   }
 };
-var rollupDailyUsage_default = { typeDefs: typeDefs117, definition: definition115, resolver: resolver115 };
+var rollupDailyUsage_default = { typeDefs: typeDefs118, definition: definition116, resolver: resolver116 };
 
 // graphql/customs/mutations/notifications/markAllNotificationsRead.ts
-var typeDefs118 = `
+var typeDefs119 = `
   type Mutation {
     markAllNotificationsRead(product: String): Int!
   }
 `;
-var definition116 = `
+var definition117 = `
   markAllNotificationsRead(product: String): Int!
 `;
-var resolver116 = {
+var resolver117 = {
   /**
    * Marca como leídas todas las notificaciones no leídas de quien tiene la sesión (opcionalmente
    * solo las de un producto: "pet" | "saas"). Devuelve cuántas cambió. Marcar una sola se hace
@@ -61936,16 +62121,16 @@ var resolver116 = {
     return result6?.count ?? 0;
   }
 };
-var markAllNotificationsRead_default = { typeDefs: typeDefs118, definition: definition116, resolver: resolver116 };
+var markAllNotificationsRead_default = { typeDefs: typeDefs119, definition: definition117, resolver: resolver117 };
 
 // graphql/customs/mutations/notifications/pushTokens.ts
-var typeDefs119 = `
+var typeDefs120 = `
   type Mutation {
     registerPushToken(token: String!, platform: String!, deviceId: String): Boolean!
     unregisterPushToken(token: String!): Boolean!
   }
 `;
-var definition117 = `
+var definition118 = `
   registerPushToken(token: String!, platform: String!, deviceId: String): Boolean!
   unregisterPushToken(token: String!): Boolean!
 `;
@@ -61958,7 +62143,7 @@ function unwrap9(value2) {
   if (value2 instanceof Error) throw value2;
   return value2;
 }
-var resolver117 = {
+var resolver118 = {
   /**
    * Guarda (o actualiza) el token push de este dispositivo para quien tiene la sesión. Un token es
    * de un solo dispositivo: si estaba con otra cuenta (cambio de sesión en el mismo teléfono), pasa
@@ -62010,11 +62195,11 @@ var resolver117 = {
     return result6.count > 0;
   }
 };
-var pushTokens_default = { typeDefs: typeDefs119, definition: definition117, resolver: resolver117 };
+var pushTokens_default = { typeDefs: typeDefs120, definition: definition118, resolver: resolver118 };
 
 // graphql/customs/mutations/account/deleteMyAccount.ts
 var DELETE_ACCOUNT_CONFIRMATION = "ELIMINAR";
-var typeDefs120 = `
+var typeDefs121 = `
   type DeleteMyAccountResult {
     success: Boolean!
     message: String!
@@ -62024,11 +62209,11 @@ var typeDefs120 = `
     deleteMyAccount(confirm: String!): DeleteMyAccountResult!
   }
 `;
-var definition118 = `
+var definition119 = `
   deleteMyAccount(confirm: String!): DeleteMyAccountResult!
 `;
 var result5 = (success, message) => ({ success, message });
-var resolver118 = {
+var resolver119 = {
   /**
    * Borra la cuenta de quien tiene la sesión (lo exigen App Store y Google Play): misma
    * anonimización que el ARCO de Operaciones. No aplica al equipo de Kadesh ni a cuentas de una
@@ -62076,17 +62261,17 @@ var resolver118 = {
     return result5(true, "Tu cuenta fue eliminada. Gracias por ayudar a las mascotas.");
   }
 };
-var deleteMyAccount_default = { typeDefs: typeDefs120, definition: definition118, resolver: resolver118 };
+var deleteMyAccount_default = { typeDefs: typeDefs121, definition: definition119, resolver: resolver119 };
 
 // graphql/customs/mutations/moderation/moderation.ts
-var typeDefs121 = `
+var typeDefs122 = `
   type Mutation {
     reportContent(entityType: String!, entityId: ID!, reason: String!, details: String): Boolean!
     blockUser(userId: ID!): Boolean!
     unblockUser(userId: ID!): Boolean!
   }
 `;
-var definition119 = `
+var definition120 = `
   reportContent(entityType: String!, entityId: ID!, reason: String!, details: String): Boolean!
   blockUser(userId: ID!): Boolean!
   unblockUser(userId: ID!): Boolean!
@@ -62124,7 +62309,7 @@ async function describe2(context, type, id) {
   const row = unwrap10(await prisma.user.findUnique({ where: { id }, select: { id: true, username: true } }));
   return row ? { authorId: row.id, excerpt: row.username ?? "" } : null;
 }
-var resolver119 = {
+var resolver120 = {
   /**
    * Reporta un comentario, un reporte de animal o a una persona. Avisa a Operaciones en la campana.
    * Repetir el mismo reporte abierto no crea otro.
@@ -62190,7 +62375,7 @@ var resolver119 = {
     return true;
   }
 };
-var moderation_default = { typeDefs: typeDefs121, definition: definition119, resolver: resolver119 };
+var moderation_default = { typeDefs: typeDefs122, definition: definition120, resolver: resolver120 };
 
 // utils/services/diagnosisRequest.ts
 var DIAGNOSIS_PROJECT_TYPES = [
@@ -62216,29 +62401,29 @@ var DIAGNOSIS_LIMITS = {
 var EMAIL_PATTERN7 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 var CONTROL_CHARS2 = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 function clean7(value2, keepLineBreaks = false) {
-  const text140 = (value2 ?? "").replace(CONTROL_CHARS2, "");
-  return (keepLineBreaks ? text140 : text140.replace(/\s+/g, " ")).trim();
+  const text141 = (value2 ?? "").replace(CONTROL_CHARS2, "");
+  return (keepLineBreaks ? text141 : text141.replace(/\s+/g, " ")).trim();
 }
 function normalizeWhatsappPhone(raw) {
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return { ok: false, reason: "Escribe tu WhatsApp." };
   const international = trimmed.startsWith("+") || trimmed.startsWith("00");
-  let digits = trimmed.replace(/\D/g, "");
-  if (trimmed.startsWith("00")) digits = digits.slice(2);
-  if (!international || digits.startsWith("52")) {
-    let national = digits;
-    if (digits.length === 13 && digits.startsWith("521")) national = digits.slice(3);
-    else if (digits.length === 12 && digits.startsWith("52")) national = digits.slice(2);
+  let digits2 = trimmed.replace(/\D/g, "");
+  if (trimmed.startsWith("00")) digits2 = digits2.slice(2);
+  if (!international || digits2.startsWith("52")) {
+    let national = digits2;
+    if (digits2.length === 13 && digits2.startsWith("521")) national = digits2.slice(3);
+    else if (digits2.length === 12 && digits2.startsWith("52")) national = digits2.slice(2);
     if (national.length === 10) return { ok: true, digits: `52${national}` };
     return {
       ok: false,
       reason: international ? "Un n\xFAmero de M\xE9xico lleva 10 d\xEDgitos despu\xE9s del +52." : "Escribe tu WhatsApp a 10 d\xEDgitos. Si no es de M\xE9xico, ponle + y la lada de tu pa\xEDs."
     };
   }
-  if (digits.length < 8 || digits.length > 15) {
+  if (digits2.length < 8 || digits2.length > 15) {
     return { ok: false, reason: "Revisa el n\xFAmero: con lada internacional lleva de 8 a 15 d\xEDgitos." };
   }
-  return { ok: true, digits };
+  return { ok: true, digits: digits2 };
 }
 function validateDiagnosisInput(input) {
   const errors = {};
@@ -62286,12 +62471,12 @@ function projectTypeLabel(value2) {
 function budgetLabel(value2) {
   return DIAGNOSIS_BUDGETS.find((option) => option.value === value2)?.label ?? value2;
 }
-function formatWhatsapp(digits) {
-  if (digits.length === 12 && digits.startsWith("52")) {
-    const n = digits.slice(2);
+function formatWhatsapp(digits2) {
+  if (digits2.length === 12 && digits2.startsWith("52")) {
+    const n = digits2.slice(2);
     return `+52 ${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`;
   }
-  return `+${digits}`;
+  return `+${digits2}`;
 }
 
 // utils/services/diagnosisLead.ts
@@ -62520,7 +62705,7 @@ async function sendDiagnosisEmail(request, whatsapp, leadUrl, reusedLead) {
 }
 
 // graphql/customs/mutations/services/requestServiceDiagnosis.ts
-var typeDefs122 = `
+var typeDefs123 = `
   input ServiceDiagnosisInput {
     name: String!
     business: String!
@@ -62550,9 +62735,9 @@ var typeDefs122 = `
     fieldErrors: [ServiceDiagnosisFieldError!]
   }
 `;
-var definition120 = `requestServiceDiagnosis(input: ServiceDiagnosisInput!): ServiceDiagnosisResult!`;
+var definition121 = `requestServiceDiagnosis(input: ServiceDiagnosisInput!): ServiceDiagnosisResult!`;
 var SUCCESS_MESSAGE = "Listo, te escribo por WhatsApp en menos de 24 horas h\xE1biles.";
-var resolver120 = {
+var resolver121 = {
   requestServiceDiagnosis: async (_root, { input }, context) => {
     if (input.website?.trim()) {
       return { success: true, code: null, message: SUCCESS_MESSAGE, fieldErrors: null };
@@ -62581,7 +62766,7 @@ var resolver120 = {
     }
   }
 };
-var requestServiceDiagnosis_default = { typeDefs: typeDefs122, definition: definition120, resolver: resolver120 };
+var requestServiceDiagnosis_default = { typeDefs: typeDefs123, definition: definition121, resolver: resolver121 };
 
 // graphql/customs/mutations/index.ts
 var customMutation = {
@@ -62832,8 +63017,8 @@ var COORD_PATTERN = "^-?[0-9]+([.][0-9]+)?$";
 function hasPoint(filters) {
   return typeof filters.lat === "number" && typeof filters.lng === "number" && Number.isFinite(filters.lat) && Number.isFinite(filters.lng);
 }
-function escapeLike(text140) {
-  return text140.replace(/[\\%_]/g, (char) => `\\${char}`);
+function escapeLike(text141) {
+  return text141.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 async function queryNearbyAnimals(prisma, filters, page) {
   const point = hasPoint(filters) ? filters : null;
@@ -62920,7 +63105,7 @@ async function queryNearbyAnimals(prisma, filters, page) {
 // graphql/customs/queries/nearbyAnimals.ts
 var MAX_LIST_LIMIT = 500;
 var MAX_PINS = 1e3;
-var typeDefs123 = `
+var typeDefs124 = `
   type AnimalMultimediaImage {
     id: ID!
     url: String
@@ -63020,7 +63205,7 @@ var typeDefs123 = `
     getNearbyAnimalPins(input: NearbyAnimalsInput!): NearbyAnimalPinsResult!
   }
 `;
-var definition121 = `
+var definition122 = `
   getNearbyAnimals(input: NearbyAnimalsInput!): NearbyAnimalsResult!
   getNearbyAnimalPins(input: NearbyAnimalsInput!): NearbyAnimalPinsResult!
 `;
@@ -63122,7 +63307,7 @@ function clampInt2(value2, fallback, max) {
   if (!Number.isFinite(num3) || num3 < 0) return fallback;
   return Math.min(num3, max);
 }
-var resolver121 = {
+var resolver122 = {
   getNearbyAnimals: async (_root, { input }, context) => {
     const limit = clampInt2(input.limit, 10, MAX_LIST_LIMIT);
     const skip = clampInt2(input.skip, 0, Number.MAX_SAFE_INTEGER);
@@ -63193,10 +63378,10 @@ var resolver121 = {
     };
   }
 };
-var nearbyAnimals_default = { typeDefs: typeDefs123, definition: definition121, resolver: resolver121 };
+var nearbyAnimals_default = { typeDefs: typeDefs124, definition: definition122, resolver: resolver122 };
 
 // graphql/customs/queries/findAnimalReportDuplicates.ts
-var typeDefs124 = `
+var typeDefs125 = `
   type AnimalReportDuplicate {
     id: ID!
     """Nombre real; vac\xEDo si no se sabe."""
@@ -63220,7 +63405,7 @@ var typeDefs124 = `
     isMine: Boolean!
   }
 `;
-var definition122 = `
+var definition123 = `
   findAnimalReportDuplicates(
     phone: String
     phone2: String
@@ -63244,7 +63429,7 @@ function cleanPhone2(raw) {
   const normalized = normalizeMxPhone(value2);
   return normalized.ok ? normalized.digits : value2;
 }
-var resolver122 = {
+var resolver123 = {
   findAnimalReportDuplicates: async (_root, args, context) => {
     const sessionUserId = getSessionUserId(context.session);
     if (!isSignedIn(context.session) && !sessionUserId) {
@@ -63272,7 +63457,7 @@ var resolver122 = {
     }));
   }
 };
-var findAnimalReportDuplicates = { typeDefs: typeDefs124, definition: definition122, resolver: resolver122 };
+var findAnimalReportDuplicates = { typeDefs: typeDefs125, definition: definition123, resolver: resolver123 };
 var findAnimalReportDuplicates_default = findAnimalReportDuplicates;
 
 // utils/helpers/nearby_petplaces.ts
@@ -63654,7 +63839,7 @@ async function getPetPlacesHelper(context, whereClause) {
 }
 
 // graphql/customs/queries/nearbyPetPlaces.ts
-var typeDefs125 = `
+var typeDefs126 = `
   type PetPlaceType {
     id: ID!
     label: String
@@ -63714,10 +63899,10 @@ var typeDefs125 = `
     getNearbyPetPlaces(input: NearbyPetPlacesInput!): NearbyPetPlacesResult!
   }
 `;
-var definition123 = `
+var definition124 = `
   getNearbyPetPlaces(input: NearbyPetPlacesInput!): NearbyPetPlacesResult!
 `;
-var resolver123 = {
+var resolver124 = {
   getNearbyPetPlaces: async (root, { input }, context) => {
     const { lat, lng, limit = 10, radius = 10, type } = input;
     if (lat === void 0 || lat === null || lng === void 0 || lng === null) {
@@ -63797,10 +63982,10 @@ var resolver123 = {
     };
   }
 };
-var nearbyPetPlaces_default = { typeDefs: typeDefs125, definition: definition123, resolver: resolver123 };
+var nearbyPetPlaces_default = { typeDefs: typeDefs126, definition: definition124, resolver: resolver124 };
 
 // graphql/customs/queries/saas/stripePaymentMethods.ts
-var typeDefs126 = `
+var typeDefs127 = `
   type StripeCard {
     brand: String
     country: String
@@ -63834,10 +64019,10 @@ var typeDefs126 = `
     StripePaymentMethods(email: String!): StripePaymentMethodsType
   }
 `;
-var definition124 = `
+var definition125 = `
   StripePaymentMethods(email: String!): StripePaymentMethodsType
 `;
-var resolver124 = {
+var resolver125 = {
   StripePaymentMethods: async (_root, { email }, context) => {
     const user = await context.query.User.findOne({
       where: { email },
@@ -63873,10 +64058,10 @@ var resolver124 = {
     }
   }
 };
-var stripePaymentMethods_default = { typeDefs: typeDefs126, definition: definition124, resolver: resolver124 };
+var stripePaymentMethods_default = { typeDefs: typeDefs127, definition: definition125, resolver: resolver125 };
 
 // graphql/customs/queries/saas/stripePlanCheck.ts
-var typeDefs127 = `
+var typeDefs128 = `
   input StripePlanCheckInput {
     planId: ID!
     """Price ID a revisar. Si no se manda, se usa el guardado en el plan."""
@@ -63914,7 +64099,7 @@ var typeDefs127 = `
     stripePlanCheck(input: StripePlanCheckInput!): StripePlanCheckResult!
   }
 `;
-var definition125 = `
+var definition126 = `
   stripePlanCheck(input: StripePlanCheckInput!): StripePlanCheckResult!
 `;
 var INTERVAL_BY_FREQUENCY = {
@@ -63934,7 +64119,7 @@ function formatAmount(minorUnits, currency) {
   const value2 = (minorUnits / 100).toFixed(2);
   return currency ? `${value2} ${currency.toUpperCase()}` : value2;
 }
-var resolver125 = {
+var resolver126 = {
   stripePlanCheck: async (_root, { input }, context) => {
     if (!isPlatformAdmin(context.session)) {
       return fail18("Solo operaciones puede verificar planes con Stripe.");
@@ -64035,7 +64220,7 @@ var resolver125 = {
     };
   }
 };
-var stripePlanCheck_default = { typeDefs: typeDefs127, definition: definition125, resolver: resolver125 };
+var stripePlanCheck_default = { typeDefs: typeDefs128, definition: definition126, resolver: resolver126 };
 
 // graphql/customs/queries/saas/subscriptionStatus.ts
 function daysUntil(dateStr) {
@@ -64048,7 +64233,7 @@ function daysUntil(dateStr) {
   const days = Math.ceil(diffMs / (24 * 60 * 60 * 1e3));
   return days < 0 ? 0 : days;
 }
-var typeDefs128 = `
+var typeDefs129 = `
   type SubscriptionData {
     id: ID
     activatedAt: String
@@ -64087,10 +64272,10 @@ var typeDefs128 = `
     subscriptionStatus(companyId: ID): SubscriptionStatusResult
   }
 `;
-var definition126 = `
+var definition127 = `
   subscriptionStatus(companyId: ID): SubscriptionStatusResult
 `;
-var resolver126 = {
+var resolver127 = {
   subscriptionStatus: async (_root, { companyId }, context) => {
     const session2 = context.session;
     const userId = session2?.data?.id;
@@ -64218,11 +64403,11 @@ var resolver126 = {
     };
   }
 };
-var subscriptionStatus_default = { typeDefs: typeDefs128, definition: definition126, resolver: resolver126 };
+var subscriptionStatus_default = { typeDefs: typeDefs129, definition: definition127, resolver: resolver127 };
 
 // graphql/customs/queries/saas/companyPayments.ts
 var import_graphql18 = require("graphql");
-var typeDefs129 = `
+var typeDefs130 = `
   type CompanyPayment {
     id: ID!
     amount: Float!
@@ -64232,10 +64417,10 @@ var typeDefs129 = `
     cardLast4: String
   }
 `;
-var definition127 = `
+var definition128 = `
   companyPayments(companyId: ID): [CompanyPayment!]!
 `;
-var resolver127 = {
+var resolver128 = {
   companyPayments: async (_root, { companyId }, context) => {
     const resolved = resolveAuthorizedCompanyId(context.session, companyId);
     if (!resolved) throw new import_graphql18.GraphQLError(companyId ? denyOtherCompanyMessage() : "No se encontr\xF3 un negocio asignado.");
@@ -64261,11 +64446,11 @@ var resolver127 = {
     }));
   }
 };
-var companyPayments_default = { typeDefs: typeDefs129, definition: definition127, resolver: resolver127 };
+var companyPayments_default = { typeDefs: typeDefs130, definition: definition128, resolver: resolver128 };
 
 // graphql/customs/queries/whatsapp/previewWhatsAppChatExport.ts
 var MAX_SENDERS_FOR_1TO1 = 5;
-var typeDefs130 = `
+var typeDefs131 = `
   type PreviewWhatsAppChatExportResult {
     success: Boolean!
     message: String!
@@ -64277,10 +64462,10 @@ var typeDefs130 = `
     previewWhatsAppChatExport(content: String!): PreviewWhatsAppChatExportResult!
   }
 `;
-var definition128 = `
+var definition129 = `
   previewWhatsAppChatExport(content: String!): PreviewWhatsAppChatExportResult!
 `;
-var resolver128 = {
+var resolver129 = {
   previewWhatsAppChatExport: async (_root, { content }, context) => {
     if (!isSignedIn(context.session)) {
       return {
@@ -64313,10 +64498,10 @@ var resolver128 = {
     }
   }
 };
-var previewWhatsAppChatExport_default = { typeDefs: typeDefs130, definition: definition128, resolver: resolver128 };
+var previewWhatsAppChatExport_default = { typeDefs: typeDefs131, definition: definition129, resolver: resolver129 };
 
 // graphql/customs/queries/whatsapp/companyWhatsappWebhookInfo.ts
-var typeDefs131 = `
+var typeDefs132 = `
   type CompanyWhatsappWebhookInfoResult {
     success: Boolean!
     message: String!
@@ -64328,10 +64513,10 @@ var typeDefs131 = `
     companyWhatsappWebhookInfo(companyId: ID!): CompanyWhatsappWebhookInfoResult!
   }
 `;
-var definition129 = `
+var definition130 = `
   companyWhatsappWebhookInfo(companyId: ID!): CompanyWhatsappWebhookInfoResult!
 `;
-var resolver129 = {
+var resolver130 = {
   companyWhatsappWebhookInfo: async (_root, { companyId }, context) => {
     const session2 = context.session;
     if (!canManageCompanyWhatsapp(session2, companyId)) {
@@ -64353,11 +64538,11 @@ var resolver129 = {
     };
   }
 };
-var companyWhatsappWebhookInfo_default = { typeDefs: typeDefs131, definition: definition129, resolver: resolver129 };
+var companyWhatsappWebhookInfo_default = { typeDefs: typeDefs132, definition: definition130, resolver: resolver130 };
 
 // graphql/customs/queries/whatsapp/whatsappConversations.ts
 var MAX_MESSAGES_SCANNED = 500;
-var typeDefs132 = `
+var typeDefs133 = `
   type WhatsAppConversationSummary {
     """Id del lead (conversaci\xF3n con un cliente) \u2014 vac\xEDo en las conversaciones internas."""
     leadId: ID
@@ -64395,14 +64580,14 @@ var typeDefs132 = `
     whatsappConversations(companyId: ID!): WhatsAppConversationsResult!
   }
 `;
-var definition130 = `
+var definition131 = `
   whatsappConversations(companyId: ID!): WhatsAppConversationsResult!
 `;
 function fullName3(person) {
   if (!person) return "";
   return [person.name, person.lastName].filter(Boolean).join(" ");
 }
-var resolver130 = {
+var resolver131 = {
   whatsappConversations: async (_root, { companyId }, context) => {
     const session2 = context.session;
     if (!canUseCompanyWhatsapp(session2, companyId)) {
@@ -64486,11 +64671,11 @@ var resolver130 = {
     return { success: true, message: "OK", conversations };
   }
 };
-var whatsappConversations_default = { typeDefs: typeDefs132, definition: definition130, resolver: resolver130 };
+var whatsappConversations_default = { typeDefs: typeDefs133, definition: definition131, resolver: resolver131 };
 
 // graphql/customs/queries/whatsapp/businessLeadWhatsappStatus.ts
 var REPLY_WINDOW_MS = 24 * 60 * 60 * 1e3;
-var typeDefs133 = `
+var typeDefs134 = `
   type BusinessLeadWhatsappStatusResult {
     success: Boolean!
     message: String!
@@ -64502,10 +64687,10 @@ var typeDefs133 = `
     businessLeadWhatsappStatus(businessLeadId: ID, teamMemberId: ID, phone: String): BusinessLeadWhatsappStatusResult!
   }
 `;
-var definition131 = `
+var definition132 = `
   businessLeadWhatsappStatus(businessLeadId: ID, teamMemberId: ID, phone: String): BusinessLeadWhatsappStatusResult!
 `;
-var resolver131 = {
+var resolver132 = {
   businessLeadWhatsappStatus: async (_root, {
     businessLeadId,
     teamMemberId,
@@ -64546,10 +64731,10 @@ var resolver131 = {
     };
   }
 };
-var businessLeadWhatsappStatus_default = { typeDefs: typeDefs133, definition: definition131, resolver: resolver131 };
+var businessLeadWhatsappStatus_default = { typeDefs: typeDefs134, definition: definition132, resolver: resolver132 };
 
 // graphql/customs/queries/whatsapp/companyWhatsappTeam.ts
-var typeDefs134 = `
+var typeDefs135 = `
   type WhatsAppTeamMember {
     id: ID!
     name: String!
@@ -64567,10 +64752,10 @@ var typeDefs134 = `
     companyWhatsappTeam(companyId: ID!): CompanyWhatsappTeamResult!
   }
 `;
-var definition132 = `
+var definition133 = `
   companyWhatsappTeam(companyId: ID!): CompanyWhatsappTeamResult!
 `;
-var resolver132 = {
+var resolver133 = {
   companyWhatsappTeam: async (_root, { companyId }, context) => {
     const session2 = context.session;
     if (!canUseCompanyWhatsapp(session2, companyId)) {
@@ -64596,10 +64781,10 @@ var resolver132 = {
     return { success: true, message: "OK", members };
   }
 };
-var companyWhatsappTeam_default = { typeDefs: typeDefs134, definition: definition132, resolver: resolver132 };
+var companyWhatsappTeam_default = { typeDefs: typeDefs135, definition: definition133, resolver: resolver133 };
 
 // graphql/customs/queries/whatsapp/companyWhatsappTemplates.ts
-var typeDefs135 = `
+var typeDefs136 = `
   type WhatsappTemplateOption {
     name: String!
     language: String!
@@ -64633,13 +64818,13 @@ var typeDefs135 = `
     companyWhatsappTemplates(companyId: ID, businessLeadId: ID, teamMemberId: ID, phone: String): CompanyWhatsappTemplatesResult!
   }
 `;
-var definition133 = `
+var definition134 = `
   companyWhatsappTemplates(companyId: ID, businessLeadId: ID, teamMemberId: ID, phone: String): CompanyWhatsappTemplatesResult!
 `;
 function fail19(message) {
   return { success: false, message, templates: [], recipientName: null, companyName: null };
 }
-var resolver133 = {
+var resolver134 = {
   companyWhatsappTemplates: async (_root, {
     companyId,
     businessLeadId,
@@ -64701,11 +64886,11 @@ var resolver133 = {
     }
   }
 };
-var companyWhatsappTemplates_default = { typeDefs: typeDefs135, definition: definition133, resolver: resolver133 };
+var companyWhatsappTemplates_default = { typeDefs: typeDefs136, definition: definition134, resolver: resolver134 };
 
 // graphql/customs/queries/googleCalendar/syncGoogleCalendarNow.ts
 var MAX_SELECTIONS = 25;
-var typeDefs136 = `
+var typeDefs137 = `
   type GoogleCalendarPulledEvent {
     id: String!
     selectionId: ID!
@@ -64733,10 +64918,10 @@ var typeDefs136 = `
     syncGoogleCalendarNow(selectionIds: [ID!]!, timeMin: String!, timeMax: String!): SyncGoogleCalendarNowResult!
   }
 `;
-var definition134 = `
+var definition135 = `
   syncGoogleCalendarNow(selectionIds: [ID!]!, timeMin: String!, timeMax: String!): SyncGoogleCalendarNowResult!
 `;
-var resolver134 = {
+var resolver135 = {
   syncGoogleCalendarNow: async (_root, {
     selectionIds,
     timeMin,
@@ -64788,7 +64973,7 @@ var resolver134 = {
     };
   }
 };
-var syncGoogleCalendarNow_default = { typeDefs: typeDefs136, definition: definition134, resolver: resolver134 };
+var syncGoogleCalendarNow_default = { typeDefs: typeDefs137, definition: definition135, resolver: resolver135 };
 
 // utils/analytics/health.ts
 var HEALTH_WINDOW_DAYS = 28;
@@ -65088,7 +65273,7 @@ var LIVE_STATUSES = [
   SUBSCRIPTION_STATUS.UNPAID
 ];
 var SORTS = ["risk", "best", "drop", "name"];
-var typeDefs137 = `
+var typeDefs138 = `
   input AdminHealthInput {
     search: String
     """live (por defecto: activas, en prueba y con pago pendiente) | all | active | trialing | past_due | unpaid | cancelled | none"""
@@ -65170,7 +65355,7 @@ var typeDefs137 = `
     adminHealth(input: AdminHealthInput): AdminHealthResult!
   }
 `;
-var definition135 = `
+var definition136 = `
   adminHealth(input: AdminHealthInput): AdminHealthResult!
 `;
 function healthBrief(health) {
@@ -65189,7 +65374,7 @@ function matchesStatus(status, filter) {
   if (filter === "none") return !status;
   return status === filter;
 }
-var resolver135 = {
+var resolver136 = {
   adminHealth: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -65290,12 +65475,12 @@ var resolver135 = {
     };
   }
 };
-var adminHealth_default = { typeDefs: typeDefs137, definition: definition135, resolver: resolver135 };
+var adminHealth_default = { typeDefs: typeDefs138, definition: definition136, resolver: resolver136 };
 
 // graphql/customs/queries/admin/adminCompanies.ts
 var STATUS_NONE = "none";
 var SORTS2 = ["recent", "name", "activity", "health"];
-var typeDefs138 = `
+var typeDefs139 = `
   input AdminCompaniesInput {
     """Nombre de la empresa, correo de contacto o nombre/correo de cualquier integrante."""
     search: String
@@ -65350,7 +65535,7 @@ var typeDefs138 = `
     adminCompanies(input: AdminCompaniesInput): AdminCompaniesResult!
   }
 `;
-var definition136 = `
+var definition137 = `
   adminCompanies(input: AdminCompaniesInput): AdminCompaniesResult!
 `;
 function pickOwner(users) {
@@ -65359,7 +65544,7 @@ function pickOwner(users) {
   );
   return admin ?? users[0] ?? null;
 }
-var resolver136 = {
+var resolver137 = {
   adminCompanies: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -65496,14 +65681,14 @@ var resolver136 = {
     return { items, total, statusCounts };
   }
 };
-var adminCompanies_default = { typeDefs: typeDefs138, definition: definition136, resolver: resolver136 };
+var adminCompanies_default = { typeDefs: typeDefs139, definition: definition137, resolver: resolver137 };
 
 // graphql/customs/queries/admin/adminOpsSummary.ts
 var ATTENTION_LIMIT = 25;
 var TRIAL_SOON_DAYS = 3;
 var INACTIVE_DAYS = 14;
 var APP_ERRORS_THRESHOLD = 3;
-var typeDefs139 = `
+var typeDefs140 = `
   type AdminMoney {
     currency: String!
     amount: Float!
@@ -65546,7 +65731,7 @@ var typeDefs139 = `
     adminOpsSummary: AdminOpsSummary!
   }
 `;
-var definition137 = `
+var definition138 = `
   adminOpsSummary: AdminOpsSummary!
 `;
 var SEVERITY_ORDER = { high: 0, medium: 1, low: 2 };
@@ -65557,7 +65742,7 @@ function formatDay3(date) {
     timeZone: "America/Mexico_City"
   });
 }
-var resolver137 = {
+var resolver138 = {
   adminOpsSummary: async (_root, _args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -65864,14 +66049,14 @@ var resolver137 = {
     };
   }
 };
-var adminOpsSummary_default = { typeDefs: typeDefs139, definition: definition137, resolver: resolver137 };
+var adminOpsSummary_default = { typeDefs: typeDefs140, definition: definition138, resolver: resolver138 };
 
 // graphql/customs/queries/admin/adminCompanyInsights.ts
 var FOLLOW_UP_PENDING = "Pendiente";
 var WHATSAPP_OUTBOUND = "outbound";
 var WHATSAPP_INBOUND = "inbound";
 var WHATSAPP_FAILED = "failed";
-var typeDefs140 = `
+var typeDefs141 = `
   type AdminTeamMemberStats {
     userId: ID!
     """Accesos correctos en la ventana (login, alta)."""
@@ -65978,7 +66163,7 @@ var typeDefs140 = `
     adminCompanyInsights(companyId: ID!, days: Int): AdminCompanyInsights!
   }
 `;
-var definition138 = `
+var definition139 = `
   adminCompanyInsights(companyId: ID!, days: Int): AdminCompanyInsights!
 `;
 function groupMap(rows2, key) {
@@ -66116,7 +66301,7 @@ function tourCounts(state) {
   }
   return { completed, skipped };
 }
-var resolver138 = {
+var resolver139 = {
   adminCompanyInsights: async (_root, { companyId, days }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -66447,10 +66632,10 @@ var resolver138 = {
     };
   }
 };
-var adminCompanyInsights_default = { typeDefs: typeDefs140, definition: definition138, resolver: resolver138 };
+var adminCompanyInsights_default = { typeDefs: typeDefs141, definition: definition139, resolver: resolver139 };
 
 // graphql/customs/queries/admin/adminCompanyTrends.ts
-var typeDefs141 = `
+var typeDefs142 = `
   type AdminUsageWeek {
     """Primer d\xEDa de la semana (YYYY-MM-DD); las semanas terminan ayer."""
     weekStart: String!
@@ -66491,7 +66676,7 @@ var typeDefs141 = `
     adminCompanyTrends(companyId: ID!, weeks: Int): AdminCompanyTrends!
   }
 `;
-var definition139 = `
+var definition140 = `
   adminCompanyTrends(companyId: ID!, weeks: Int): AdminCompanyTrends!
 `;
 var WEEK_FIELDS = [
@@ -66523,7 +66708,7 @@ function median(values2) {
   return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
 }
 var EMPTY6 = { ready: false, weeks: [], planName: null, peers: 0, benchmark: [] };
-var resolver139 = {
+var resolver140 = {
   adminCompanyTrends: async (_root, { companyId, weeks }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -66603,7 +66788,7 @@ var resolver139 = {
     }, EMPTY6);
   }
 };
-var adminCompanyTrends_default = { typeDefs: typeDefs141, definition: definition139, resolver: resolver139 };
+var adminCompanyTrends_default = { typeDefs: typeDefs142, definition: definition140, resolver: resolver140 };
 
 // graphql/customs/queries/admin/adminActivityFeed.ts
 var FEED_TYPES = [
@@ -66623,7 +66808,7 @@ var FEED_TYPES = [
   "security"
 ];
 var DEFAULT_FEED_TYPES = FEED_TYPES.filter((type) => type !== "product");
-var typeDefs142 = `
+var typeDefs143 = `
   input AdminActivityFeedInput {
     companyId: ID
     userId: ID
@@ -66675,7 +66860,7 @@ var typeDefs142 = `
     adminActivityFeed(input: AdminActivityFeedInput): AdminActivityFeedResult!
   }
 `;
-var definition140 = `
+var definition141 = `
   adminActivityFeed(input: AdminActivityFeedInput): AdminActivityFeedResult!
 `;
 var COMPANY_SELECT = { select: { id: true, name: true } };
@@ -66744,8 +66929,8 @@ function money3(amount2, currency) {
   }
 }
 function joinDetail(parts) {
-  const text140 = parts.filter(Boolean).join(" \xB7 ");
-  return text140 || null;
+  const text141 = parts.filter(Boolean).join(" \xB7 ");
+  return text141 || null;
 }
 function personSearch(q) {
   return {
@@ -67539,7 +67724,7 @@ var SOURCES = [
   calendarSource,
   activityEventSource
 ];
-var resolver140 = {
+var resolver141 = {
   adminActivityFeed: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const take = clampInt(input?.take, 1, 100, 30);
@@ -67583,10 +67768,10 @@ var resolver140 = {
     };
   }
 };
-var adminActivityFeed_default = { typeDefs: typeDefs142, definition: definition140, resolver: resolver140 };
+var adminActivityFeed_default = { typeDefs: typeDefs143, definition: definition141, resolver: resolver141 };
 
 // graphql/customs/queries/admin/adminErrorIssues.ts
-var typeDefs143 = `
+var typeDefs144 = `
   input AdminErrorIssuesInput {
     """pet-web | business-web | pet-mobile"""
     app: String
@@ -67646,13 +67831,13 @@ var typeDefs143 = `
     adminOpenErrorIssuesCount: Int!
   }
 `;
-var definition141 = `
+var definition142 = `
   adminErrorIssues(input: AdminErrorIssuesInput): AdminErrorIssuesResult!
   adminOpenErrorIssuesCount: Int!
 `;
 var MAX_GROUPS = 300;
 var TOP_USER_AGENTS = 5;
-function text139(value2) {
+function text140(value2) {
   return typeof value2 === "string" && value2.trim() ? value2 : null;
 }
 function effectiveStatus(issue, lastSeen) {
@@ -67709,7 +67894,7 @@ async function countOpenErrorIssues(prisma, since) {
     (group) => effectiveStatus(issues.get(group.fingerprint), group.lastSeen).status === ERROR_ISSUE_STATUS.OPEN
   ).length;
 }
-var resolver141 = {
+var resolver142 = {
   adminErrorIssues: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -67767,17 +67952,17 @@ var resolver141 = {
       const metadata = sample.metadata && typeof sample.metadata === "object" ? sample.metadata : {};
       const issue = issues.get(group.fingerprint);
       const { status, reopened } = effectiveStatus(issue, group.lastSeen);
-      const legacyKind = text139(metadata.kind);
-      const opType = text139(metadata.opType) ?? (legacyKind === "query" || legacyKind === "mutation" ? legacyKind : null);
+      const legacyKind = text140(metadata.kind);
+      const opType = text140(metadata.opType) ?? (legacyKind === "query" || legacyKind === "mutation" ? legacyKind : null);
       return {
         fingerprint: group.fingerprint,
         type: sample.type ?? "app.error",
         title: sample.summary || "Error",
         message: sample.errorMessage ?? null,
-        operation: text139(metadata.operation),
+        operation: text140(metadata.operation),
         kind: legacyKind && legacyKind !== opType ? legacyKind : null,
         opType,
-        code: text139(metadata.code),
+        code: text140(metadata.code),
         app: sample.app ?? null,
         apps: apps.get(group.fingerprint) ?? [],
         page: sample.page ?? null,
@@ -67808,10 +67993,10 @@ var resolver141 = {
     return countOpenErrorIssues(adminPrisma(context), daysAgo2(1));
   }
 };
-var adminErrorIssues_default = { typeDefs: typeDefs143, definition: definition141, resolver: resolver141 };
+var adminErrorIssues_default = { typeDefs: typeDefs144, definition: definition142, resolver: resolver142 };
 
 // graphql/customs/queries/admin/adminPersonDevices.ts
-var typeDefs144 = `
+var typeDefs145 = `
   type AdminPersonDevice {
     ip: String
     userAgent: String
@@ -67850,7 +68035,7 @@ var typeDefs144 = `
     adminPersonDevices(userId: ID!, days: Int): AdminPersonDevices!
   }
 `;
-var definition142 = `
+var definition143 = `
   adminPersonDevices(userId: ID!, days: Int): AdminPersonDevices!
 `;
 var CROWDED_IP_ACCOUNTS = 15;
@@ -67880,7 +68065,7 @@ function mergeDevices(target, rows2, source) {
     current.sources.add(source);
   }
 }
-var resolver142 = {
+var resolver143 = {
   adminPersonDevices: async (_root, { userId, days }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -67971,10 +68156,10 @@ function toDeviceOutput(device) {
     sources: [...device.sources]
   };
 }
-var adminPersonDevices_default = { typeDefs: typeDefs144, definition: definition142, resolver: resolver142 };
+var adminPersonDevices_default = { typeDefs: typeDefs145, definition: definition143, resolver: resolver143 };
 
 // graphql/customs/queries/admin/adminSecurity.ts
-var typeDefs145 = `
+var typeDefs146 = `
   type AdminRateLimitHit {
     ip: String
     rule: String!
@@ -68016,7 +68201,7 @@ var typeDefs145 = `
     adminBlockedIps: [AdminBlockedIp!]!
   }
 `;
-var definition143 = `
+var definition144 = `
   adminSecuritySummary(days: Int): AdminSecuritySummary!
   adminBlockedIps: [AdminBlockedIp!]!
 `;
@@ -68027,7 +68212,7 @@ var SIGNUP_STEPS = [
   USER_AUTH_LOG_STEP.CUSTOM_AUTH_SIGNUP,
   USER_AUTH_LOG_STEP.GOOGLE_AUTH_SIGNUP
 ];
-var resolver143 = {
+var resolver144 = {
   adminSecuritySummary: async (_root, { days }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -68122,7 +68307,7 @@ var resolver143 = {
     }));
   }
 };
-var adminSecurity_default = { typeDefs: typeDefs145, definition: definition143, resolver: resolver143 };
+var adminSecurity_default = { typeDefs: typeDefs146, definition: definition144, resolver: resolver144 };
 
 // graphql/customs/queries/admin/milestones.ts
 function earliest(map, companyId, at) {
@@ -68228,7 +68413,7 @@ async function loadCompanyMilestones(prisma, companyIds) {
 }
 
 // graphql/customs/queries/admin/adminActivationFunnel.ts
-var typeDefs146 = `
+var typeDefs147 = `
   input AdminActivationInput {
     """Empresas registradas en los \xFAltimos N d\xEDas (30\u2013365, por defecto 90)."""
     days: Int
@@ -68267,7 +68452,7 @@ var typeDefs146 = `
     adminActivationFunnel(input: AdminActivationInput): AdminActivationFunnel!
   }
 `;
-var definition144 = `
+var definition145 = `
   adminActivationFunnel(input: AdminActivationInput): AdminActivationFunnel!
 `;
 var STEPS = [
@@ -68285,7 +68470,7 @@ function median2(values2) {
   return Math.round(value2 * 10) / 10;
 }
 var pct = (part, total) => total ? Math.round(part / total * 1e3) / 10 : 0;
-var resolver144 = {
+var resolver145 = {
   adminActivationFunnel: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -68357,10 +68542,10 @@ var resolver144 = {
     };
   }
 };
-var adminActivationFunnel_default = { typeDefs: typeDefs146, definition: definition144, resolver: resolver144 };
+var adminActivationFunnel_default = { typeDefs: typeDefs147, definition: definition145, resolver: resolver145 };
 
 // graphql/customs/queries/admin/adminCohorts.ts
-var typeDefs147 = `
+var typeDefs148 = `
   input AdminCohortsInput {
     """Meses de registro a mostrar, contando el actual (3\u201312, por defecto 6)."""
     months: Int
@@ -68382,7 +68567,7 @@ var typeDefs147 = `
     adminCohorts(input: AdminCohortsInput): AdminCohorts!
   }
 `;
-var definition145 = `
+var definition146 = `
   adminCohorts(input: AdminCohortsInput): AdminCohorts!
 `;
 function shiftMonth(month, offset) {
@@ -68395,7 +68580,7 @@ function monthsBetween(from, to) {
   const [ty, tm] = to.split("-").map(Number);
   return (ty - fy) * 12 + (tm - fm);
 }
-var resolver145 = {
+var resolver146 = {
   adminCohorts: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -68465,7 +68650,7 @@ var resolver145 = {
     return { rows: rows2 };
   }
 };
-var adminCohorts_default = { typeDefs: typeDefs147, definition: definition145, resolver: resolver145 };
+var adminCohorts_default = { typeDefs: typeDefs148, definition: definition146, resolver: resolver146 };
 
 // graphql/customs/queries/admin/adminEngagement.ts
 var MAU_DAYS = 30;
@@ -68478,7 +68663,7 @@ var MODULES = [
   { key: "whatsapp", field: "whatsappSent" },
   { key: "ai", field: "aiCalls" }
 ];
-var typeDefs148 = `
+var typeDefs149 = `
   input AdminEngagementInput {
     """D\xEDas de la serie diaria (14\u201390, por defecto 30)."""
     days: Int
@@ -68532,11 +68717,11 @@ var typeDefs148 = `
     adminEngagement(input: AdminEngagementInput): AdminEngagement!
   }
 `;
-var definition146 = `
+var definition147 = `
   adminEngagement(input: AdminEngagementInput): AdminEngagement!
 `;
 var dayDate2 = (ymd) => /* @__PURE__ */ new Date(`${ymd}T00:00:00.000Z`);
-var resolver146 = {
+var resolver147 = {
   adminEngagement: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -68667,12 +68852,12 @@ var resolver146 = {
     };
   }
 };
-var adminEngagement_default = { typeDefs: typeDefs148, definition: definition146, resolver: resolver146 };
+var adminEngagement_default = { typeDefs: typeDefs149, definition: definition147, resolver: resolver147 };
 
 // graphql/customs/queries/admin/adminDemandGaps.ts
 var ZONE_STEP = 0.1;
 var LIST_LIMIT = 25;
-var typeDefs149 = `
+var typeDefs150 = `
   input AdminDemandGapsInput {
     """\xDAltimos N d\xEDas (7\u2013365, por defecto 90)."""
     days: Int
@@ -68727,7 +68912,7 @@ var typeDefs149 = `
     adminDemandGaps(input: AdminDemandGapsInput): AdminDemandGaps!
   }
 `;
-var definition147 = `
+var definition148 = `
   adminDemandGaps(input: AdminDemandGapsInput): AdminDemandGaps!
 `;
 function emptyBucket() {
@@ -68744,7 +68929,7 @@ var roundZone = (value2) => Math.round(value2 / ZONE_STEP) * ZONE_STEP;
 var zoneKey = (lat, lng) => `${roundZone(lat).toFixed(1)},${roundZone(lng).toFixed(1)}`;
 var avg = (bucket) => bucket.runs ? Math.round(bucket.results / bucket.runs * 10) / 10 : 0;
 var byLowRuns = (a, b) => b.lowRuns - a.lowRuns || b.runs - a.runs;
-var resolver147 = {
+var resolver148 = {
   adminDemandGaps: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -68828,12 +69013,12 @@ var resolver147 = {
     };
   }
 };
-var adminDemandGaps_default = { typeDefs: typeDefs149, definition: definition147, resolver: resolver147 };
+var adminDemandGaps_default = { typeDefs: typeDefs150, definition: definition148, resolver: resolver148 };
 
 // graphql/customs/queries/admin/adminAcquisition.ts
 var LIST_LIMIT2 = 10;
 var REFERRAL = "Referido";
-var typeDefs150 = `
+var typeDefs151 = `
   input AdminAcquisitionInput {
     """Empresas registradas en los \xFAltimos N d\xEDas (7\u2013365, por defecto 90)."""
     days: Int
@@ -68864,7 +69049,7 @@ var typeDefs150 = `
     adminAcquisition(input: AdminAcquisitionInput): AdminAcquisition!
   }
 `;
-var definition148 = `
+var definition149 = `
   adminAcquisition(input: AdminAcquisitionInput): AdminAcquisition!
 `;
 function bump2(map, key, activated, paid) {
@@ -68878,7 +69063,7 @@ var sortRows = (map, limit) => {
   const rows2 = [...map.values()].sort((a, b) => b.companies - a.companies || b.paid - a.paid);
   return limit ? rows2.slice(0, limit) : rows2;
 };
-var resolver148 = {
+var resolver149 = {
   adminAcquisition: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -68926,7 +69111,7 @@ var resolver148 = {
     };
   }
 };
-var adminAcquisition_default = { typeDefs: typeDefs150, definition: definition148, resolver: resolver148 };
+var adminAcquisition_default = { typeDefs: typeDefs151, definition: definition149, resolver: resolver149 };
 
 // utils/analytics/salesVelocity.ts
 var DAY_MS11 = 24 * 60 * 60 * 1e3;
@@ -69254,7 +69439,7 @@ async function computeSalesVelocity(prisma, options) {
 
 // graphql/customs/queries/admin/adminSalesVelocity.ts
 var COMPANY_LIMIT = 25;
-var typeDefs151 = `
+var typeDefs152 = `
   input AdminSalesVelocityInput {
     """\xDAltimos N d\xEDas (30\u2013365, por defecto 90)."""
     days: Int
@@ -69326,10 +69511,10 @@ var typeDefs151 = `
     adminSalesVelocity(input: AdminSalesVelocityInput): AdminSalesVelocity!
   }
 `;
-var definition149 = `
+var definition150 = `
   adminSalesVelocity(input: AdminSalesVelocityInput): AdminSalesVelocity!
 `;
-var resolver149 = {
+var resolver150 = {
   adminSalesVelocity: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -69353,10 +69538,10 @@ var resolver149 = {
     return { ...totals, dataSince: toIso(dataSince), companies };
   }
 };
-var adminSalesVelocity_default = { typeDefs: typeDefs151, definition: definition149, resolver: resolver149 };
+var adminSalesVelocity_default = { typeDefs: typeDefs152, definition: definition150, resolver: resolver150 };
 
 // graphql/customs/queries/admin/adminAnimals.ts
-var typeDefs152 = `
+var typeDefs153 = `
   type AdminAnimalRow {
     id: ID!
     name: String!
@@ -69439,7 +69624,7 @@ var typeDefs152 = `
     facebookPublishedBy: AdminPersonRef
   }
 `;
-var definition150 = `
+var definition151 = `
   adminAnimals(
     search: String
     animalTypeId: ID
@@ -69546,7 +69731,7 @@ function toRow2(raw, counts2) {
     facebookPublishedAt: toIso(raw.facebookPublishedAt)
   };
 }
-var resolver150 = {
+var resolver151 = {
   adminAnimals: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const sudo = context.sudo();
@@ -69648,10 +69833,10 @@ var resolver150 = {
     };
   }
 };
-var adminAnimals_default = { typeDefs: typeDefs152, definition: definition150, resolver: resolver150 };
+var adminAnimals_default = { typeDefs: typeDefs153, definition: definition151, resolver: resolver151 };
 
 // graphql/customs/queries/admin/adminAnimalChannelPost.ts
-var typeDefs153 = `
+var typeDefs154 = `
   type AdminAnimalChannelPost {
     text: String!
     shortUrl: String!
@@ -69659,8 +69844,8 @@ var typeDefs153 = `
     channelUrl: String!
   }
 `;
-var definition151 = `adminAnimalChannelPost(id: ID!): AdminAnimalChannelPost`;
-var resolver151 = {
+var definition152 = `adminAnimalChannelPost(id: ID!): AdminAnimalChannelPost`;
+var resolver152 = {
   adminAnimalChannelPost: async (_root, { id }, context) => {
     assertPlatformAdmin(context);
     const animal = await context.sudo().query.Animal.findOne({
@@ -69678,10 +69863,10 @@ var resolver151 = {
     };
   }
 };
-var adminAnimalChannelPost_default = { typeDefs: typeDefs153, definition: definition151, resolver: resolver151 };
+var adminAnimalChannelPost_default = { typeDefs: typeDefs154, definition: definition152, resolver: resolver152 };
 
 // graphql/customs/queries/admin/adminPet.ts
-var typeDefs154 = `
+var typeDefs155 = `
   type AdminPetTopAnimal {
     id: ID!
     name: String!
@@ -69794,7 +69979,7 @@ var typeDefs154 = `
     points: [AdminPetSeriesPoint!]!
   }
 `;
-var definition152 = `
+var definition153 = `
   adminPetSummary(input: AdminPetSummaryInput): AdminPetSummary!
   adminPetSeries(input: AdminPetSeriesInput!): AdminPetSeries!
 `;
@@ -70103,7 +70288,7 @@ async function topViewedAnimals(context, prisma, since) {
     ];
   });
 }
-var resolver152 = {
+var resolver153 = {
   adminPetSummary: async (_root, { input }, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -70293,10 +70478,10 @@ var resolver152 = {
     return { metric, granularity, breakdown, from, to: lastBucket, total, points };
   }
 };
-var adminPet_default = { typeDefs: typeDefs154, definition: definition152, resolver: resolver152 };
+var adminPet_default = { typeDefs: typeDefs155, definition: definition153, resolver: resolver153 };
 
 // graphql/customs/queries/admin/adminNotifications.ts
-var typeDefs155 = `
+var typeDefs156 = `
   type AdminNotificationRow {
     id: ID!
     createdAt: String
@@ -70389,7 +70574,7 @@ var typeDefs155 = `
     maxPerDay: Int!
   }
 `;
-var definition153 = `
+var definition154 = `
   adminNotificationLog(
     product: String
     type: String
@@ -70472,7 +70657,7 @@ var USER_SELECT2 = {
   whatsappNotifications: true,
   whatsappMutedTypes: true
 };
-var resolver153 = {
+var resolver154 = {
   adminNotificationLog: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -70653,13 +70838,13 @@ var resolver153 = {
     };
   }
 };
-var adminNotifications = { typeDefs: typeDefs155, definition: definition153, resolver: resolver153 };
+var adminNotifications = { typeDefs: typeDefs156, definition: definition154, resolver: resolver154 };
 var adminNotifications_default = adminNotifications;
 
 // graphql/customs/queries/analytics/companyAnalytics.ts
 var import_graphql19 = require("graphql");
 var STALLED_LIMIT = 50;
-var typeDefs156 = `
+var typeDefs157 = `
   input CompanyAnalyticsInput {
     """\xDAltimos N d\xEDas (30\u2013365, por defecto 90)."""
     days: Int
@@ -70735,13 +70920,13 @@ var typeDefs156 = `
     companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
   }
 `;
-var definition154 = `
+var definition155 = `
   companyAnalytics(input: CompanyAnalyticsInput): CompanyAnalytics!
 `;
 var fail20 = (message, code) => new import_graphql19.GraphQLError(message, { extensions: { code, http: { status: 200 } } });
 var clampDays = (value2) => typeof value2 === "number" && Number.isFinite(value2) ? Math.min(365, Math.max(30, Math.floor(value2))) : 90;
 var fullName4 = (user) => [user?.name, user?.lastName].filter(Boolean).join(" ").trim() || "Sin nombre";
-var resolver154 = {
+var resolver155 = {
   companyAnalytics: async (_root, { input }, context) => {
     const session2 = context.session;
     const userId = getSessionUserId(session2);
@@ -70824,12 +71009,12 @@ var resolver154 = {
     };
   }
 };
-var companyAnalytics_default = { typeDefs: typeDefs156, definition: definition154, resolver: resolver154 };
+var companyAnalytics_default = { typeDefs: typeDefs157, definition: definition155, resolver: resolver155 };
 
 // graphql/customs/queries/landingStats.ts
 var CACHE_MS = 6 * 60 * 60 * 1e3;
 var cache5 = null;
-var typeDefs157 = `
+var typeDefs158 = `
   type LandingStats {
     leadsTotal: Int!
     leadsWithPhone: Int!
@@ -70839,7 +71024,7 @@ var typeDefs157 = `
     updatedAt: String!
   }
 `;
-var definition155 = `landingStats: LandingStats!`;
+var definition156 = `landingStats: LandingStats!`;
 function unwrap11(value2) {
   if (value2 instanceof Error) throw value2;
   return value2;
@@ -70865,7 +71050,7 @@ async function computeLandingStats(context) {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
-var resolver155 = {
+var resolver156 = {
   landingStats: async (_root, _args, context) => {
     if (cache5 && Date.now() - cache5.at < CACHE_MS) return cache5.value;
     const value2 = await computeLandingStats(context);
@@ -70873,13 +71058,13 @@ var resolver155 = {
     return value2;
   }
 };
-var landingStats_default = { typeDefs: typeDefs157, definition: definition155, resolver: resolver155 };
+var landingStats_default = { typeDefs: typeDefs158, definition: definition156, resolver: resolver156 };
 
 // graphql/customs/queries/petLandingStats.ts
 var CACHE_MS2 = 60 * 60 * 1e3;
 var HOME_STATUSES2 = ["in_family", "adopted"];
 var cache6 = null;
-var typeDefs158 = `
+var typeDefs159 = `
   type PetLandingStats {
     animals: Int!
     animalsLost: Int!
@@ -70895,7 +71080,7 @@ var typeDefs158 = `
     updatedAt: String!
   }
 `;
-var definition156 = `petLandingStats: PetLandingStats!`;
+var definition157 = `petLandingStats: PetLandingStats!`;
 function unwrap12(value2) {
   if (value2 instanceof Error) throw value2;
   return value2;
@@ -70962,7 +71147,7 @@ async function computePetLandingStats(context) {
     updatedAt: (/* @__PURE__ */ new Date()).toISOString()
   };
 }
-var resolver156 = {
+var resolver157 = {
   petLandingStats: async (_root, _args, context) => {
     if (cache6 && Date.now() - cache6.at < CACHE_MS2) return cache6.value;
     const value2 = await computePetLandingStats(context);
@@ -70970,24 +71155,24 @@ var resolver156 = {
     return value2;
   }
 };
-var petLandingStats_default = { typeDefs: typeDefs158, definition: definition156, resolver: resolver156 };
+var petLandingStats_default = { typeDefs: typeDefs159, definition: definition157, resolver: resolver157 };
 
 // graphql/customs/queries/auth/passwordResetTokenStatus.ts
-var typeDefs159 = ``;
-var definition157 = `
-  passwordResetTokenStatus(token: String!): String!
-`;
-var resolver157 = {
-  passwordResetTokenStatus: async (_root, { token }, context) => (await checkPasswordResetToken(context, String(token ?? ""))).status
-};
-var passwordResetTokenStatus_default = { typeDefs: typeDefs159, definition: definition157, resolver: resolver157 };
-
-// graphql/customs/queries/auth/myAccountHasPassword.ts
 var typeDefs160 = ``;
 var definition158 = `
-  myAccountHasPassword: Boolean!
+  passwordResetTokenStatus(token: String!): String!
 `;
 var resolver158 = {
+  passwordResetTokenStatus: async (_root, { token }, context) => (await checkPasswordResetToken(context, String(token ?? ""))).status
+};
+var passwordResetTokenStatus_default = { typeDefs: typeDefs160, definition: definition158, resolver: resolver158 };
+
+// graphql/customs/queries/auth/myAccountHasPassword.ts
+var typeDefs161 = ``;
+var definition159 = `
+  myAccountHasPassword: Boolean!
+`;
+var resolver159 = {
   myAccountHasPassword: async (_root, _args, context) => {
     const userId = getSessionUserId(context.session);
     if (!userId) return false;
@@ -70996,14 +71181,14 @@ var resolver158 = {
     return Boolean(user.password);
   }
 };
-var myAccountHasPassword_default = { typeDefs: typeDefs160, definition: definition158, resolver: resolver158 };
+var myAccountHasPassword_default = { typeDefs: typeDefs161, definition: definition159, resolver: resolver159 };
 
 // graphql/customs/queries/petReunionStories.ts
 var CACHE_MS3 = 10 * 60 * 1e3;
 var DEFAULT_TAKE = 6;
 var MAX_TAKE = 12;
 var STORY_MAX = 280;
-var typeDefs161 = `
+var typeDefs162 = `
   type PetReunionStory {
     id: ID!
     slug: String
@@ -71019,7 +71204,7 @@ var typeDefs161 = `
     coverUrl: String
   }
 `;
-var definition159 = `petReunionStories(take: Int): [PetReunionStory!]!`;
+var definition160 = `petReunionStories(take: Int): [PetReunionStory!]!`;
 var cache7 = null;
 function publicStoryText(raw) {
   const clean8 = raw.replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "").replace(/\+?\(?\d[\d\s().-]{6,}\d/g, "").replace(/\s+/g, " ").trim();
@@ -71063,7 +71248,7 @@ async function loadStories(context, take) {
     coverUrl: covers.get(row.id) ?? null
   }));
 }
-var resolver159 = {
+var resolver160 = {
   petReunionStories: async (_root, args, context) => {
     const take = Math.min(Math.max(1, Math.floor(args.take ?? DEFAULT_TAKE)), MAX_TAKE);
     const now = Date.now();
@@ -71078,7 +71263,7 @@ var resolver159 = {
     }
   }
 };
-var petReunionStories_default = { typeDefs: typeDefs161, definition: definition159, resolver: resolver159 };
+var petReunionStories_default = { typeDefs: typeDefs162, definition: definition160, resolver: resolver160 };
 
 // graphql/customs/queries/petHomeCases.ts
 var CACHE_MS4 = 10 * 60 * 1e3;
@@ -71086,7 +71271,7 @@ var CACHE_MAX_ENTRIES = 30;
 var DEFAULT_TAKE2 = 12;
 var MAX_TAKE2 = 24;
 var MAX_SKIP = 1e4;
-var typeDefs162 = `
+var typeDefs163 = `
   type PetHomeCase {
     id: ID!
     slug: String
@@ -71108,7 +71293,7 @@ var typeDefs162 = `
     cases: [PetHomeCase!]!
   }
 `;
-var definition160 = `petHomeCases(take: Int, skip: Int, storiesFirst: Boolean): PetHomeCasesResult!`;
+var definition161 = `petHomeCases(take: Int, skip: Int, storiesFirst: Boolean): PetHomeCasesResult!`;
 var cache8 = /* @__PURE__ */ new Map();
 async function countCases(prisma) {
   const rows2 = await prisma.$queryRaw`
@@ -71163,7 +71348,7 @@ async function loadCases(context, take, skip, storiesFirst) {
     })
   };
 }
-var resolver160 = {
+var resolver161 = {
   petHomeCases: async (_root, args, context) => {
     const take = Math.min(Math.max(1, Math.floor(args.take ?? DEFAULT_TAKE2)), MAX_TAKE2);
     const skip = Math.min(Math.max(0, Math.floor(args.skip ?? 0)), MAX_SKIP);
@@ -71188,13 +71373,13 @@ var resolver160 = {
     }
   }
 };
-var petHomeCases_default = { typeDefs: typeDefs162, definition: definition160, resolver: resolver160 };
+var petHomeCases_default = { typeDefs: typeDefs163, definition: definition161, resolver: resolver161 };
 
 // graphql/customs/queries/petEvents.ts
 var MAX_TAKE3 = 48;
 var DAY_MS12 = 24 * 60 * 60 * 1e3;
 var MAX_DATE = /* @__PURE__ */ new Date("9999-12-31T00:00:00.000Z");
-var typeDefs163 = `
+var typeDefs164 = `
   input PetEventsFeedInput {
     "Clave INEGI (16) o slug (michoacan)"
     state: String
@@ -71255,7 +71440,7 @@ var typeDefs163 = `
     sendAt: String
   }
 `;
-var definition161 = `
+var definition162 = `
   petEventsFeed(input: PetEventsFeedInput!): PetEventsFeedResult!
   petEventFacets: [PetEventStateFacet!]!
   adminPetEventAlertPreview(id: ID!): PetEventAlertPreview
@@ -71268,7 +71453,7 @@ function validDate(value2, fallback) {
   const date = new Date(value2);
   return Number.isNaN(date.getTime()) ? fallback : date;
 }
-var resolver161 = {
+var resolver162 = {
   /**
    * Eventos publicados para la sección /eventos, la portada y la app: los próximos (por su próxima
    * fecha) o los pasados. Filtros por estado, municipio, tipo, fecha y distancia.
@@ -71393,11 +71578,11 @@ var resolver161 = {
     };
   }
 };
-var petEvents_default = { typeDefs: typeDefs163, definition: definition161, resolver: resolver161 };
+var petEvents_default = { typeDefs: typeDefs164, definition: definition162, resolver: resolver162 };
 
 // graphql/customs/queries/rescueAllies.ts
 var MAX_TAKE4 = 300;
-var typeDefs164 = `
+var typeDefs165 = `
   type RescueAlly {
     id: ID!
     name: String!
@@ -71416,8 +71601,8 @@ var typeDefs164 = `
     allies: [RescueAlly!]!
   }
 `;
-var definition162 = `rescueAllies(take: Int): RescueAlliesResult!`;
-var resolver162 = {
+var definition163 = `rescueAllies(take: Int): RescueAlliesResult!`;
+var resolver163 = {
   rescueAllies: async (_root, { take }, context) => {
     const limit = Math.min(Math.max(Number(take) || MAX_TAKE4, 1), MAX_TAKE4);
     const rows2 = await context.sudo().query.RescueOrganization.findMany({
@@ -71455,14 +71640,14 @@ var resolver162 = {
     return { total: allies.length, allies: allies.slice(0, limit) };
   }
 };
-var rescueAllies_default = { typeDefs: typeDefs164, definition: definition162, resolver: resolver162 };
+var rescueAllies_default = { typeDefs: typeDefs165, definition: definition163, resolver: resolver163 };
 
 // graphql/customs/queries/blog/mostViewedPosts.ts
 var CACHE_MS5 = 10 * 60 * 1e3;
 var DEFAULT_TAKE3 = 5;
 var MAX_TAKE5 = 20;
-var typeDefs165 = ``;
-var definition163 = `
+var typeDefs166 = ``;
+var definition164 = `
   "Art\xEDculos publicados con m\xE1s vistas. \`products\`: pet, saas o all (los del blog de cada app)."
   mostViewedPosts(products: [String!]!, take: Int): [Post!]!
 `;
@@ -71489,7 +71674,7 @@ async function topIds(context, products, take) {
   cache9.set(key, { ids, at: Date.now() });
   return ids;
 }
-var resolver163 = {
+var resolver164 = {
   mostViewedPosts: async (_root, args, context) => {
     const products = (args.products ?? []).filter((product) => VALID_PRODUCTS.has(product));
     if (products.length === 0) return [];
@@ -71501,15 +71686,15 @@ var resolver163 = {
     return ids.map((id) => byId.get(id)).filter(Boolean);
   }
 };
-var mostViewedPosts_default = { typeDefs: typeDefs165, definition: definition163, resolver: resolver163 };
+var mostViewedPosts_default = { typeDefs: typeDefs166, definition: definition164, resolver: resolver164 };
 
 // graphql/customs/queries/pet/myActiveReportsCount.ts
-var typeDefs166 = ``;
-var definition164 = `
+var typeDefs167 = ``;
+var definition165 = `
   "Reportes propios cuyo \xFAltimo estado es de caso abierto."
   myActiveReportsCount: Int!
 `;
-var resolver164 = {
+var resolver165 = {
   myActiveReportsCount: async (_root, _args, context) => {
     const userId = getSessionUserId(context.session);
     if (!userId) return 0;
@@ -71530,11 +71715,11 @@ var resolver164 = {
     return Number(rows2[0]?.count) || 0;
   }
 };
-var myActiveReportsCount_default = { typeDefs: typeDefs166, definition: definition164, resolver: resolver164 };
+var myActiveReportsCount_default = { typeDefs: typeDefs167, definition: definition165, resolver: resolver165 };
 
 // graphql/customs/queries/myPaws.ts
 var HISTORY_MAX_TAKE = 50;
-var typeDefs167 = `
+var typeDefs168 = `
   type PawHistoryEntry {
     id: ID!
     "report_published | sighting | case_closed | reunion_helped | adoption_completed | event_approved | comment | review | first_pet | first_health_record | rescue_verified | place_verified | referral | purchase | product_review | streak_bonus | admin_adjust"
@@ -71568,7 +71753,7 @@ var typeDefs167 = `
     history: [PawHistoryEntry!]!
   }
 `;
-var definition165 = `
+var definition166 = `
   myPaws: MyPaws
   myPawHistory(take: Int, skip: Int): [PawHistoryEntry!]!
 `;
@@ -71605,7 +71790,7 @@ function emptyPaws(enabled) {
     history: []
   };
 }
-var resolver165 = {
+var resolver166 = {
   myPaws: async (_root, _args, context) => {
     const userId = getSessionUserId(context.session);
     if (!userId) return null;
@@ -71656,13 +71841,13 @@ var resolver165 = {
     }
   }
 };
-var myPaws_default = { typeDefs: typeDefs167, definition: definition165, resolver: resolver165 };
+var myPaws_default = { typeDefs: typeDefs168, definition: definition166, resolver: resolver166 };
 
 // graphql/customs/queries/publicProfile.ts
 var PROFILE_REPORTS_TAKE = 12;
 var PROFILE_EVENTS_TAKE = 6;
 var REPORTS_MAX_TAKE = 24;
-var typeDefs168 = `
+var typeDefs169 = `
   type PublicUserCard {
     "For the /u/<username> link; null when the person turned their public profile off."
     username: String
@@ -71737,7 +71922,7 @@ var typeDefs168 = `
     clinics: [PublicUserClinic!]!
   }
 `;
-var definition166 = `
+var definition167 = `
   animalAuthor(animalId: ID!): PublicUserCard
   publicUserProfile(username: String!): PublicUserProfile
   publicUserReports(username: String!, take: Int, skip: Int): [PublicUserReport!]!
@@ -71860,7 +72045,7 @@ async function loadClinics(context, userId) {
   );
   return rows2.map((row) => ({ ...row, municipality: row.municipality || null, state: row.state || null }));
 }
-var resolver166 = {
+var resolver167 = {
   animalAuthor: async (_root, { animalId }, context) => {
     try {
       const animal = unwrap13(
@@ -71920,7 +72105,7 @@ var resolver166 = {
     return loadReports(context, user.id, take, skip);
   }
 };
-var publicProfile_default = { typeDefs: typeDefs168, definition: definition166, resolver: resolver166 };
+var publicProfile_default = { typeDefs: typeDefs169, definition: definition167, resolver: resolver167 };
 
 // utils/helpers/escapeLike.ts
 function escapeLike2(value2) {
@@ -71928,7 +72113,7 @@ function escapeLike2(value2) {
 }
 
 // graphql/customs/queries/store/storeCatalog.ts
-var typeDefs169 = `
+var typeDefs170 = `
   input StoreCatalogInput {
     search: String
     categorySlug: String
@@ -72091,7 +72276,7 @@ var typeDefs169 = `
     ratingCount: Int!
   }
 `;
-var definition167 = `
+var definition168 = `
   storeCatalog(input: StoreCatalogInput): StoreCatalogResult!
   storeCatalogProduct(slug: String!): StoreCatalogProduct
   storeCatalogFacets: StoreCatalogFacets!
@@ -72265,7 +72450,7 @@ var REVIEW_SELECT = {
   createdAt: true,
   userId: true
 };
-var resolver167 = {
+var resolver168 = {
   /** Product list for /tienda and the app. Three queries however many products come back. */
   storeCatalog: async (_root, { input }, context) => {
     if (!canBrowse(context)) return { total: 0, items: [] };
@@ -72448,10 +72633,10 @@ var resolver167 = {
     };
   }
 };
-var storeCatalog_default = { typeDefs: typeDefs169, definition: definition167, resolver: resolver167 };
+var storeCatalog_default = { typeDefs: typeDefs170, definition: definition168, resolver: resolver168 };
 
 // graphql/customs/queries/store/myStoreWishlist.ts
-var definition168 = `
+var definition169 = `
   myStoreWishlist(take: Int, skip: Int): StoreCatalogResult!
   myStoreWishlistIds: [ID!]!
 `;
@@ -72463,7 +72648,7 @@ function clamp3(value2, min, max, fallback) {
 function canBrowse2(context) {
   return storeEnabled() || isPlatformAdmin(context.session);
 }
-var resolver168 = {
+var resolver169 = {
   /** Saved products, newest first. Products no longer for sale are left out. */
   myStoreWishlist: async (_root, args, context) => {
     const userId = getSessionUserId(context.session);
@@ -72502,10 +72687,10 @@ var resolver168 = {
     return rows2.map((row) => row.productId).filter((id) => Boolean(id));
   }
 };
-var myStoreWishlist_default = { typeDefs: "", definition: definition168, resolver: resolver168 };
+var myStoreWishlist_default = { typeDefs: "", definition: definition169, resolver: resolver169 };
 
 // graphql/customs/queries/store/storeOrders.ts
-var typeDefs170 = `
+var typeDefs171 = `
   type StoreOrderSummary {
     number: String!
     createdAt: String
@@ -72605,7 +72790,7 @@ var SUBSCRIPTION_REF_TYPEDEFS = `
 `;
 var couponAttempts = createRateLimiter(STORE_COUPON_ATTEMPTS);
 var stripeCheck = createDeduper(5e3);
-var definition169 = `
+var definition170 = `
   storeCartQuote(items: [StoreCartItemInput!]!, couponCode: String, subscription: Boolean): StoreCartQuote!
   myStoreOrders(take: Int, skip: Int, subscriptionId: ID): StoreOrdersResult!
   myStoreOrder(number: String!): StoreOrderDetail
@@ -72663,7 +72848,7 @@ function toSummary(row, first) {
     subscriptionId: row.subscriptionId ?? null
   };
 }
-var resolver169 = {
+var resolver170 = {
   /** What the cart costs right now. Called when the cart opens or changes, never on a timer. */
   storeCartQuote: async (_root, { items, couponCode, subscription }, context) => {
     if (!storeEnabled() && !isPlatformAdmin(context.session)) {
@@ -72753,7 +72938,7 @@ var resolver169 = {
     if (order.status === STORE_ORDER_STATUS.OPEN && order.paymentMethod === STORE_PAYMENT_METHOD.CARD && (order.paymentStatus === STORE_PAYMENT_STATUS.PENDING || order.paymentStatus === STORE_PAYMENT_STATUS.FAILED) && order.stripePaymentIntentId && stripeCheck(order.id)) {
       try {
         if (await settleStoreCardPayment(context, { id: order.id, stripePaymentIntentId: order.stripePaymentIntentId })) {
-          return resolver169.myStoreOrder(_root, { number }, context);
+          return resolver170.myStoreOrder(_root, { number }, context);
         }
       } catch (error) {
         console.error("[myStoreOrder] could not check the payment with Stripe:", order.number, error);
@@ -72866,8 +73051,8 @@ var resolver169 = {
     return unwrap15(rows2).map((row) => toStoreAddress(row));
   }
 };
-var storeOrders_default2 = { typeDefs: `${typeDefs170}
-${SUBSCRIPTION_REF_TYPEDEFS}`, definition: definition169, resolver: resolver169 };
+var storeOrders_default2 = { typeDefs: `${typeDefs171}
+${SUBSCRIPTION_REF_TYPEDEFS}`, definition: definition170, resolver: resolver170 };
 
 // graphql/customs/queries/store/index.ts
 var storeQueries = {
@@ -72893,7 +73078,7 @@ var storeQueries = {
 var store_default2 = storeQueries;
 
 // graphql/customs/queries/pos/context.ts
-var typeDefs171 = `
+var typeDefs172 = `
   type PosContextApp {
     status: String
     trialEndsAt: String
@@ -72954,10 +73139,10 @@ var typeDefs171 = `
     cardTestMode: Boolean
   }
 `;
-var definition170 = `
+var definition171 = `
   posContext: PosContext!
 `;
-var resolver170 = {
+var resolver171 = {
   posContext: async (_root, _args, context) => {
     const userId = getSessionUserId(context.session);
     const companyId = getSessionCompanyId(context.session);
@@ -73055,21 +73240,21 @@ var resolver170 = {
     };
   }
 };
-var context_default = { typeDefs: typeDefs171, definition: definition170, resolver: resolver170 };
+var context_default = { typeDefs: typeDefs172, definition: definition171, resolver: resolver171 };
 
 // graphql/customs/queries/pos/catalog.ts
-var typeDefs172 = `
+var typeDefs173 = `
   type PosCatalogPage {
     items: [PosCatalogItem!]!
     total: Int!
   }
 `;
-var definition171 = `
+var definition172 = `
   posCatalog(branchId: ID!, q: String, categoryId: ID, includeInactive: Boolean, take: Int, skip: Int): PosCatalogPage!
   posFindByBarcode(branchId: ID!, code: String!): PosCatalogItem
   posCatalogVariant(branchId: ID!, variantId: ID!): PosCatalogItem
 `;
-var resolver171 = {
+var resolver172 = {
   posCatalog: async (_root, args, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
@@ -73156,10 +73341,10 @@ async function catalogItem(context, actor, branchId, variant) {
   ]);
   return toCatalogItem2(variant, stock.get(variant.id), actor.permissions.has(POS_PERMISSION.COST_VIEW), images.get(variant.product?.id) ?? null);
 }
-var catalog_default = { typeDefs: typeDefs172, definition: definition171, resolver: resolver171 };
+var catalog_default = { typeDefs: typeDefs173, definition: definition172, resolver: resolver172 };
 
 // graphql/customs/queries/pos/sales.ts
-var typeDefs173 = `
+var typeDefs174 = `
   type PosReportStaffRow {
     staffId: ID
     staffName: String
@@ -73220,7 +73405,7 @@ var typeDefs173 = `
     total: Int!
   }
 `;
-var definition172 = `
+var definition173 = `
   "checkServices: asks the company now about every service payment of the shift still waiting for an answer (\xABRevisar ahora\xBB)."
   posShiftSummary(shiftId: ID!, checkServices: Boolean): PosShiftSummary!
   posShiftSales(shiftId: ID!, take: Int, skip: Int): PosShiftSalesPage!
@@ -73229,7 +73414,7 @@ var definition172 = `
   posLowStock(branchId: ID!, take: Int, skip: Int): PosLowStockPage!
 `;
 var MAX_REPORT_DAYS = 92;
-var resolver172 = {
+var resolver173 = {
   posShiftSummary: async (_root, { shiftId, checkServices }, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
@@ -73395,10 +73580,10 @@ var resolver172 = {
     };
   }
 };
-var sales_default = { typeDefs: typeDefs173, definition: definition172, resolver: resolver172 };
+var sales_default = { typeDefs: typeDefs174, definition: definition173, resolver: resolver173 };
 
 // graphql/customs/queries/pos/dashboard.ts
-var typeDefs174 = `
+var typeDefs175 = `
   type PosDashboardDay {
     day: String!
     totalCents: Int!
@@ -73513,13 +73698,13 @@ var typeDefs174 = `
     services: PosInsightServices!
   }
 `;
-var definition173 = `
+var definition174 = `
   posDashboard(branchId: ID!, days: Int): PosDashboard!
   posDashboardInsights(branchId: ID!, days: Int): PosDashboardInsights!
 `;
 var ALLOWED_DAYS = /* @__PURE__ */ new Set([7, 30]);
 var LOCAL = `(s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE $3::text)`;
-var resolver173 = {
+var resolver174 = {
   posDashboard: async (_root, args, context) => {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.REPORTS_VIEW, "Tu rol no puede ver reportes.");
@@ -73775,11 +73960,11 @@ async function insights(_root, args, context) {
     }
   };
 }
-resolver173.posDashboardInsights = insights;
-var dashboard_default = { typeDefs: typeDefs174, definition: definition173, resolver: resolver173 };
+resolver174.posDashboardInsights = insights;
+var dashboard_default = { typeDefs: typeDefs175, definition: definition174, resolver: resolver174 };
 
 // graphql/customs/queries/pos/customers.ts
-var typeDefs175 = `
+var typeDefs176 = `
   type PosCustomerPage {
     items: [PosCustomerDetail!]!
     total: Int!
@@ -73813,7 +73998,7 @@ var typeDefs175 = `
     total: Int!
   }
 `;
-var definition174 = `
+var definition175 = `
   posSearchCustomers(q: String, withBalance: Boolean, includeInactive: Boolean, inactiveOnly: Boolean, take: Int, skip: Int): PosCustomerPage!
   posCustomerSummary: PosCustomerSummary!
   posCustomerProfile(id: ID!): PosCustomerDetail!
@@ -73824,7 +74009,7 @@ function requireAccountView(actor) {
     throw posRuleError("Tu rol no puede ver estados de cuenta.", "forbidden");
   }
 }
-var resolver174 = {
+var resolver175 = {
   posSearchCustomers: async (_root, args, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
@@ -73836,10 +74021,10 @@ var resolver174 = {
     if (args.withBalance) where.balanceCents = { gt: 0 };
     const raw = (args.q ?? "").trim();
     if (raw) {
-      const digits = raw.replace(/\D/g, "");
+      const digits2 = raw.replace(/\D/g, "");
       where.OR = [
         { nameSearch: { contains: normalizeSearchText(raw) } },
-        ...digits.length >= 3 ? [{ phone: { contains: digits } }] : []
+        ...digits2.length >= 3 ? [{ phone: { contains: digits2 } }] : []
       ];
     }
     const prisma = posPrisma(context);
@@ -73935,10 +74120,10 @@ var resolver174 = {
     };
   }
 };
-var customers_default2 = { typeDefs: typeDefs175, definition: definition174, resolver: resolver174 };
+var customers_default2 = { typeDefs: typeDefs176, definition: definition175, resolver: resolver175 };
 
 // graphql/customs/queries/pos/loyalty.ts
-var typeDefs176 = `
+var typeDefs177 = `
   type PosPublicLoyaltyCard {
     serial: String!
     firstName: String!
@@ -74010,7 +74195,7 @@ var typeDefs176 = `
     total: Int!
   }
 `;
-var definition175 = `
+var definition176 = `
   posLoyaltySetup: PosLoyaltyProgramInfo
   posFindLoyaltyCard(serial: String!): PosLoyaltyLookup!
   posSearchLoyaltyCards(q: String, withRewards: Boolean, take: Int, skip: Int): PosLoyaltyCardPage!
@@ -74018,7 +74203,7 @@ var definition175 = `
   posPublicLoyaltyCard(serial: String!): PosPublicLoyaltyCard
   posPublicLoyaltyProgram(joinSlug: String!): PosPublicLoyaltyProgram
 `;
-var resolver175 = {
+var resolver176 = {
   posLoyaltySetup: async (_root, _args, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
@@ -74057,10 +74242,10 @@ var resolver175 = {
     if (args.withRewards) where.rewardsAvailable = { gt: 0 };
     const raw = (args.q ?? "").trim();
     if (raw) {
-      const digits = raw.replace(/\D/g, "");
+      const digits2 = raw.replace(/\D/g, "");
       where.OR = [
         { customer: { nameSearch: { contains: normalizeSearchText(raw) } } },
-        ...digits.length >= 3 ? [{ customer: { phone: { contains: digits } } }] : [],
+        ...digits2.length >= 3 ? [{ customer: { phone: { contains: digits2 } } }] : [],
         ...isLoyaltySerial(raw) ? [{ serial: raw.toUpperCase() }] : []
       ];
     }
@@ -74186,10 +74371,10 @@ var resolver175 = {
     };
   }
 };
-var loyalty_default2 = { typeDefs: typeDefs176, definition: definition175, resolver: resolver175 };
+var loyalty_default2 = { typeDefs: typeDefs177, definition: definition176, resolver: resolver176 };
 
 // graphql/customs/queries/pos/ai.ts
-var typeDefs177 = `
+var typeDefs178 = `
   type PosAiCreditMovement {
     id: ID!
     type: String!
@@ -74210,14 +74395,14 @@ var typeDefs177 = `
     total: Int!
   }
 `;
-var definition176 = `
+var definition177 = `
   posAiCredits: PosAiCredits!
   posAiCreditMovements(take: Int, skip: Int): PosAiCreditMovementPage!
   posAiScanHistory(status: String, take: Int, skip: Int): PosAiScanPage!
   posAiScanReview(scanId: ID!): PosAiScanInfo
 `;
 var STATUSES = new Set(Object.values(POS_AI_SCAN_STATUS));
-var resolver176 = {
+var resolver177 = {
   posAiCredits: async (_root, _args, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
@@ -74273,10 +74458,10 @@ var resolver176 = {
     return toAiScan(row, actor.permissions.has(POS_PERMISSION.COST_VIEW));
   }
 };
-var ai_default = { typeDefs: typeDefs177, definition: definition176, resolver: resolver176 };
+var ai_default = { typeDefs: typeDefs178, definition: definition177, resolver: resolver177 };
 
 // graphql/customs/queries/pos/activity.ts
-var typeDefs178 = `
+var typeDefs179 = `
   type PosActivityDevice {
     id: ID!
     name: String
@@ -74321,7 +74506,7 @@ var typeDefs178 = `
     isCurrent: Boolean!
   }
 `;
-var definition177 = `
+var definition178 = `
   posActivityLog(staffId: ID, category: String, branchId: ID, deviceId: ID, days: Int, take: Int, skip: Int): PosActivityPage!
   posDeviceList: [PosDeviceInfo!]!
 `;
@@ -74332,7 +74517,7 @@ async function owner(context) {
   await assertPosReadable(context, actor.companyId);
   return actor;
 }
-var resolver177 = {
+var resolver178 = {
   posActivityLog: async (_root, args, context) => {
     const actor = await owner(context);
     const take = clampInt(args.take, 1, POS_ACTIVITY_MAX_TAKE, POS_ACTIVITY_MAX_TAKE);
@@ -74414,7 +74599,7 @@ var resolver177 = {
     }));
   }
 };
-var activity_default = { typeDefs: typeDefs178, definition: definition177, resolver: resolver177 };
+var activity_default = { typeDefs: typeDefs179, definition: definition178, resolver: resolver178 };
 
 // utils/servicePayments/where.ts
 var STATUSES2 = new Set(Object.values(POS_SERVICE_STATUS));
@@ -74432,7 +74617,7 @@ function servicePaymentsWhere(viewer, filter, range) {
 }
 
 // graphql/customs/queries/pos/services.ts
-var typeDefs179 = `
+var typeDefs180 = `
   input PosServicePaymentsFilter {
     "YYYY-MM-DD in the business's time zone. Default: today."
     from: String
@@ -74446,7 +74631,7 @@ var typeDefs179 = `
     ids: [ID!]
   }
 `;
-var definition178 = `
+var definition179 = `
   posServiceSettings: PosServiceAccountInfo!
   posServiceBalance: PosServiceBalance!
   posServiceCatalog: [PosServiceProduct!]!
@@ -74521,7 +74706,7 @@ async function listPayments(context, actor, filter, take, skip, withTotal) {
   const canSeeProfit = actor.permissions.has(POS_PERMISSION.COST_VIEW);
   return { total: unwrap2(total), items: list156.map((row) => paymentInfo(row, names(row), canSeeProfit)) };
 }
-var resolver178 = {
+var resolver179 = {
   posServiceSettings: async (_root, _args, context) => {
     const actor = await requirePosActor(context);
     await assertPosReadable(context, actor.companyId);
@@ -74582,10 +74767,10 @@ var resolver178 = {
     return items;
   }
 };
-var services_default2 = { typeDefs: typeDefs179, definition: definition178, resolver: resolver178 };
+var services_default2 = { typeDefs: typeDefs180, definition: definition179, resolver: resolver179 };
 
 // graphql/customs/queries/pos/cardPayments.ts
-var typeDefs180 = `
+var typeDefs181 = `
   input PosCardChargesFilter {
     "YYYY-MM-DD, in the business's time zone (inclusive)."
     from: String
@@ -74602,7 +74787,7 @@ var typeDefs180 = `
     totals: PosCardChargeTotals!
   }
 `;
-var definition179 = `
+var definition180 = `
   posCardAccount: PosCardAccountInfo!
   posCardTerminals: [PosCardTerminal!]!
   posCardChargeStatus(id: ID!, withTicket: Boolean): PosCardChargeView!
@@ -74614,7 +74799,7 @@ function dayRange(from, to, timeZone) {
   if (isDayString(to)) out.lt = localDayStart(shiftDayString(to, 1), timeZone);
   return out;
 }
-var resolver179 = {
+var resolver180 = {
   posCardAccount: async (_root, _args, context) => {
     const actor = await requirePosActor(context);
     const account = await loadCardAccount(context, actor.companyId);
@@ -74703,10 +74888,10 @@ var resolver179 = {
     return { items: items.map((r) => toChargeView(r, folioById.get(r.saleId) ?? null)), total: unwrap2(total), totals };
   }
 };
-var cardPayments_default2 = { typeDefs: typeDefs180, definition: definition179, resolver: resolver179 };
+var cardPayments_default2 = { typeDefs: typeDefs181, definition: definition180, resolver: resolver180 };
 
 // graphql/customs/queries/pos/returns.ts
-var typeDefs181 = `
+var typeDefs182 = `
   type PosReturnItem {
     saleItemId: ID!
     name: String!
@@ -74730,10 +74915,10 @@ var typeDefs181 = `
     items: [PosReturnItem!]!
   }
 `;
-var definition180 = `
+var definition181 = `
   posReturnsOfSale(saleId: ID!): [PosSaleReturnView!]!
 `;
-var resolver180 = {
+var resolver181 = {
   posReturnsOfSale: async (_root, { saleId }, context) => {
     const actor = await requirePosActor(context);
     const prisma = posPrisma(context);
@@ -74774,10 +74959,10 @@ var resolver180 = {
     }));
   }
 };
-var returns_default2 = { typeDefs: typeDefs181, definition: definition180, resolver: resolver180 };
+var returns_default2 = { typeDefs: typeDefs182, definition: definition181, resolver: resolver181 };
 
 // graphql/customs/queries/pos/taxes.ts
-var typeDefs182 = `
+var typeDefs183 = `
   type PosVatReportRow {
     "YYYY-MM"
     month: String!
@@ -74792,7 +74977,7 @@ var typeDefs182 = `
     totalCents: Int!
   }
 `;
-var definition181 = `
+var definition182 = `
   posVatReport(from: String!, to: String!): [PosVatReportRow!]!
 `;
 var MAX_DAYS3 = 366;
@@ -74819,7 +75004,7 @@ WHERE "share" > 0
 GROUP BY "month", "taxBps", "vatExempt"
 ORDER BY "month", "vatExempt", "taxBps" DESC
 `;
-var resolver181 = {
+var resolver182 = {
   posVatReport: async (_root, { from, to }, context) => {
     const actor = await requirePosActor(context);
     requirePosPermission(actor, POS_PERMISSION.REPORTS_VIEW, "Tu rol no puede ver reportes.");
@@ -74845,10 +75030,251 @@ var resolver181 = {
     }));
   }
 };
-var taxes_default2 = { typeDefs: typeDefs182, definition: definition181, resolver: resolver181 };
+var taxes_default2 = { typeDefs: typeDefs183, definition: definition182, resolver: resolver182 };
+
+// graphql/customs/queries/pos/liveMonitor.ts
+var RECENT_SALES = 12;
+var MAX_SHIFTS = 20;
+var CASH_MOVEMENTS = 8;
+var LOW_STOCK = 6;
+var typeDefs184 = `
+  type PosLiveSale {
+    id: ID!
+    folio: String!
+    status: String!
+    totalCents: Int!
+    createdAt: String!
+    staffName: String
+    shiftId: ID
+    "Lines of the ticket."
+    itemCount: Int!
+    methods: [String!]!
+  }
+
+  type PosLiveShift {
+    shiftId: ID!
+    registerName: String
+    "Who opened the shift."
+    staffName: String
+    openedAt: String
+    "Null without cash.viewExpected."
+    openingCashCents: Int
+    "Null without cash.viewExpected."
+    expectedCashCents: Int
+  }
+
+  type PosLiveCashMovement {
+    id: ID!
+    type: String!
+    amountCents: Int!
+    reason: String
+    staffName: String
+    createdAt: String!
+  }
+
+  type PosLiveMonitor {
+    branchId: ID!
+    timeZone: String!
+    today: String!
+    updatedAt: String!
+    salesCount: Int!
+    totalCents: Int!
+    lastWeekDay: String!
+    lastWeekSoFarCents: Int!
+    hours: [PosDashboardHour!]!
+    canSeeCost: Boolean!
+    "Only with cost.view: profit of the lines that have a cost, without VAT."
+    profitCents: Int
+    "Only with cost.view: cost of those same lines, without VAT."
+    costCents: Int
+    byMethod: [PosMethodTotal!]!
+    "The latest sales, cancelled ones included; they may be from a day before."
+    recentSales: [PosLiveSale!]!
+    "Today's top 5 by amount."
+    topProducts: [PosInsightProduct!]!
+    openShifts: [PosLiveShift!]!
+    canSeeCash: Boolean!
+    "Today's latest cash in and out. Empty without cash.viewExpected."
+    cashMovements: [PosLiveCashMovement!]!
+    lowStock: [PosLowStockRow!]!
+    lowStockCount: Int!
+  }
+`;
+var definition183 = `
+  posLiveMonitor(branchId: ID!): PosLiveMonitor!
+`;
+var iso5 = (value2) => new Date(value2).toISOString();
+var resolver183 = {
+  posLiveMonitor: async (_root, args, context) => {
+    const actor = await requirePosActor(context);
+    requirePosPermission(actor, POS_PERMISSION.REPORTS_VIEW, "Tu rol no puede ver reportes.");
+    await assertPosReadable(context, actor.companyId);
+    if (!canUseBranch(actor, args.branchId)) throw posRuleError("No trabajas en esta sucursal.", "branch");
+    const prisma = posPrisma(context);
+    const branch = unwrap2(
+      await prisma.posBranch.findFirst({ where: { id: args.branchId, companyId: actor.companyId }, select: { id: true, timeZone: true } })
+    );
+    if (!branch) throw posRuleError("No encontramos esa sucursal.", "no_branch");
+    const canSeeCost2 = actor.permissions.has(POS_PERMISSION.COST_VIEW);
+    const canSeeCash = actor.permissions.has(POS_PERMISSION.CASH_VIEW_EXPECTED);
+    const tz = branch.timeZone;
+    const now = /* @__PURE__ */ new Date();
+    const today = localToday(tz, now);
+    const todayStart = localDayStart(today, tz);
+    const lastWeekDay = shiftDayString(today, -7);
+    const where = { companyId: actor.companyId, branchId: branch.id };
+    const base = [actor.companyId, branch.id, POS_SALE_STATUS.PAID, todayStart];
+    const TODAY = `s."company" = $1::text AND s."branch" = $2::text AND s."status" = $3::text AND s."createdAt" >= $4`;
+    const [hourRows, costRows, methodRows, topRows, sales, shiftRows, movements, stockRows] = await Promise.all([
+      prisma.$queryRawUnsafe(
+        `SELECT (s."createdAt" >= $4) AS "isToday",
+           EXTRACT(HOUR FROM (s."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE $5::text))::int AS "hour",
+           COALESCE(SUM(s."totalCents"), 0)::int AS "totalCents", COUNT(*)::int AS "count",
+           COALESCE(SUM(s."totalCents") FILTER (WHERE s."createdAt" < $8), 0)::int AS "soFarCents"
+         FROM "PosSale" s
+         WHERE s."company" = $1::text AND s."branch" = $2::text AND s."status" = $3::text
+           AND (s."createdAt" >= $4 OR (s."createdAt" >= $6 AND s."createdAt" < $7))
+         GROUP BY 1, 2`,
+        ...base,
+        tz,
+        localDayStart(lastWeekDay, tz),
+        localDayStart(shiftDayString(lastWeekDay, 1), tz),
+        new Date(now.getTime() - 7 * 864e5)
+      ),
+      // Same rule as posDashboardInsights: VAT out of the price and of the cost.
+      canSeeCost2 ? prisma.$queryRawUnsafe(
+        `SELECT COALESCE(ROUND(SUM((i."lineTotalCents" - i."unitCostCents"::numeric * i."quantityMilli" / 1000) * 10000 / (10000 + i."taxBps"))), 0)::int AS "profitCents",
+               COALESCE(ROUND(SUM((i."unitCostCents"::numeric * i."quantityMilli" / 1000) * 10000 / (10000 + i."taxBps"))), 0)::int AS "costCents"
+             FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
+             WHERE ${TODAY} AND i."unitCostCents" > 0`,
+        ...base
+      ) : Promise.resolve([]),
+      prisma.$queryRawUnsafe(
+        `SELECT p."method", p."provider", COALESCE(SUM(p."amountCents" - p."changeCents"), 0)::int AS "netCents", COUNT(*)::int AS "count"
+         FROM "PosPayment" p JOIN "PosSale" s ON s."id" = p."sale"
+         WHERE ${TODAY} GROUP BY 1, 2 ORDER BY 3 DESC`,
+        ...base
+      ),
+      prisma.$queryRawUnsafe(
+        `SELECT i."variant" AS "variantId", MAX(i."name") AS "name", MAX(i."unit") AS "unit",
+           COALESCE(SUM(i."quantityMilli"), 0)::int AS "quantityMilli", COALESCE(SUM(i."lineTotalCents"), 0)::int AS "totalCents"
+         FROM "PosSaleItem" i JOIN "PosSale" s ON s."id" = i."sale"
+         WHERE ${TODAY} GROUP BY i."variant" ORDER BY 5 DESC LIMIT 5`,
+        ...base
+      ),
+      prisma.posSale.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: RECENT_SALES,
+        select: {
+          id: true,
+          folio: true,
+          status: true,
+          totalCents: true,
+          createdAt: true,
+          shiftId: true,
+          staff: { select: { displayName: true } },
+          payments: { select: { method: true } },
+          _count: { select: { items: true } }
+        }
+      }),
+      prisma.posShift.findMany({
+        where: { ...where, status: "open" },
+        orderBy: { openedAt: "asc" },
+        take: MAX_SHIFTS,
+        select: { id: true, openedAt: true, openingCashCents: true, register: { select: { name: true } }, staff: { select: { displayName: true } } }
+      }),
+      canSeeCash ? prisma.posCashMovement.findMany({
+        where: { companyId: actor.companyId, shift: { branchId: branch.id }, createdAt: { gte: todayStart } },
+        orderBy: { createdAt: "desc" },
+        take: CASH_MOVEMENTS,
+        select: { id: true, type: true, amountCents: true, reason: true, createdAt: true, staff: { select: { displayName: true } } }
+      }) : Promise.resolve([]),
+      prisma.$queryRawUnsafe(
+        `SELECT v."id" AS "variantId", CASE WHEN v."title" = '' THEN p."name" ELSE p."name" || ' ' || v."title" END AS "name",
+           NULLIF(v."sku", '') AS "sku", p."unit", s."quantityMilli", s."minMilli", (COUNT(*) OVER ())::int AS "total"
+         FROM "PosStock" s
+         JOIN "PosVariant" v ON v."id" = s."variant"
+         JOIN "PosProduct" p ON p."id" = v."product"
+         WHERE s."company" = $1::text AND s."branch" = $2::text AND s."minMilli" > 0 AND s."quantityMilli" <= s."minMilli"
+           AND v."isActive" AND p."isActive"
+         ORDER BY (s."quantityMilli"::float / NULLIF(s."minMilli", 0)) ASC, p."name" ASC
+         LIMIT $3::int`,
+        actor.companyId,
+        branch.id,
+        LOW_STOCK
+      )
+    ]);
+    const shifts = unwrap2(shiftRows);
+    const cash = canSeeCash ? await expectedCashByShift(prisma, shifts) : null;
+    const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, todayCents: 0, lastWeekCents: 0 }));
+    let salesCount = 0;
+    let totalCents = 0;
+    let lastWeekSoFarCents = 0;
+    for (const r of unwrap2(hourRows)) {
+      if (r.isToday) {
+        hours[r.hour].todayCents = r.totalCents;
+        salesCount += r.count;
+        totalCents += r.totalCents;
+      } else {
+        hours[r.hour].lastWeekCents = r.totalCents;
+        lastWeekSoFarCents += r.soFarCents;
+      }
+    }
+    const cost = unwrap2(costRows)[0];
+    const stock = unwrap2(stockRows);
+    return {
+      branchId: branch.id,
+      timeZone: tz,
+      today,
+      updatedAt: now.toISOString(),
+      salesCount,
+      totalCents,
+      lastWeekDay,
+      lastWeekSoFarCents,
+      hours,
+      canSeeCost: canSeeCost2,
+      profitCents: canSeeCost2 ? cost?.profitCents ?? 0 : null,
+      costCents: canSeeCost2 ? cost?.costCents ?? 0 : null,
+      byMethod: unwrap2(methodRows),
+      recentSales: unwrap2(sales).map((s) => ({
+        id: s.id,
+        folio: s.folio,
+        status: s.status,
+        totalCents: s.totalCents,
+        createdAt: iso5(s.createdAt),
+        staffName: s.staff?.displayName ?? null,
+        shiftId: s.shiftId,
+        itemCount: s._count.items,
+        methods: [...new Set(s.payments.map((p) => p.method))]
+      })),
+      topProducts: unwrap2(topRows).map((r) => ({ ...r, name: r.name || "Sin nombre", unit: r.unit || "pz" })),
+      openShifts: shifts.map((s) => ({
+        shiftId: s.id,
+        registerName: s.register?.name ?? null,
+        staffName: s.staff?.displayName ?? null,
+        openedAt: s.openedAt ? iso5(s.openedAt) : null,
+        openingCashCents: canSeeCash ? s.openingCashCents : null,
+        expectedCashCents: cash?.get(s.id) ?? null
+      })),
+      canSeeCash,
+      cashMovements: unwrap2(movements).map((m) => ({
+        id: m.id,
+        type: m.type,
+        amountCents: m.amountCents,
+        reason: m.reason || null,
+        staffName: m.staff?.displayName ?? null,
+        createdAt: iso5(m.createdAt)
+      })),
+      lowStock: stock,
+      lowStockCount: stock[0]?.total ?? 0
+    };
+  }
+};
+var liveMonitor_default = { typeDefs: typeDefs184, definition: definition183, resolver: resolver183 };
 
 // graphql/customs/queries/pos/index.ts
-var modules2 = [context_default, catalog_default, sales_default, dashboard_default, billing_default, customers_default2, loyalty_default2, ai_default, quickKeys_default, activity_default, services_default2, cardPayments_default2, returns_default2, taxes_default2];
+var modules2 = [context_default, catalog_default, sales_default, dashboard_default, billing_default, customers_default2, loyalty_default2, ai_default, quickKeys_default, activity_default, services_default2, cardPayments_default2, returns_default2, taxes_default2, liveMonitor_default];
 var posQueries = {
   typeDefs: modules2.map((m) => m.typeDefs).join("\n"),
   definition: modules2.map((m) => m.definition).join("\n"),
@@ -74858,7 +75284,7 @@ var pos_default2 = posQueries;
 
 // graphql/customs/queries/donations/index.ts
 var ANONYMOUS_NAME = "Alguien an\xF3nimo";
-var typeDefs183 = `
+var typeDefs185 = `
   type DonationWallEntry {
     id: ID!
     "\xABMarco C.\xBB or \xABAlguien an\xF3nimo\xBB."
@@ -74892,7 +75318,7 @@ var typeDefs183 = `
     wallMessages: Int!
   }
 `;
-var definition182 = `
+var definition184 = `
   donationWall(take: Int, skip: Int): DonationWallPage!
   donorRanking(period: String, take: Int): [DonorRankingEntry!]!
   donationSummary: DonationSummary!
@@ -74988,7 +75414,7 @@ async function loadSummary(context) {
     wallMessages: Number(row?.wallMessages ?? 0)
   };
 }
-var resolver182 = {
+var resolver184 = {
   donationWall: async (_root, args, context) => {
     const take = clamp5(args.take, DONATION_WALL_MAX_TAKE, 1, DONATION_WALL_MAX_TAKE);
     const skip = clamp5(args.skip, 0, 0, 1e4);
@@ -75032,10 +75458,10 @@ var resolver182 = {
     return summaryCache?.value ?? { supporters: 0, units: 0, wallMessages: 0 };
   }
 };
-var donations_default = { typeDefs: typeDefs183, definition: definition182, resolver: resolver182 };
+var donations_default = { typeDefs: typeDefs185, definition: definition184, resolver: resolver184 };
 
 // graphql/customs/queries/admin/adminStore.ts
-var typeDefs184 = `
+var typeDefs186 = `
   type AdminStoreProductRow {
     id: ID!
     name: String!
@@ -75071,7 +75497,7 @@ var typeDefs184 = `
     statusCounts: [AdminCount!]!
   }
 `;
-var definition183 = `
+var definition185 = `
   adminStoreProducts(
     search: String
     source: String
@@ -75084,7 +75510,7 @@ var definition183 = `
     skip: Int
   ): AdminStoreProductsResult!
 `;
-var resolver183 = {
+var resolver185 = {
   adminStoreProducts: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -75185,10 +75611,10 @@ var resolver183 = {
     };
   }
 };
-var adminStore_default = { typeDefs: typeDefs184, definition: definition183, resolver: resolver183 };
+var adminStore_default = { typeDefs: typeDefs186, definition: definition185, resolver: resolver185 };
 
 // graphql/customs/queries/admin/adminStoreOrders.ts
-var typeDefs185 = `
+var typeDefs187 = `
   type AdminStoreOrderRow {
     id: ID!
     number: String!
@@ -75306,7 +75732,7 @@ var typeDefs185 = `
     events: [AdminStoreOrderEvent!]!
   }
 `;
-var definition184 = `
+var definition186 = `
   adminStoreOrders(
     search: String
     "toReview | toFulfill | awaitingPayment | shipped | completed | cancelled"
@@ -75366,7 +75792,7 @@ function toRow3(order) {
     expiresAt: toIso(order.expiresAt)
   };
 }
-var resolver184 = {
+var resolver186 = {
   adminStoreOrders: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -75594,11 +76020,11 @@ var resolver184 = {
     };
   }
 };
-var adminStoreOrders_default = { typeDefs: typeDefs185, definition: definition184, resolver: resolver184 };
+var adminStoreOrders_default = { typeDefs: typeDefs187, definition: definition186, resolver: resolver186 };
 
 // graphql/customs/queries/admin/adminStoreSummary.ts
 var import_client6 = require("@prisma/client");
-var typeDefs186 = `
+var typeDefs188 = `
   type AdminStoreSummaryPoint {
     "YYYY-MM-DD (seriesUnit day) or YYYY-MM (month)."
     key: String!
@@ -75688,7 +76114,7 @@ var typeDefs186 = `
     topViewed: [AdminStoreSummaryViewed!]!
   }
 `;
-var definition185 = `
+var definition187 = `
   adminStoreSummary(days: Int): AdminStoreSummary!
 `;
 var cache10 = /* @__PURE__ */ new Map();
@@ -75852,7 +76278,7 @@ async function computeSummary(context, days) {
     }))
   };
 }
-var resolver185 = {
+var resolver187 = {
   adminStoreSummary: async (_root, { days }, context) => {
     assertPlatformAdmin(context);
     const period = STORE_SUMMARY_DAYS.includes(Number(days)) ? Number(days) : STORE_SUMMARY_DEFAULT_DAYS;
@@ -75863,11 +76289,11 @@ var resolver185 = {
     return value2;
   }
 };
-var adminStoreSummary_default = { typeDefs: typeDefs186, definition: definition185, resolver: resolver185 };
+var adminStoreSummary_default = { typeDefs: typeDefs188, definition: definition187, resolver: resolver187 };
 
 // graphql/customs/queries/admin/adminAds.ts
 var import_client7 = require("@prisma/client");
-var typeDefs187 = `
+var typeDefs189 = `
   type AdminAdRow {
     id: ID!
     kind: String!
@@ -75935,7 +76361,7 @@ var typeDefs187 = `
     lng: Float
   }
 `;
-var definition186 = `
+var definition188 = `
   adminAds(take: Int, skip: Int, status: String, kind: String, search: String, days: Int): AdminAdList!
   adminAdStats(days: Int, adId: ID): AdminAdStats!
   adminAdTargets(kind: String!, search: String): [AdminAdTarget!]!
@@ -75953,7 +76379,7 @@ function parseCoord(value2) {
   const n = typeof value2 === "number" ? value2 : Number.parseFloat(String(value2 ?? ""));
   return Number.isFinite(n) ? n : null;
 }
-var resolver186 = {
+var resolver188 = {
   adminAds: async (_root, args, context) => {
     assertPlatformAdmin(context);
     const prisma = adminPrisma(context);
@@ -76189,10 +76615,10 @@ var resolver186 = {
     return [];
   }
 };
-var adminAds_default = { typeDefs: typeDefs187, definition: definition186, resolver: resolver186 };
+var adminAds_default = { typeDefs: typeDefs189, definition: definition188, resolver: resolver188 };
 
 // graphql/customs/queries/pet/activeAds.ts
-var typeDefs188 = `
+var typeDefs190 = `
   type PublicAd {
     id: ID!
     "house | store_product | pet_place | animal | brand"
@@ -76219,8 +76645,8 @@ var typeDefs188 = `
     radiusKm: Int
   }
 `;
-var definition187 = `activeAds: [PublicAd!]!`;
-var resolver187 = {
+var definition189 = `activeAds: [PublicAd!]!`;
+var resolver189 = {
   activeAds: async (_root, _args, context) => {
     try {
       return await getActiveAds(context);
@@ -76230,7 +76656,7 @@ var resolver187 = {
     }
   }
 };
-var activeAds_default = { typeDefs: typeDefs188, definition: definition187, resolver: resolver187 };
+var activeAds_default = { typeDefs: typeDefs190, definition: definition189, resolver: resolver189 };
 
 // graphql/customs/queries/index.ts
 var customQuery = {
@@ -77093,8 +77519,8 @@ function apiToken() {
   const value2 = process.env.CLICKUP_API_TOKEN?.trim();
   return value2 || void 0;
 }
-function clip(text140, max = 300) {
-  const trimmed = text140.replace(/\s+/g, " ").trim();
+function clip(text141, max = 300) {
+  const trimmed = text141.replace(/\s+/g, " ").trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max)}\u2026`;
 }
@@ -77157,10 +77583,10 @@ async function getTaskComments(taskId) {
   if (!Array.isArray(comments)) return [];
   return comments.filter(isComment);
 }
-async function commentTask(taskId, text140) {
+async function commentTask(taskId, text141) {
   await clickUpRequest(`/task/${encodeURIComponent(taskId)}/comment`, {
     method: "POST",
-    body: { comment_text: text140, notify_all: false }
+    body: { comment_text: text141, notify_all: false }
   });
 }
 async function downloadClickUpFile(url, maxBytes) {
@@ -77212,11 +77638,11 @@ function apiKey() {
   const value2 = process.env.PIXABAY_API_KEY?.trim();
   return value2 || void 0;
 }
-function redact(text140) {
-  return text140.replace(/key=[^&\s]+/gi, "key=***");
+function redact(text141) {
+  return text141.replace(/key=[^&\s]+/gi, "key=***");
 }
-function clip2(text140, max = 200) {
-  const trimmed = redact(text140).replace(/\s+/g, " ").trim();
+function clip2(text141, max = 200) {
+  const trimmed = redact(text141).replace(/\s+/g, " ").trim();
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max)}\u2026`;
 }
@@ -77505,8 +77931,8 @@ function readLink(input, start, bold) {
   const label = input.slice(start + 1, labelEnd);
   const href = input.slice(labelEnd + 2, hrefEnd).trim();
   if (!label || !href || label.includes("[") || label.includes("]")) return null;
-  const text140 = bold ? { text: label, bold: true } : { text: label };
-  return { node: { type: "link", href, children: [text140] }, next: hrefEnd + 1 };
+  const text141 = bold ? { text: label, bold: true } : { text: label };
+  return { node: { type: "link", href, children: [text141] }, next: hrefEnd + 1 };
 }
 function parseInlines(input, bold = false) {
   const nodes = [];
@@ -77551,10 +77977,10 @@ function boldOnlyInner(line) {
   if (!inner.trim() || inner.includes("**")) return null;
   return inner.trim();
 }
-function listItem(text140) {
+function listItem(text141) {
   return {
     type: "list-item",
-    children: [{ type: "list-item-content", children: padInlines(parseInlines(text140.trim())) }]
+    children: [{ type: "list-item-content", children: padInlines(parseInlines(text141.trim())) }]
   };
 }
 function markdownToDocument(markdown) {
@@ -77563,10 +77989,10 @@ function markdownToDocument(markdown) {
   let paragraphLines = [];
   let list156 = null;
   const flushParagraph = () => {
-    const text140 = paragraphLines.join(" ").replace(/\s+/g, " ").trim();
+    const text141 = paragraphLines.join(" ").replace(/\s+/g, " ").trim();
     paragraphLines = [];
-    if (!text140) return;
-    blocks.push({ type: "paragraph", children: padInlines(parseInlines(text140)) });
+    if (!text141) return;
+    blocks.push({ type: "paragraph", children: padInlines(parseInlines(text141)) });
   };
   const flushList = () => {
     if (!list156 || list156.items.length === 0) {
@@ -77618,10 +78044,10 @@ function inlineToText(nodes) {
 function excerptFromDocument(nodes, max = EXCERPT_MAX2) {
   for (const node of nodes) {
     if (node.type !== "paragraph") continue;
-    const text140 = inlineToText(node.children).replace(/\s+/g, " ").trim();
-    if (!text140) continue;
-    if (text140.length <= max) return text140;
-    const slice = text140.slice(0, max);
+    const text141 = inlineToText(node.children).replace(/\s+/g, " ").trim();
+    if (!text141) continue;
+    if (text141.length <= max) return text141;
+    const slice = text141.slice(0, max);
     const lastSpace = slice.lastIndexOf(" ");
     if (lastSpace <= 0) return slice.trimEnd();
     return slice.slice(0, lastSpace).trimEnd();
@@ -77803,10 +78229,10 @@ function isApprovedStatusUpdate(payload) {
 }
 function commentForError(err) {
   const message = err instanceof Error ? err.message : "";
-  const text140 = message.replace(/^\[clickup\]\s*/, "").trim();
-  if (!text140) return "No se pudo programar el post.";
-  if (text140.length <= 500) return text140;
-  return `${text140.slice(0, 500)}\u2026`;
+  const text141 = message.replace(/^\[clickup\]\s*/, "").trim();
+  if (!text141) return "No se pudo programar el post.";
+  if (text141.length <= 500) return text141;
+  return `${text141.slice(0, 500)}\u2026`;
 }
 async function handleClickUpWebhook(req, res, context) {
   try {
@@ -78869,9 +79295,9 @@ function buildMetaFeedRows(products, options) {
   return { rows: rows2, skipped, smallImages };
 }
 function csvField(value2, force = false) {
-  const text140 = String(value2 ?? "");
-  if (force || /[",\r\n]/.test(text140)) return `"${text140.replace(/"/g, '""')}"`;
-  return text140;
+  const text141 = String(value2 ?? "");
+  if (force || /[",\r\n]/.test(text141)) return `"${text141.replace(/"/g, '""')}"`;
+  return text141;
 }
 function toMetaFeedCsv(rows2) {
   const lines = [META_FEED_COLUMNS.join(",")];

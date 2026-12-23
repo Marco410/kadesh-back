@@ -85,6 +85,18 @@ Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 - **Por producto**: `taxBps` (16, 8 o 0 %) y `vatExempt` (exento, distinto de tasa 0 para el SAT; con exento `taxBps` es 0). `posApplyVatRate` pone una tasa a todos los productos o a una categoría (un `updateMany`). Cambiar la tasa no toca ventas pasadas.
 - **Reporte**: `posVatReport(from, to)` (`reports.view`, hasta 366 días): ventas pagadas por mes y tasa con base, IEPS, IVA y total; lo devuelto sale en la proporción de su línea. Una sola consulta agregada.
 
+## Métodos de pago
+
+- **`posSavePaymentMethods`** (`settings.manage`) guarda en `PosBusinessSettings` qué ofrece la caja: `payCash`, `payCard` (tarjeta en otra terminal, a mano), `payCardTerminal` (terminal Mercado Pago, donde la caja tenga una) y `payTransfer`. Todos activos por defecto; siempre queda al menos efectivo, tarjeta o transferencia. El fiado no va aquí: depende del límite del cliente.
+- `posCheckout`, `posStartCardCharge` y el abono desde la caja rechazan un método apagado (`method_off`); un cobro que ya estaba en la terminal termina igual. Los abonos desde el panel, las devoluciones y el pago de servicios no cambian.
+- **Cuenta para transferencias**: `transferHolder`, `transferBank`, `transferClabe` (18 dígitos con dígito verificador) y `transferCard` (Luhn). Con `payTransfer` activo son obligatorios el titular, el banco y al menos una de las dos cuentas (se revisa al guardar; un negocio que nunca ha guardado esta pantalla sigue con transferencia activa y sin cuenta, y la caja la oculta hasta que la guarde; el back no la rechaza). Viajan en `posContext` (`business`) para que el cajero las muestre. La actividad guarda quién las cambió y solo los últimos 4 dígitos.
+
+## Monitor en vivo
+
+- **`posLiveMonitor(branchId)`** (`reports.view`): lo de hoy en una sucursal en una sola petición. Son 8 consultas acotadas en paralelo más una para el efectivo de todos los turnos abiertos (`expectedCashByShift`, la misma suma que `computeShiftNumbers`: si cambia una, cambia la otra). Unas 180 filas en el peor caso.
+- La utilidad y el costo piden `cost.view`; el efectivo del cajón y sus movimientos, `cash.viewExpected`, para no romper el corte a ciegas.
+- Es el único polling del panel: cada 60 s con la pestaña visible, y una vez al volver a ella.
+
 ## Cobro con terminal Mercado Pago Point
 
 - Cada negocio conecta **su** cuenta de Mercado Pago por OAuth (`/integrations/mercadopago/callback`, PKCE). El dinero llega directo a esa cuenta; Kadesh nunca lo recibe. Todas las llamadas a Mercado Pago salen del back.

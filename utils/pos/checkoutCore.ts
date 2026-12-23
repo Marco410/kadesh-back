@@ -22,6 +22,7 @@ import { isUniqueViolation } from "../store/orders";
 import { authorizeAction, requireBranch, type PosActor } from "./actor";
 import { tracksStock } from "./catalog";
 import { posPrisma, posRuleError, unwrap } from "./errors";
+import { assertMethodsEnabled, PAYMENT_METHODS_SELECT, type PaymentMethodSettings } from "./paymentMethods";
 import { formatPosMoney, priceLine, settlePayments, sumSale, type PaymentInput } from "./money";
 import { loadTicket, type PosTicket } from "./tickets";
 import { LOYALTY_PROGRAM_SELECT, rewardDiscounts, rewardError, rewardVariantName, type LoyaltyProgramRow } from "./loyalty";
@@ -375,10 +376,12 @@ export async function prepareCheckout(
           where: { companyId: actor.companyId, clientUuid: input.clientUuid, status: { in: [...POS_CARD_CHARGE_OPEN, POS_CARD_CHARGE_STATUS.REVIEW] } },
           select: { id: true, status: true },
         }),
-    prisma.posBusinessSettings.findUnique({ where: { key: actor.companyId }, select: { vatMode: true } }),
+    prisma.posBusinessSettings.findUnique({ where: { key: actor.companyId }, select: { vatMode: true, ...PAYMENT_METHODS_SELECT } }),
   ]);
+  const settings = unwrap(taxRow) as ({ vatMode: string } & PaymentMethodSettings) | null;
+  assertMethodsEnabled(settings, input.payments, !!options.forCardCharge);
   // A business that does not charge VAT sells every line at 0 % (IEPS stays as the product says).
-  const chargesVat = (unwrap(taxRow) as { vatMode: string } | null)?.vatMode !== POS_VAT_MODE.NONE;
+  const chargesVat = settings?.vatMode !== POS_VAT_MODE.NONE;
   if (unwrap(openCharge)) {
     throw posRuleError("Esta venta tiene un cobro con tarjeta en la terminal. Espera su resultado o cancélalo antes de cobrar de otra forma.", "card_charge_open");
   }

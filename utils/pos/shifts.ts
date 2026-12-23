@@ -299,3 +299,42 @@ export function buildShiftSummary(actor: PosActor, shift: ShiftRow, numbers: Shi
     differenceCents: canSee ? shift.differenceCents : null,
   };
 }
+
+/**
+ * The expected cash of several shifts in one query, for screens that list them (posLiveMonitor).
+ * Same sum as `computeShiftNumbers`: if a kind of cash is added there, add it here.
+ */
+export async function expectedCashByShift(prisma: any, shifts: Array<{ id: string; openingCashCents: number }>): Promise<Map<string, number>> {
+  if (!shifts.length) return new Map();
+  const rows = unwrap(
+    await prisma.$queryRawUnsafe(
+      `SELECT "shift", SUM("cents")::int AS "cents" FROM (
+         SELECT p."shift", p."amountCents" - p."changeCents" AS "cents"
+           FROM "PosPayment" p JOIN "PosSale" s ON s."id" = p."sale"
+           WHERE p."shift" = ANY($1::text[]) AND p."method" = $2::text AND s."status" = $3::text
+         UNION ALL
+         SELECT "shift", CASE WHEN "type" = $4::text THEN "amountCents" ELSE -"amountCents" END
+           FROM "PosCashMovement" WHERE "shift" = ANY($1::text[])
+         UNION ALL
+         SELECT "shift", -"amountCents"
+           FROM "PosCustomerMovement" WHERE "shift" = ANY($1::text[]) AND "type" = $5::text AND "method" = $2::text
+         UNION ALL
+         SELECT "shift", "amountCents" + "feeCents"
+           FROM "PosServicePayment" WHERE "shift" = ANY($1::text[]) AND "status" = $6::text
+         UNION ALL
+         SELECT "shift", -"totalCents"
+           FROM "PosSaleReturn" WHERE "shift" = ANY($1::text[]) AND "refundMethod" = $7::text AND "status" <> $8::text
+       ) cash GROUP BY "shift"`,
+      shifts.map((s) => s.id),
+      POS_PAYMENT_METHOD.CASH,
+      POS_SALE_STATUS.PAID,
+      POS_CASH_MOVEMENT_TYPE.IN,
+      POS_CUSTOMER_MOVEMENT_TYPE.PAYMENT,
+      POS_SERVICE_STATUS.APPROVED,
+      POS_RETURN_REFUND_METHOD.CASH,
+      POS_RETURN_STATUS.FAILED,
+    ),
+  ) as Array<{ shift: string; cents: number }>;
+  const moved = new Map(rows.map((r) => [r.shift, r.cents]));
+  return new Map(shifts.map((s) => [s.id, s.openingCashCents + (moved.get(s.id) ?? 0)]));
+}
