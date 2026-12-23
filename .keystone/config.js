@@ -26110,7 +26110,8 @@ function providerCostOf(type) {
   return type === "bill" ? POS_SERVICE_BILL_PROVIDER_COST_CENTS : 0;
 }
 function commissionOf(type, amountCents, bps) {
-  return type === "recharge" || type === "package" ? Math.floor(amountCents * Math.max(0, bps) / 1e4) : 0;
+  const rate2 = Math.max(0, bps);
+  return type === "recharge" || type === "package" ? Math.floor(amountCents * rate2 / (1e4 + rate2)) : 0;
 }
 function feeOf(type, account) {
   return type === "bill" ? Math.max(0, account.billFeeCents) : 0;
@@ -27073,8 +27074,8 @@ var PosServiceAccount_default = (0, import_core139.list)({
     }),
     billFeeCents: (0, import_fields164.integer)({
       defaultValue: 1e3,
-      validation: { isRequired: true, min: 0, max: 1e4 },
-      ui: { description: "Cuota que la tienda cobra al cliente por cada pago de servicio, en centavos." }
+      validation: { isRequired: true, min: 700, max: 1e4 },
+      ui: { description: "Cuota que la tienda cobra al cliente por cada pago de servicio, en centavos. M\xEDnimo 700: lo que le cuesta cada pago." }
     }),
     lowRechargesCents: (0, import_fields164.integer)({ defaultValue: 5e4, validation: { isRequired: true, min: 0 } }),
     lowServicesCents: (0, import_fields164.integer)({ defaultValue: 1e5, validation: { isRequired: true, min: 0 } }),
@@ -53285,7 +53286,9 @@ var resolver59 = {
     await assertPosWritable(context, actor.companyId);
     const account = await requireServicesOn(context, actor.companyId);
     const int2 = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
-    if (!int2(input.billFeeCents, 0, POS_SERVICE_MAX_FEE_CENTS)) throw posRuleError(`La cuota va de $0 a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
+    if (!int2(input.billFeeCents, POS_SERVICE_BILL_PROVIDER_COST_CENTS, POS_SERVICE_MAX_FEE_CENTS)) {
+      throw posRuleError(`La comisi\xF3n por pago de servicio va de ${mxn(POS_SERVICE_BILL_PROVIDER_COST_CENTS)} a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
+    }
     if (!int2(input.lowRechargesCents, 0, 1e8) || !int2(input.lowServicesCents, 0, 1e8)) {
       throw posRuleError("Revisa los avisos de saldo bajo.", "bad_threshold");
     }
@@ -53314,7 +53317,7 @@ var resolver59 = {
       ...depositInfo(account),
       rechargeCommissionBps: account.rechargeCommissionBps,
       ...input,
-      billProviderCostCents: 700,
+      billProviderCostCents: POS_SERVICE_BILL_PROVIDER_COST_CENTS,
       canManage: true
     };
   }

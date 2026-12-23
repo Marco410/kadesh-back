@@ -208,9 +208,14 @@ export function providerCostOf(type: ServiceProductType): number {
   return type === "bill" ? POS_SERVICE_BILL_PROVIDER_COST_CENTS : 0;
 }
 
-/** The store's commission on top-ups and packages, in cents. */
+/**
+ * What the store earns on top-ups and packages, in cents. The provider credits the percentage on each
+ * deposit and then takes the full amount of every top-up, so at 5.5 % a $100 top-up uses up $94.79
+ * of deposited money: it earns $5.21, not $5.50.
+ */
 export function commissionOf(type: ServiceProductType, amountCents: number, bps: number): number {
-  return type === "recharge" || type === "package" ? Math.floor((amountCents * Math.max(0, bps)) / 10_000) : 0;
+  const rate = Math.max(0, bps);
+  return type === "recharge" || type === "package" ? Math.floor((amountCents * rate) / (10_000 + rate)) : 0;
 }
 
 /** The fee the customer pays on top of the amount: only bills carry one. */

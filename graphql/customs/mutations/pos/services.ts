@@ -2,6 +2,7 @@ import type { KeystoneContext } from "@keystone-6/core/types";
 import {
   POS_ACTIVITY,
   POS_SERVICE_ATTEMPTS_PER_MINUTE,
+  POS_SERVICE_BILL_PROVIDER_COST_CENTS,
   POS_SERVICE_MAX_FEE_CENTS,
   POS_SERVICE_REQUEST_ATTEMPTS,
   POS_SERVICE_STATUS,
@@ -287,7 +288,10 @@ const resolver = {
     await assertPosWritable(context, actor.companyId);
     const account = await requireServicesOn(context, actor.companyId);
     const int = (v: number, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
-    if (!int(input.billFeeCents, 0, POS_SERVICE_MAX_FEE_CENTS)) throw posRuleError(`La cuota va de $0 a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
+    // Below what each bill costs the store, it would lose money on every payment.
+    if (!int(input.billFeeCents, POS_SERVICE_BILL_PROVIDER_COST_CENTS, POS_SERVICE_MAX_FEE_CENTS)) {
+      throw posRuleError(`La comisión por pago de servicio va de ${mxn(POS_SERVICE_BILL_PROVIDER_COST_CENTS)} a ${mxn(POS_SERVICE_MAX_FEE_CENTS)}.`, "bad_fee");
+    }
     if (!int(input.lowRechargesCents, 0, 100_000_000) || !int(input.lowServicesCents, 0, 100_000_000)) {
       throw posRuleError("Revisa los avisos de saldo bajo.", "bad_threshold");
     }
@@ -316,7 +320,7 @@ const resolver = {
       ...depositInfo(account),
       rechargeCommissionBps: account.rechargeCommissionBps,
       ...input,
-      billProviderCostCents: 700,
+      billProviderCostCents: POS_SERVICE_BILL_PROVIDER_COST_CENTS,
       canManage: true,
     };
   },
