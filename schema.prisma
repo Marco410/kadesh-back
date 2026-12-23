@@ -1589,6 +1589,7 @@ model PosCategory {
   company                  SaasCompany? @relation("PosCategory_company", fields: [companyId], references: [id])
   companyId                String?      @map("company")
   name                     String       @default("")
+  icon                     String       @default("")
   color                    String       @default("")
   isActive                 Boolean      @default(true)
   createdAt                DateTime?    @default(now())
@@ -1602,6 +1603,7 @@ model PosBrand {
   company               SaasCompany? @relation("PosBrand_company", fields: [companyId], references: [id])
   companyId             String?      @map("company")
   name                  String       @default("")
+  icon                  String       @default("")
   color                 String       @default("")
   isActive              Boolean      @default(true)
   createdAt             DateTime?    @default(now())
@@ -1630,6 +1632,8 @@ model PosProduct {
   image_width      Int?
   image_height     Int?
   image_extension  String?
+  icon             String       @default("")
+  color            String       @default("")
   category         PosCategory? @relation("PosProduct_category", fields: [categoryId], references: [id])
   categoryId       String?      @map("category")
   brand            PosBrand?    @relation("PosProduct_brand", fields: [brandId], references: [id])

@@ -18,6 +18,7 @@ import { defaultVatBps } from "../../../../utils/pos/business";
 import { posPrisma, posRuleError, unwrap } from "../../../../utils/pos/errors";
 import { applyStockChange } from "../../../../utils/pos/stock";
 import { stockForVariants, toCatalogItem, VARIANT_CATALOG_SELECT } from "../../../../utils/pos/catalog";
+import { visualError } from "../../../../utils/pos/visual";
 
 /**
  * Catalog writes that the generated API makes awkward.
@@ -68,6 +69,9 @@ const typeDefs = `
     sellWithoutStock: Boolean
     categoryId: ID
     brandId: ID
+    "Own icon and color. Left out: unchanged. Empty: those of its category or brand."
+    icon: String
+    color: String
     isActive: Boolean
     variants: [PosVariantInput!]!
   }
@@ -150,6 +154,8 @@ type ProductInput = {
   sellWithoutStock?: boolean | null;
   categoryId?: string | null;
   brandId?: string | null;
+  icon?: string | null;
+  color?: string | null;
   isActive?: boolean | null;
   variants: VariantInput[];
 };
@@ -276,6 +282,8 @@ const resolver = {
     if (input.unit && !UNITS.has(input.unit)) throw posRuleError("Unidad no válida.", "bad_unit");
     checkBps(input.taxBps, "IVA");
     checkBps(input.iepsBps, "IEPS");
+    const badVisual = visualError(input);
+    if (badVisual) throw posRuleError(badVisual, "bad_visual");
     if (!input.variants?.length) throw posRuleError("El producto necesita al menos un precio.", "no_variants");
     if (input.variants.length > 50) throw posRuleError("Hasta 50 variantes por producto.", "too_many_variants");
     const allCodes: string[] = [];
@@ -323,6 +331,8 @@ const resolver = {
       satProductKey: (input.satProductKey ?? "").slice(0, 20),
       satUnitKey: (input.satUnitKey ?? "").slice(0, 10),
       sellWithoutStock: !!input.sellWithoutStock,
+      ...(input.icon !== undefined ? { icon: input.icon ?? "" } : {}),
+      ...(input.color !== undefined ? { color: (input.color ?? "").toUpperCase() } : {}),
       isActive: input.isActive ?? true,
       // Saved from the panel = reviewed (clears the flag of a quick add at the register).
       needsReview: false,

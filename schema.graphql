@@ -7245,6 +7245,7 @@ type PosCategory {
   id: ID!
   company: SaasCompany
   name: String
+  icon: String
   color: String
   isActive: Boolean
   createdAt: DateTime
@@ -7261,6 +7262,7 @@ input PosCategoryWhereInput {
   id: IDFilter
   company: SaasCompanyWhereInput
   name: StringFilter
+  icon: StringFilter
   color: StringFilter
   isActive: BooleanFilter
   createdAt: DateTimeNullableFilter
@@ -7269,6 +7271,7 @@ input PosCategoryWhereInput {
 input PosCategoryOrderByInput {
   id: OrderDirection
   name: OrderDirection
+  icon: OrderDirection
   color: OrderDirection
   isActive: OrderDirection
   createdAt: OrderDirection
@@ -7277,6 +7280,7 @@ input PosCategoryOrderByInput {
 input PosCategoryUpdateInput {
   company: SaasCompanyRelateToOneForUpdateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7289,6 +7293,7 @@ input PosCategoryUpdateArgs {
 input PosCategoryCreateInput {
   company: SaasCompanyRelateToOneForCreateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7297,6 +7302,7 @@ type PosBrand {
   id: ID!
   company: SaasCompany
   name: String
+  icon: String
   color: String
   isActive: Boolean
   createdAt: DateTime
@@ -7313,6 +7319,7 @@ input PosBrandWhereInput {
   id: IDFilter
   company: SaasCompanyWhereInput
   name: StringFilter
+  icon: StringFilter
   color: StringFilter
   isActive: BooleanFilter
   createdAt: DateTimeNullableFilter
@@ -7321,6 +7328,7 @@ input PosBrandWhereInput {
 input PosBrandOrderByInput {
   id: OrderDirection
   name: OrderDirection
+  icon: OrderDirection
   color: OrderDirection
   isActive: OrderDirection
   createdAt: OrderDirection
@@ -7329,6 +7337,7 @@ input PosBrandOrderByInput {
 input PosBrandUpdateInput {
   company: SaasCompanyRelateToOneForUpdateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7341,6 +7350,7 @@ input PosBrandUpdateArgs {
 input PosBrandCreateInput {
   company: SaasCompanyRelateToOneForCreateInput
   name: String
+  icon: String
   color: String
   isActive: Boolean
 }
@@ -7360,6 +7370,8 @@ type PosProduct {
   satUnitKey: String
   sellWithoutStock: Boolean
   image: ImageFieldOutput
+  icon: String
+  color: String
   category: PosCategory
   brand: PosBrand
   variants(where: PosVariantWhereInput! = {}, orderBy: [PosVariantOrderByInput!]! = [], take: Int! = 200, skip: Int! = 0, cursor: PosVariantWhereUniqueInput): [PosVariant!]
@@ -7391,6 +7403,8 @@ input PosProductWhereInput {
   satProductKey: StringFilter
   satUnitKey: StringFilter
   sellWithoutStock: BooleanFilter
+  icon: StringFilter
+  color: StringFilter
   category: PosCategoryWhereInput
   brand: PosBrandWhereInput
   variants: PosVariantManyRelationFilter
@@ -7419,6 +7433,8 @@ input PosProductOrderByInput {
   satProductKey: OrderDirection
   satUnitKey: OrderDirection
   sellWithoutStock: OrderDirection
+  icon: OrderDirection
+  color: OrderDirection
   needsReview: OrderDirection
   isActive: OrderDirection
   createdAt: OrderDirection
@@ -7438,6 +7454,8 @@ input PosProductUpdateInput {
   satUnitKey: String
   sellWithoutStock: Boolean
   image: ImageFieldInput
+  icon: String
+  color: String
   category: PosCategoryRelateToOneForUpdateInput
   brand: PosBrandRelateToOneForUpdateInput
   variants: PosVariantRelateToManyForUpdateInput
@@ -7482,6 +7500,8 @@ input PosProductCreateInput {
   satUnitKey: String
   sellWithoutStock: Boolean
   image: ImageFieldInput
+  icon: String
+  color: String
   category: PosCategoryRelateToOneForCreateInput
   brand: PosBrandRelateToOneForCreateInput
   variants: PosVariantRelateToManyForCreateInput
@@ -19479,6 +19499,14 @@ type PosCatalogItem {
 
   """Signed URL of the product photo; null without one."""
   imageUrl: String
+
+  """
+  Icon key shown without a photo: the product's own, its category's or its brand's.
+  """
+  icon: String
+
+  """Color (#RRGGBB) shown without a photo, resolved like the icon."""
+  color: String
 }
 
 type PosMethodTotal {
@@ -20036,6 +20064,12 @@ input PosProductInput {
   sellWithoutStock: Boolean
   categoryId: ID
   brandId: ID
+
+  """
+  Own icon and color. Left out: unchanged. Empty: those of its category or brand.
+  """
+  icon: String
+  color: String
   isActive: Boolean
   variants: [PosVariantInput!]!
 }

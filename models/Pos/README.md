@@ -109,6 +109,10 @@ Contraseñas equivocadas: 5 por cuenta cada 5 min y 30 al día.
 - **`posSetBusinessLogo(image)`**: pone, cambia o quita `SaasCompany.logo` (el mismo que muestra Negocios). Tope de 1 MB, JPG, PNG o WebP.
 - Se lee con `posContext` (campo `business`, 2 consultas en paralelo con las demás); si falla, la app sigue con el aspecto de Kadesh. Encabezado y pie del ticket siguen en cada sucursal.
 
+## Icono y color sin foto
+
+Categorías, marcas y productos llevan `icon` (clave de la tabla del front, p. ej. `soft-drink`) y `color` (`#RRGGBB`), los dos opcionales. `PosCatalogItem.icon` y `.color` salen ya resueltos, cada uno por su lado: el del producto, si no el de su categoría, si no el de su marca (`utils/pos/visual.ts`). Aquí solo se valida el formato; una clave que el front no conoce se ve con el icono neutro. La foto siempre gana.
+
 ## Accesos rápidos de la caja
 
 Bajo el buscador, la caja muestra hasta 24 productos: primero los que la sucursal fijó (`PosBranch.quickKeys`, ids en orden, solo los escribe `posSaveQuickKeys` con `catalog.edit`) y luego los más vendidos de la sucursal en 30 días. `posQuickKeys` se pide una vez al abrir la caja: 4 consultas, y los más vendidos se guardan 10 min en memoria por sucursal. Los ids de productos borrados o desactivados se saltan al leer.
